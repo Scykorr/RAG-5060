@@ -32,6 +32,8 @@ app.add_middleware(
     allow_origins=[
         "http://127.0.0.1:18080",
         "http://localhost:18080",
+        "http://127.0.0.1:28080",
+        "http://localhost:28080",
         "http://127.0.0.1:8080",
         "http://localhost:8080",
     ],
@@ -49,9 +51,29 @@ app.include_router(chat.router)
 app.include_router(graph.router)
 
 
+def _llm_backend(ollama_host: str) -> str:
+    host = (ollama_host or "").lower()
+    if "11435" in host or "fastagg" in host or "host.docker.internal" in host:
+        return "fastagg"
+    if "ollama" in host:
+        return "ollama"
+    return "unknown"
+
+
 @app.get("/api/health")
 def health():
-    return {"status": "ok"}
+    settings = get_settings()
+    return {
+        "status": "ok",
+        "ready": True,
+        "llm_backend": _llm_backend(settings.ollama_host),
+        "ollama_host": settings.ollama_host,
+        "ollama_model": settings.ollama_model,
+        "embedding_model_id": getattr(settings, "embedding_model", None) or "BAAI/bge-m3",
+        "embedding_device": "cpu",
+        "qdrant_collection": settings.qdrant_collection,
+        "embedding_dim": settings.embedding_dim,
+    }
 
 
 async def _check_http(url: str) -> dict[str, Any]:
@@ -71,15 +93,14 @@ async def ready() -> JSONResponse:
     checks["ollama"] = await _check_http(f"{settings.ollama_host.rstrip('/')}/api/tags")
 
     try:
-        import asyncpg
+        import psycopg
 
         dsn = settings.database_url_sync.replace("postgresql+psycopg://", "postgresql://")
-        conn = await asyncpg.connect(dsn=dsn, timeout=3)
-        try:
-            await conn.execute("SELECT 1")
-            checks["postgres"] = {"ok": True}
-        finally:
-            await conn.close()
+        with psycopg.connect(dsn, connect_timeout=3) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1")
+                cur.fetchone()
+        checks["postgres"] = {"ok": True}
     except Exception as exc:  # noqa: BLE001
         checks["postgres"] = {"ok": False, "error": type(exc).__name__}
 
@@ -95,7 +116,13 @@ async def ready() -> JSONResponse:
 
     required = ("postgres", "valkey", "qdrant")
     all_ok = all(bool(checks.get(k, {}).get("ok")) for k in required)
+    payload = {
+        "status": "ready" if all_ok else "degraded",
+        "ready": all_ok,
+        "llm_backend": _llm_backend(settings.ollama_host),
+        "checks": checks,
+    }
     return JSONResponse(
         status_code=200 if all_ok else 503,
-        content={"status": "ready" if all_ok else "degraded", "checks": checks},
+        content=payload,
     )
