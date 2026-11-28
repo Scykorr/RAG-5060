@@ -32,16 +32,21 @@ def _maybe_qdrant_upsert(version: DocumentVersion, pieces: list[dict]) -> int:
                 ),
             )
         points = []
+        version_uuid = uuid.UUID(str(version.id))
         for i, piece in enumerate(pieces):
+            # Qdrant accepts only UUID or unsigned int — not "uuid-ordinal" strings.
+            point_id = str(uuid.uuid5(version_uuid, f"chunk:{i}"))
             points.append(
                 qmodels.PointStruct(
-                    id=f"{version.id}-{i}",
+                    id=point_id,
                     vector=[0.0] * settings.embedding_dim,
                     payload={
                         "tenant_id": str(version.tenant_id),
                         "document_id": str(version.document_id),
                         "version_id": str(version.id),
                         "ordinal": i,
+                        "embedding_model_id": "BAAI/bge-m3",
+                        "embedding_stub": True,
                     },
                 )
             )
