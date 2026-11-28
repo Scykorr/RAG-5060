@@ -1,6 +1,7 @@
 # Secrets / local env
 .env
 .env.local
+.rag-ui-port
 *.pem
 *.key
 

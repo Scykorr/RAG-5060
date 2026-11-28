@@ -1,3 +1,24 @@
+## 2026-11-28 — laptop port hygiene (start/stop)
+
+- `scripts/win-ports.ps1`: reserved 11435/47080/18080–18082/…; UI prefer **28080+**; map listeners.
+- `start.ps1` reuse healthy nginx, no duplicate stack; `stop.ps1 -AlsoFastagg` / `stop-fastagg.ps1` closes coordinator+llama; `start-fastagg.ps1` no duplicate ( `-ForceRestart` ).
+- `.rag-ui-port` в `.gitignore`.
+
+## 2026-11-28 — laptop L0 (Docker Desktop) partial
+
+- Run `artifacts/20261128-185900-laptop-l0/` — **partial** (не full PASS).
+- UI **:28080** (18080 занят fastagg `llama-server` engine_port).
+- LLM fastagg `qwen3-4b-Q4_K_M.gguf`, **effective_ctx=4096**; embedding/rerank roles без model_path → не используем; CPU path `BAAI/bge-m3` / collection `chunks_v1` dim 1024.
+- Fixes: `7d1593e` ready/psycopg+llm_backend; `8cba637` Qdrant uuid5 point ids.
+- Sample upload+chat with citation **PASS**; real nonzero BGE-M3 vectors **FAIL** (N1 / нет torch в образе).
+- Start: `.\start.bat` (Windows Docker Desktop; не Ubuntu WSL).
+
+## 2026-11-28 — laptop L1 prep: document-graph + classic corpus
+
+- Branch `feature/document-graph`; overlay fastagg + start/stop scripts restored.
+- Корпус `D:\RAG5060\inbox\classic_ru`: **5367** TXT (`classic_*`) из Russian-Ebooks; обязательные авторы: Tolstoy **1292**, Gogol **199**, Pushkin **689**, Lermontov **160** (+ Chekhov/Dostoevsky/Gorky/Turgenev).
+- L0 разблокировал LLM; L1 corpus upload ещё не гонялся целиком.
+
 ## 2026-11-12 — Graph pinned selection (Obsidian selected note)
 
 - Click (&lt;3px) pins highlight + side panel; leave cursor keeps selection; hover overlays then restores

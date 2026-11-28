@@ -1,0 +1,34 @@
+# Laptop override: explicit bind mounts on D: (Docker VHDX already on D:\Docker\wsl).
+# Windows Docker Desktop paths.
+
+volumes:
+  pgdata:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: D:/RAG5060/volumes/pgdata
+  valkeydata:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: D:/RAG5060/volumes/valkey
+  qdrantdata:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: D:/RAG5060/volumes/qdrant
+  ollamadata:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: D:/RAG5060/volumes/ollama
+  ragdata:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: D:/RAG5060/volumes/ragdata
