@@ -235,6 +235,34 @@ def page_wikitext(title: str) -> tuple[str | None, str | None, int | None]:
     return None, None, None
 
 
+def page_parse_text(title: str) -> tuple[str | None, str]:
+    """Rendered plaintext via action=parse (needed for Proofread <pages> PDF works)."""
+    data = http_get(
+        {
+            "action": "parse",
+            "page": title,
+            "prop": "text",
+            "disableeditsection": "1",
+            "redirects": "1",
+        },
+        timeout=180,
+    )
+    parse = data.get("parse") or {}
+    html = ((parse.get("text") or {}).get("*")) or ""
+    if not html:
+        return None, ""
+    text = re.sub(r"<script[\s\S]*?</script>", " ", html, flags=re.I)
+    text = re.sub(r"<style[\s\S]*?</style>", " ", text, flags=re.I)
+    text = re.sub(r"<[^>]+>", "\n", text)
+    text = re.sub(r"&nbsp;", " ", text)
+    text = re.sub(r"&amp;", "&", text)
+    text = re.sub(r"&quot;", '"', text)
+    text = re.sub(r"&#160;", " ", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    text = modernize_orthography(text).strip()
+    return parse.get("title") or title, text
+
+
 def search_title(query: str) -> str | None:
     data = http_get(
         {
@@ -320,23 +348,33 @@ def choose_chapter_pages(work_title: str, all_pages: list[str]) -> list[str]:
     return deep or all_pages
 
 
-def assemble_pages(label: str, pages: list[str]) -> tuple[str, list[str]]:
+def assemble_pages(label: str, pages: list[str], *, prefer_parse: bool = False) -> tuple[str, list[str]]:
     chunks: list[str] = []
     sources: list[str] = []
-    print(f"  assemble {len(pages)} pages ({label})")
+    print(f"  assemble {len(pages)} pages ({label}) parse={prefer_parse}")
     for i, t in enumerate(pages, 1):
         time.sleep(MIN_DELAY_SEC)
-        resolved, raw, _ = page_wikitext(t)
-        if not raw:
-            continue
-        body, notes = clean_wikitext(raw)
+        body = ""
+        notes = ""
+        resolved = t
+        if prefer_parse:
+            resolved, body = page_parse_text(t)
+            time.sleep(MIN_DELAY_SEC)
+        else:
+            resolved2, raw, _ = page_wikitext(t)
+            resolved = resolved2 or t
+            if raw and "<pages" in raw.lower():
+                resolved, body = page_parse_text(t)
+                time.sleep(MIN_DELAY_SEC)
+            elif raw:
+                body, notes = clean_wikitext(raw)
         if len(body) < 80:
             continue
         marker = " / ".join((resolved or t).split("/")[1:])
         chunks.append(f"[H] {marker}\n\n{body}{notes}")
         sources.append(resolved or t)
-        if i % 25 == 0:
-            print(f"  ... {i}/{len(pages)} assembled")
+        if i % 10 == 0 or i == len(pages):
+            print(f"  ... {i}/{len(pages)} assembled chars={sum(len(c) for c in chunks)}")
     if not chunks:
         raise FileNotFoundError(label)
     return "\n\n".join(chunks), sources
@@ -363,6 +401,11 @@ def fetch_work(page: str, assemble_prefix: str = "") -> tuple[str, str, list[str
     """Return (resolved_main_title, cleaned_text, source_pages)."""
     if assemble_prefix.strip():
         pages = list_prefix_pages(assemble_prefix.strip(), limit=500)
+        # War and Peace etc.: Proofread volumes are shallow Том N pages with <pages>.
+        volume_roots = [t for t in pages if t.count("/") == 1 and re.search(r"/Том\s*\d+$", t)]
+        if volume_roots:
+            text, sources = assemble_pages(assemble_prefix, sorted(volume_roots), prefer_parse=True)
+            return page, text, sources
         chapterish = [t for t in pages if ASSEMBLE_CHAPTER_RE.search(t)]
         pages = chapterish or [t for t in pages if t.count("/") >= 2] or pages
         if not pages:
@@ -382,6 +425,11 @@ def fetch_work(page: str, assemble_prefix: str = "") -> tuple[str, str, list[str
     if not raw:
         raise FileNotFoundError(page)
     work_title = resolved or page
+    if raw and "<pages" in raw.lower():
+        resolved_p, body = page_parse_text(work_title)
+        time.sleep(MIN_DELAY_SEC)
+        if len(body) >= 80:
+            return resolved_p or work_title, body, [resolved_p or work_title]
     body, notes = clean_wikitext(raw)
     text = body + notes
     sub = list_prefix_pages(work_title + "/", limit=500)
