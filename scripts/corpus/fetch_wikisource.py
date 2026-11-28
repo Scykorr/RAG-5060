@@ -251,7 +251,7 @@ def search_title(query: str) -> str | None:
     return hits[0].get("title")
 
 
-def list_prefix_pages(prefix: str, limit: int = 200) -> list[str]:
+def list_prefix_pages(prefix: str, limit: int = 500) -> list[str]:
     titles: list[str] = []
     cont: dict[str, str] = {}
     while len(titles) < limit:
@@ -275,40 +275,94 @@ def list_prefix_pages(prefix: str, limit: int = 200) -> list[str]:
     return titles[:limit]
 
 
+def choose_chapter_pages(work_title: str, all_pages: list[str]) -> list[str]:
+    """Pick one modern edition's chapter leaves under a Wikisource work index."""
+    if not all_pages:
+        return []
+    # Group by first path segment after the work title.
+    groups: dict[str, list[str]] = {}
+    bare: list[str] = []
+    for t in all_pages:
+        if not t.startswith(work_title + "/"):
+            continue
+        rest = t[len(work_title) + 1 :]
+        first = rest.split("/", 1)[0]
+        # Bare chapter under work root: Work/Глава I
+        if re.match(r"^(Глава|Эпилог|Приложение)", first, flags=re.I):
+            bare.append(t)
+            continue
+        groups.setdefault(first, []).append(t)
+
+    def chapter_leaves(pages: list[str]) -> list[str]:
+        leaves = [p for p in pages if ASSEMBLE_CHAPTER_RE.search(p) or re.search(r"Приложение", p)]
+        # Keep only deepest leaves (have at least one slash after work).
+        return sorted(set(leaves))
+
+    preferred_keys = []
+    for key in groups:
+        if re.search(r"(СО|ПС|БС|Текст|текст|1959|1960|1962|1977|1978|1979|198)", key):
+            preferred_keys.append(key)
+    preferred_keys.sort()
+    for key in preferred_keys:
+        leaves = chapter_leaves(groups[key])
+        if len(leaves) >= 2:
+            return leaves
+    bare_leaves = chapter_leaves(bare)
+    if bare_leaves:
+        return bare_leaves
+    # Any edition with multiple chapterish pages
+    for key, pages in sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+        leaves = chapter_leaves(pages)
+        if len(leaves) >= 2:
+            return leaves
+    # Last resort: all non-index pages with deeper paths
+    deep = [p for p in all_pages if p.count("/") >= 2]
+    return deep or all_pages
+
+
+def assemble_pages(label: str, pages: list[str]) -> tuple[str, list[str]]:
+    chunks: list[str] = []
+    sources: list[str] = []
+    print(f"  assemble {len(pages)} pages ({label})")
+    for i, t in enumerate(pages, 1):
+        time.sleep(MIN_DELAY_SEC)
+        resolved, raw, _ = page_wikitext(t)
+        if not raw:
+            continue
+        body, notes = clean_wikitext(raw)
+        if len(body) < 80:
+            continue
+        marker = " / ".join((resolved or t).split("/")[1:])
+        chunks.append(f"[H] {marker}\n\n{body}{notes}")
+        sources.append(resolved or t)
+        if i % 25 == 0:
+            print(f"  ... {i}/{len(pages)} assembled")
+    if not chunks:
+        raise FileNotFoundError(label)
+    return "\n\n".join(chunks), sources
+
+
+def looks_like_index(raw: str, cleaned: str) -> bool:
+    if len(cleaned) < 800:
+        return True
+    rel_links = len(re.findall(r"\[\[[^\]]*/[^\]]+\]\]", raw))
+    if rel_links >= 5 and len(cleaned) < 4000:
+        return True
+    if re.search(r"\{\{\s*Оглавление|\{\{\s*Навигация", raw, flags=re.I):
+        return True
+    return False
+
+
 def fetch_work(page: str, assemble_prefix: str = "") -> tuple[str, str, list[str]]:
     """Return (resolved_main_title, cleaned_text, source_pages)."""
-    sources: list[str] = []
     if assemble_prefix.strip():
         pages = list_prefix_pages(assemble_prefix.strip(), limit=500)
         chapterish = [t for t in pages if ASSEMBLE_CHAPTER_RE.search(t)]
-        # Prefer leaf chapters; fall back to all non-trivial paths.
         pages = chapterish or [t for t in pages if t.count("/") >= 2] or pages
         if not pages:
-            resolved, raw, _ = page_wikitext(page)
-            time.sleep(MIN_DELAY_SEC)
-            if not raw:
-                raise FileNotFoundError(page)
-            body, notes = clean_wikitext(raw)
-            return resolved or page, body + notes, [resolved or page]
-        chunks: list[str] = []
-        print(f"  assemble {len(pages)} pages under {assemble_prefix!r}")
-        for i, t in enumerate(pages, 1):
-            time.sleep(MIN_DELAY_SEC)
-            resolved, raw, _ = page_wikitext(t)
-            if not raw:
-                continue
-            body, notes = clean_wikitext(raw)
-            if len(body) < 120:
-                continue
-            # Structure marker for volumes/parts/chapters from the page path.
-            marker = " / ".join((resolved or t).split("/")[1:])
-            chunks.append(f"[H] {marker}\n\n{body}{notes}")
-            sources.append(resolved or t)
-            if i % 25 == 0:
-                print(f"  ... {i}/{len(pages)} assembled")
-        if not chunks:
             raise FileNotFoundError(assemble_prefix)
-        return page, "\n\n".join(chunks), sources
+        text, sources = assemble_pages(assemble_prefix, pages)
+        return page, text, sources
 
     resolved, raw, _ = page_wikitext(page)
     time.sleep(MIN_DELAY_SEC)
@@ -318,10 +372,25 @@ def fetch_work(page: str, assemble_prefix: str = "") -> tuple[str, str, list[str
         if alt:
             resolved, raw, _ = page_wikitext(alt)
             time.sleep(MIN_DELAY_SEC)
+            page = alt or page
     if not raw:
         raise FileNotFoundError(page)
+    work_title = resolved or page
     body, notes = clean_wikitext(raw)
-    return resolved or page, body + notes, [resolved or page]
+    text = body + notes
+    if not looks_like_index(raw, body):
+        return work_title, text, [work_title]
+
+    # Index / edition hub → assemble chapter leaves under this work.
+    sub = list_prefix_pages(work_title + "/", limit=500)
+    chosen = choose_chapter_pages(work_title, sub)
+    if not chosen:
+        if len(text) >= 200:
+            return work_title, text, [work_title]
+        raise FileNotFoundError(f"index without chapters: {work_title}")
+    assembled, sources = assemble_pages(work_title, chosen)
+    return work_title, assembled, sources
+
 
 
 def load_manifest(path: Path) -> list[dict[str, str]]:
