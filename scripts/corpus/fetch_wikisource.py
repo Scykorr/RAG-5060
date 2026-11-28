@@ -342,13 +342,19 @@ def assemble_pages(label: str, pages: list[str]) -> tuple[str, list[str]]:
     return "\n\n".join(chunks), sources
 
 
-def looks_like_index(raw: str, cleaned: str) -> bool:
-    if len(cleaned) < 800:
-        return True
+def looks_like_index(raw: str, cleaned: str, chapter_subs: list[str]) -> bool:
+    """True when page is an edition hub and chapter leaves exist to assemble."""
+    if chapter_subs and len(chapter_subs) >= 2:
+        # Prefer assembly for multi-chapter works even if hub has some prose.
+        if len(cleaned) < 12000:
+            return True
+        rel_links = len(re.findall(r"\[\[[^\]]*/[^\]]+\]\]", raw))
+        if rel_links >= 5:
+            return True
     rel_links = len(re.findall(r"\[\[[^\]]*/[^\]]+\]\]", raw))
-    if rel_links >= 5 and len(cleaned) < 4000:
+    if rel_links >= 8 and len(cleaned) < 2500:
         return True
-    if re.search(r"\{\{\s*Оглавление|\{\{\s*Навигация", raw, flags=re.I):
+    if re.search(r"\{\{\s*Оглавление", raw, flags=re.I) and chapter_subs:
         return True
     return False
 
@@ -378,18 +384,19 @@ def fetch_work(page: str, assemble_prefix: str = "") -> tuple[str, str, list[str
     work_title = resolved or page
     body, notes = clean_wikitext(raw)
     text = body + notes
-    if not looks_like_index(raw, body):
-        return work_title, text, [work_title]
-
-    # Index / edition hub → assemble chapter leaves under this work.
     sub = list_prefix_pages(work_title + "/", limit=500)
     chosen = choose_chapter_pages(work_title, sub)
-    if not chosen:
-        if len(text) >= 200:
-            return work_title, text, [work_title]
-        raise FileNotFoundError(f"index without chapters: {work_title}")
-    assembled, sources = assemble_pages(work_title, chosen)
-    return work_title, assembled, sources
+    if looks_like_index(raw, body, chosen):
+        try:
+            assembled, sources = assemble_pages(work_title, chosen)
+            return work_title, assembled, sources
+        except FileNotFoundError:
+            if len(text) >= 80:
+                return work_title, text, [work_title]
+            raise
+    if len(text) < 60:
+        raise FileNotFoundError(f"too short: {work_title}")
+    return work_title, text, [work_title]
 
 
 
