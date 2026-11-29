@@ -432,6 +432,12 @@ def fetch_work(page: str, assemble_prefix: str = "") -> tuple[str, str, list[str
             return resolved_p or work_title, body, [resolved_p or work_title]
     body, notes = clean_wikitext(raw)
     text = body + notes
+    # Poem/template-heavy pages lose body in strip_templates — fall back to parse HTML.
+    if len(body) < 200 and ("{{poem" in raw.lower() or "{{poem-on" in raw.lower() or len(raw) > 1500):
+        resolved_p, parsed = page_parse_text(work_title)
+        time.sleep(MIN_DELAY_SEC)
+        if len(parsed) > len(text):
+            return resolved_p or work_title, parsed, [resolved_p or work_title]
     sub = list_prefix_pages(work_title + "/", limit=500)
     chosen = choose_chapter_pages(work_title, sub)
     if looks_like_index(raw, body, chosen):
