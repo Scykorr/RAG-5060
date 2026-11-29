@@ -1,3 +1,9 @@
+## 2026-11-29 — L1c Step 2 (no 503 on compound questions)
+
+- LLM calls are clamped to the probed token budget; HTTP 503 shrinks the prompt and retries.
+- Compare questions are split per author, summarized, then synthesized.
+- Theme labels drop the «Темы (содержание):» prefix.
+
 ## 2026-11-29 — L1c Step 1 (atomic embedding collection)
 
 - Reprocess writes a new Qdrant collection and switches `qdrant_active_collection` only when a sample has zero_ratio=0. Previous collection is kept.

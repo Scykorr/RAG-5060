@@ -64,6 +64,24 @@ def pack_sources_for_budget(
     return out
 
 
+def estimate_tokens(text: str, chars_per_token: float = 3.5) -> int:
+    return max(1, int(len(text or "") / max(1.0, chars_per_token)))
+
+
+def fit_to_budget(prompt: str) -> str:
+    """Never send more characters than the probed context budget allows."""
+
+    probe = _probe_llm()
+    policy = _policy()
+    budget = int(policy.get("context_budget_tokens") or probe.get("effective_ctx") or 2048)
+    cpt = float(probe.get("chars_per_token_est") or 3.5)
+    cap = max(400, int(budget * cpt))
+    if len(prompt) <= cap:
+        return prompt
+    log.info("llm_prompt_clamped", tokens_est=estimate_tokens(prompt, cpt), budget=budget)
+    return prompt[:cap].rstrip() + "\n…"
+
+
 def generate(
     prompt: str,
     model: str | None = None,
@@ -73,6 +91,7 @@ def generate(
 ) -> str:
     """Chat/messages if supported, else /api/generate. Retries 503 with backoff."""
 
+    prompt = fit_to_budget(prompt)
     settings = get_settings()
     base = fastagg_base_url() or settings.ollama_host.rstrip("/")
     probe = _probe_llm()
@@ -123,6 +142,8 @@ def generate(
             last_err = exc
             code = exc.response.status_code if exc.response is not None else 0
             if code in {503, 429, 502} and attempt + 1 < max_retries:
+                # Queue busy: backoff. Overflow: shrink and retry instead of failing.
+                prompt = fit_to_budget(prompt[: max(400, len(prompt) // 2)])
                 time.sleep(0.6 * (2**attempt))
                 continue
             raise

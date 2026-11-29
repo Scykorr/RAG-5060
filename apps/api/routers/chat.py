@@ -857,6 +857,17 @@ def chat(
 
             def _gen_checked(prompt: str) -> str:
                 try:
+                    from apps.api.services.capabilities.runtime import get_capabilities_snapshot
+
+                    if not (get_capabilities_snapshot(refresh_if_stale_sec=15).get("profile") or {}).get("llm_available"):
+                        return (
+                            "Модель сейчас недоступна. Поиск по документам сохранён; "
+                            "повторите вопрос, когда агрегатор снова поднимет модель. "
+                            + _extractive_fallback()
+                        )
+                except Exception:  # noqa: BLE001
+                    pass
+                try:
                     raw = llm_generate(prompt, model, think=False)
                 except Exception as exc:  # noqa: BLE001
                     raise HTTPException(status_code=503, detail=f"LLM unavailable: {exc}") from exc
@@ -901,6 +912,57 @@ def chat(
                         or len(answer) > 120
                     ):
                         answer = fb or answer
+            elif strategy == "compare" or re.search(r"сравни|чем отличается|у кого из", body.question, flags=re.I):
+                found: list[tuple[str, str]] = []
+                qlow = body.question.lower()
+                for ru, key in sorted(qi.AUTHOR_ALIASES.items(), key=lambda x: -len(x[0])):
+                    if ru in qlow and key not in [k for _, k in found]:
+                        found.append((ru, key))
+                found = found[:3] or [(intent.author_ru or "", intent.author_key or "")]
+                partials: list[str] = []
+                per = max(280, budget // (len(found) + 1))
+                from apps.api.services.retrieval import hybrid_retrieve
+
+                for _ru, key in found:
+                    sub = hybrid_retrieve(
+                        db,
+                        user.tenant_id,
+                        body.question,
+                        limit=min(4, limit),
+                        scan=scan,
+                        filename_prefix=cfg["prefix"],
+                        name_contains=f"_{key}_" if key else name_contains,
+                    )
+                    if not sub:
+                        continue
+                    block = pack_sources_for_budget(sub, budget_tokens=per, chars_per_token=cpt, filenames=name_by_ver)
+                    who = key or "объект"
+                    p_prompt = (
+                        f"Кратко (2 предложения) только про {who} по источникам.\n"
+                        f"Вопрос: {body.question}\nИсточники:\n" + "\n".join(block)
+                    )
+                    try:
+                        partials.append(f"{who}: {llm_generate(p_prompt, model, think=False)}")
+                    except Exception:  # noqa: BLE001
+                        partials.append(f"{who}: " + (sub[0].text or "")[:240])
+                    for ch in sub[:2]:
+                        if all(c.get("chunk_id") != str(ch.id) for c in citations):
+                            citations.append(
+                                {
+                                    "document_id": str(ch.document_id),
+                                    "version_id": str(ch.version_id),
+                                    "chunk_id": str(ch.id),
+                                    "page": ch.page_start,
+                                    "section": source_label_from_filename(name_by_ver.get(ch.version_id, "")),
+                                    "label": len(citations) + 1,
+                                }
+                            )
+                prompt = (
+                    "Сравни объекты только по этим сводкам. 3–5 предложений. "
+                    "Если сводок мало — так и скажи.\n"
+                    f"Вопрос: {body.question}\nСводки:\n" + "\n".join(partials)
+                )
+                answer = _gen_checked(prompt)
             elif strategy == "map_reduce" and effective_mode in {"author_overview", "summarize"}:
                 partials: list[str] = []
                 step = max(2, len(chunks) // 3)

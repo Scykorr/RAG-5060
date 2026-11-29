@@ -322,6 +322,19 @@ def _label_acceptable(
     return True, hits, None
 
 
+_LABEL_PREFIX = re.compile(
+    r"^(?:темы\s*\(содержание\)|тема\s*содержания|темы|тема)\s*[:—\-]\s*",
+    re.IGNORECASE,
+)
+
+
+def _strip_label_prefix(text: str | None) -> str | None:
+    if not text:
+        return text
+    cleaned = _LABEL_PREFIX.sub("", str(text).strip())
+    return cleaned.strip() or None
+
+
 def maybe_llm_label_grounded(
     *,
     enabled: bool,
@@ -379,14 +392,13 @@ def maybe_llm_label_grounded(
                 "term_label": term_label,
             }
     lang_name = {"ru": "русском", "en": "английском"}.get(lang or "", "языке большинства документов")
-    kind = "темы (группы тематик)" if for_theme else "тематики"
     works_line = "; ".join(titles[:5]) if titles else "—"
     snip_line = " | ".join(s.strip()[:160] for s in fragment_lex[:3] if s and str(s).strip()) or "—"
     forbid_line = ""
     if forbid:
         forbid_line = f"Не используй эти названия (уже заняты): {', '.join(forbid[:12])}.\n"
     prompt = (
-        f"Сформулируй тему содержания {kind} на {lang_name}: 2–5 слов, "
+        f"Название группы документов на {lang_name}: 2–5 слов, "
         "именительный падеж. Это предмет корпуса, не стиль. "
         "Без имён персонажей, без авторов и без названий произведений. "
         "Не склеивай два термина через «и». "
@@ -396,7 +408,7 @@ def maybe_llm_label_grounded(
         f"Центральные работы (название — автор): {works_line}\n"
         f"Фрагменты: {snip_line}\n"
     )
-    llm = _ollama_short(prompt, model, generate)
+    llm = _strip_label_prefix(_ollama_short(prompt, model, generate))
     if not llm:
         return _fallback(None, "no_llm")
     ok, hits, reason = _label_acceptable(
@@ -410,7 +422,7 @@ def maybe_llm_label_grounded(
         )
         if reason == "duplicate_theme_topic":
             retry_extra += f"Название не должно совпадать с: {', '.join(forbid[:8])}.\n"
-        llm2 = _ollama_short(prompt + retry_extra, model, generate)
+        llm2 = _strip_label_prefix(_ollama_short(prompt + retry_extra, model, generate))
         if llm2:
             llm = llm2
             ok, hits, reason = _label_acceptable(
