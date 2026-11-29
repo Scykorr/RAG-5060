@@ -195,6 +195,35 @@ def start_capabilities_watcher(*, interval_sec: float = 20.0) -> None:
     log.info("capabilities_watcher_started", interval_sec=interval_sec)
 
 
+def _missing_roles(profile: dict[str, Any]) -> list[dict[str, str]]:
+    missing: list[dict[str, str]] = []
+    if not profile.get("embedding_available"):
+        missing.append(
+            {
+                "role": "embedding",
+                "effect": "lexical_only",
+                "how": "Run scripts/models/bootstrap.py (or place a GGUF from configs/models.yaml into RAG_MODELS_DIR and POST /fastagg/roles).",
+            }
+        )
+    if not profile.get("llm_available"):
+        missing.append(
+            {
+                "role": "llm",
+                "effect": "chat_unavailable",
+                "how": "Start the LLM in the fastagg dashboard. Bootstrap does not switch the cluster by itself.",
+            }
+        )
+    if not profile.get("reranker_available"):
+        missing.append(
+            {
+                "role": "reranker",
+                "effect": "heuristic_rerank",
+                "how": "Optional: python scripts/models/bootstrap.py --roles reranker",
+            }
+        )
+    return missing
+
+
 def snapshot_for_api() -> dict[str, Any]:
     snap = get_capabilities_snapshot()
     policy = snap.get("policy") or {}
@@ -231,6 +260,7 @@ def snapshot_for_api() -> dict[str, Any]:
         "policy": policy,
         "reasons": policy.get("reasons") or [],
         "degradation": policy.get("degradation") or [],
+        "missing": _missing_roles(profile),
         "improve_queue": snap.get("improve_queue") or [],
         "probe": {
             "llm": (snap.get("probe") or {}).get("llm"),

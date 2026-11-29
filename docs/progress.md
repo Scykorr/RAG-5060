@@ -1,3 +1,9 @@
+## 2026-11-29 — L1c Step 0 (model bootstrap)
+
+- `configs/models.yaml` + `scripts/models/bootstrap.py`: pick a fitting GGUF, resume download, sha256, `POST /fastagg/roles`.
+- `start.ps1` runs bootstrap before compose. Offline miss → lexical + `/api/capabilities` `missing[]`.
+- fastagg source not modified.
+
 ## 2026-11-29 — L1b matrix + report (FAIL)
 
 - Artifacts `artifacts/20261129-113813-l1b-model-agnostic/` — **FAIL** (criterion: no garbage in all configs).

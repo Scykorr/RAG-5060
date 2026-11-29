@@ -80,6 +80,21 @@ if (-not (Test-Path (Join-Path $Root '.env'))) {
 
 Ensure-DataDirs
 
+$bootstrap = Join-Path $Root 'scripts\models\bootstrap.py'
+if (Test-Path $bootstrap) {
+    Write-Host '=== model bootstrap (missing fastagg roles) ==='
+    $py = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $py) {
+        Write-Warning 'python not on PATH; skip model bootstrap (RAG stays lexical until models are registered).'
+    } else {
+        & python $bootstrap
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning 'bootstrap degraded: RAG will keep lexical search until the missing GGUF is registered.'
+        }
+    }
+    Write-Host ''
+}
+
 Write-Host '=== port map (reserved + candidates) ==='
 Show-PortMap -Extra @(28080, 28180, 28280)
 Write-Host ''
