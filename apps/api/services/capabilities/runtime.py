@@ -1,0 +1,208 @@
+"""Cached capability snapshot + periodic refresh / change reaction hooks."""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from typing import Any
+
+import structlog
+
+from apps.api.services.capabilities.discover import (
+    discover_fastagg,
+    fingerprint_resources,
+    resource_profile_from_discovery,
+)
+from apps.api.services.capabilities.policy import choose_policy
+
+log = structlog.get_logger()
+
+_LOCK = threading.RLock()
+_SNAPSHOT: dict[str, Any] | None = None
+_WATCHER_STARTED = False
+_IMPROVE_QUEUE: list[dict[str, Any]] = []
+
+
+def _empty_snapshot(reason: str) -> dict[str, Any]:
+    profile = resource_profile_from_discovery({"reachable": False, "ok": False, "roles": {}, "errors": [reason]})
+    decision = choose_policy(profile)
+    return {
+        "updated_at": time.time(),
+        "fingerprint": fingerprint_resources(profile),
+        "discovery": {"ok": False, "reachable": False, "errors": [reason]},
+        "profile": profile,
+        "policy": decision.to_dict(),
+        "probe": {},
+        "improve_queue": list(_IMPROVE_QUEUE),
+    }
+
+
+def refresh_capabilities(*, force_probe: bool = False) -> dict[str, Any]:
+    """Refresh discovery + policy. force_probe reserved for Step 1 deep probes."""
+
+    global _SNAPSHOT
+    disc = discover_fastagg()
+    profile = resource_profile_from_discovery(disc)
+    # Optional: accept injected nodes for tests / future cluster API
+    if isinstance(disc.get("nodes"), list):
+        profile["nodes"] = disc["nodes"]
+    decision = choose_policy(profile)
+    fp = fingerprint_resources(profile)
+
+    with _LOCK:
+        prev = _SNAPSHOT
+        prev_fp = (prev or {}).get("fingerprint")
+        snap = {
+            "updated_at": time.time(),
+            "fingerprint": fp,
+            "discovery": {
+                "ok": disc.get("ok"),
+                "reachable": disc.get("reachable"),
+                "base_url": disc.get("base_url"),
+                "version": disc.get("version"),
+                "queue": disc.get("queue"),
+                "ports": disc.get("ports"),
+                "models": disc.get("models"),
+                "errors": disc.get("errors") or [],
+                "roles": disc.get("roles"),
+            },
+            "profile": profile,
+            "policy": decision.to_dict(),
+            "probe": (prev or {}).get("probe") or {},
+            "improve_queue": list(_IMPROVE_QUEUE),
+            "changed": prev_fp is not None and prev_fp != fp,
+            "previous_fingerprint": prev_fp,
+        }
+        if force_probe:
+            # Step 1 will fill; keep hook so callers can request it.
+            snap["probe_requested"] = True
+        if snap["changed"]:
+            _on_profile_changed(prev, snap)
+        _SNAPSHOT = snap
+        log.info(
+            "capabilities_refreshed",
+            fingerprint=fp,
+            changed=snap["changed"],
+            degradation=decision.degradation,
+            embedding_mode=decision.embedding_mode,
+        )
+        return dict(snap)
+
+
+def _on_profile_changed(prev: dict[str, Any] | None, snap: dict[str, Any]) -> None:
+    """Mark improvement work when resources get better; degrade gracefully when worse."""
+
+    prev_p = (prev or {}).get("profile") or {}
+    cur_p = snap.get("profile") or {}
+    prev_emb = bool(prev_p.get("embedding_available"))
+    cur_emb = bool(cur_p.get("embedding_available"))
+    if cur_emb and not prev_emb:
+        item = {
+            "kind": "reprocess_embeddings",
+            "reason": "embedding role became available",
+            "enqueued_at": time.time(),
+            "status": "queued",
+        }
+        _IMPROVE_QUEUE.append(item)
+        snap["improve_queue"] = list(_IMPROVE_QUEUE)
+        log.info("capabilities_improve_queued", kind=item["kind"])
+    if prev_emb and not cur_emb:
+        log.info("capabilities_degraded", reason="embedding lost → lexical-only, keep existing index")
+    prev_llm = prev_p.get("llm_model_ref")
+    cur_llm = cur_p.get("llm_model_ref")
+    if prev_llm and cur_llm and prev_llm != cur_llm:
+        item = {
+            "kind": "mark_analysis_improvable",
+            "reason": f"llm model_ref changed {prev_llm!r} → {cur_llm!r}",
+            "enqueued_at": time.time(),
+            "status": "queued",
+        }
+        _IMPROVE_QUEUE.append(item)
+        snap["improve_queue"] = list(_IMPROVE_QUEUE)
+
+
+def get_capabilities_snapshot(*, refresh_if_stale_sec: float = 30.0) -> dict[str, Any]:
+    with _LOCK:
+        snap = _SNAPSHOT
+        age = None if snap is None else (time.time() - float(snap.get("updated_at") or 0))
+    if snap is None or (age is not None and age > refresh_if_stale_sec):
+        try:
+            return refresh_capabilities()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("capabilities_refresh_failed", error=type(exc).__name__)
+            return snap or _empty_snapshot(type(exc).__name__)
+    return dict(snap)
+
+
+def enqueue_improve(item: dict[str, Any]) -> None:
+    with _LOCK:
+        _IMPROVE_QUEUE.append(item)
+        if _SNAPSHOT is not None:
+            _SNAPSHOT["improve_queue"] = list(_IMPROVE_QUEUE)
+
+
+def start_capabilities_watcher(*, interval_sec: float = 20.0) -> None:
+    global _WATCHER_STARTED
+    with _LOCK:
+        if _WATCHER_STARTED:
+            return
+        _WATCHER_STARTED = True
+
+    def _loop() -> None:
+        while True:
+            try:
+                refresh_capabilities()
+            except Exception as exc:  # noqa: BLE001
+                log.warning("capabilities_watcher_error", error=type(exc).__name__)
+            time.sleep(interval_sec)
+
+    t = threading.Thread(target=_loop, name="capabilities-watcher", daemon=True)
+    t.start()
+    log.info("capabilities_watcher_started", interval_sec=interval_sec)
+
+
+def snapshot_for_api() -> dict[str, Any]:
+    snap = get_capabilities_snapshot()
+    policy = snap.get("policy") or {}
+    profile = snap.get("profile") or {}
+    return {
+        "fingerprint": snap.get("fingerprint"),
+        "updated_at": snap.get("updated_at"),
+        "changed": snap.get("changed"),
+        "aggregator": {
+            "base_url": (snap.get("discovery") or {}).get("base_url"),
+            "reachable": profile.get("reachable"),
+            "ok": profile.get("ok"),
+            "version": (snap.get("discovery") or {}).get("version"),
+            "queue": (snap.get("discovery") or {}).get("queue"),
+        },
+        "roles": {
+            "llm": {
+                "available": profile.get("llm_available"),
+                "effective_ctx": profile.get("effective_ctx"),
+                "model_ref": profile.get("llm_model_ref"),
+            },
+            "embedding": {
+                "available": profile.get("embedding_available"),
+                "dim": profile.get("embedding_dim"),
+                "status": profile.get("embedding_status"),
+                "model_ref": profile.get("embedding_model_ref"),
+                "detail": profile.get("embedding_detail"),
+            },
+            "reranker": {
+                "available": profile.get("reranker_available"),
+                "model_ref": profile.get("reranker_model_ref"),
+            },
+        },
+        "policy": policy,
+        "reasons": policy.get("reasons") or [],
+        "degradation": policy.get("degradation") or [],
+        "improve_queue": snap.get("improve_queue") or [],
+        "probe": snap.get("probe") or {},
+        "policy_version": policy.get("policy_version"),
+    }
+
+
+def dump_snapshot_json() -> str:
+    return json.dumps(snapshot_for_api(), ensure_ascii=False, indent=2, default=str)

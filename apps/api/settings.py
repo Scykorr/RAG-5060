@@ -15,7 +15,10 @@ class Settings(BaseSettings):
     qdrant_url: str = Field(default="http://qdrant:6333", validation_alias="QDRANT_URL")
     qdrant_collection: str = Field(default="chunks_v1", validation_alias="QDRANT_COLLECTION")
     ollama_host: str = Field(default="http://ollama:11434", validation_alias="OLLAMA_HOST")
+    # Sole required aggregator endpoint for L1b discovery (optional override of OLLAMA_HOST).
+    fastagg_url: str | None = Field(default=None, validation_alias="FASTAGG_URL")
     ollama_model: str = Field(default="qwen3:8b", validation_alias="OLLAMA_MODEL")
+    capabilities_watch_sec: float = Field(default=20.0, validation_alias="CAPABILITIES_WATCH_SEC")
     session_secret: str = Field(default="change-me-long-random", validation_alias="SESSION_SECRET")
     admin_login: str = Field(default="admin", validation_alias="ADMIN_LOGIN")
     # Default local password; change anytime via UI (/api/auth/change-password).

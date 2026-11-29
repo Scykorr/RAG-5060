@@ -1,3 +1,21 @@
+## 2026-11-29 — L1b Step 0 (discovery + policy)
+
+- L1a-100 переклассифицирован как **FAIL механики** (нулевые векторы / мусор не должны быть PASS).
+- `apps/api/services/capabilities/`: discover из `FASTAGG_URL|OLLAMA_HOST` → `/api/health`, policy engine (пороги/формулы, не имена моделей), watcher, improve_queue.
+- `GET /api/capabilities`; `/api/health` разделяет `llm` / `embeddings` + `degradation` (сейчас `embedding_unavailable` → lexical_only).
+- UI pill «лексика/гибрид · strategy»; mock 3×16GB → heavier policy (unit).
+- Live: policy `embedding_mode=none`, reasons logged; `POLICY_TESTS_OK` in api container.
+
+## 2026-11-29 — L1a-100 Wikisource classic corpus
+
+- Run `artifacts/20261129-104227-corpus-l1a-100/` — **FAIL механики** (ранее partial_pass): zero_ratio=1.0 + мусорные ответы.
+- Corpus: 100 Wikisource TXT (Pushkin 30 / Lermontov 25 / Tolstoy 30 / others 15), ~6.47M chars; validate `ok_l1a`.
+- Upload: 2×50 via API + WiM repair after nginx `client_max_body_size 40m` (`b4ef865`); prefix `classic_`.
+- Index: 6150 chunks/points; **zero_ratio=1.0** (N1 stub embeddings).
+- Chat: 4/5 OK; «Кавказского пленника» Толстого → fastagg generate **503** (alt phrasing 200, quality weak under N1).
+- Graph rebuild `scope=all`+topics: **blocker_3e=false**, max probe 293 ms; themes=4, topics=16, classic works=100.
+- Fetcher fixes: `87125e3` `b111559` `a31a7a7` `295fac3`.
+
 ## 2026-11-28 — laptop port hygiene (start/stop)
 
 - `scripts/win-ports.ps1`: reserved 11435/47080/18080–18082/…; UI prefer **28080+**; map listeners.

@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from apps.api.bootstrap import init_db
-from apps.api.routers import admin, auth, chat, documents, graph, models, quality
+from apps.api.routers import admin, auth, capabilities, chat, documents, graph, models, quality
 from apps.api.settings import get_settings
 
 log = structlog.get_logger()
@@ -21,6 +21,14 @@ log = structlog.get_logger()
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
+    try:
+        from apps.api.services.capabilities import refresh_capabilities, start_capabilities_watcher
+
+        refresh_capabilities()
+        settings = get_settings()
+        start_capabilities_watcher(interval_sec=float(settings.capabilities_watch_sec or 20.0))
+    except Exception as exc:  # noqa: BLE001
+        log.warning("capabilities_boot_failed", error=type(exc).__name__)
     log.info("api_start")
     yield
     log.info("api_stop")
@@ -49,10 +57,14 @@ app.include_router(quality.router)
 app.include_router(documents.router)
 app.include_router(chat.router)
 app.include_router(graph.router)
+app.include_router(capabilities.router)
 
 
 def _llm_backend(ollama_host: str) -> str:
     host = (ollama_host or "").lower()
+    settings = get_settings()
+    if getattr(settings, "fastagg_url", None):
+        return "fastagg"
     if "11435" in host or "fastagg" in host or "host.docker.internal" in host:
         return "fastagg"
     if "ollama" in host:
@@ -63,16 +75,60 @@ def _llm_backend(ollama_host: str) -> str:
 @app.get("/api/health")
 def health():
     settings = get_settings()
+    llm_status = {"available": None, "degraded": False}
+    emb_status = {"available": None, "degraded": False, "mode": "unknown"}
+    policy = {}
+    degradation: list[str] = []
+    try:
+        from apps.api.services.capabilities.runtime import get_capabilities_snapshot
+
+        snap = get_capabilities_snapshot(refresh_if_stale_sec=60.0)
+        profile = snap.get("profile") or {}
+        policy = snap.get("policy") or {}
+        degradation = list(policy.get("degradation") or [])
+        llm_ok = bool(profile.get("llm_available"))
+        emb_ok = bool(profile.get("embedding_available"))
+        llm_status = {
+            "available": llm_ok,
+            "degraded": not llm_ok,
+            "effective_ctx": profile.get("effective_ctx"),
+            "model_ref": profile.get("llm_model_ref"),
+        }
+        emb_status = {
+            "available": emb_ok,
+            "degraded": not emb_ok,
+            "mode": "remote" if emb_ok else "lexical_only",
+            "dim": profile.get("embedding_dim"),
+            "model_ref": profile.get("embedding_model_ref"),
+            "status": profile.get("embedding_status"),
+        }
+    except Exception as exc:  # noqa: BLE001
+        degradation = [f"capabilities_error:{type(exc).__name__}"]
+
+    # API liveness stays "ok" when process is up; role loss is reported in llm/embeddings/degradation.
+    overall = "degraded" if "aggregator_unreachable" in degradation else "ok"
+
     return {
-        "status": "ok",
+        "status": overall,
         "ready": True,
         "llm_backend": _llm_backend(settings.ollama_host),
         "ollama_host": settings.ollama_host,
+        "fastagg_url": getattr(settings, "fastagg_url", None) or settings.ollama_host,
         "ollama_model": settings.ollama_model,
-        "embedding_model_id": getattr(settings, "embedding_model", None) or "BAAI/bge-m3",
-        "embedding_device": "cpu",
+        "llm": llm_status,
+        "embeddings": emb_status,
+        "degradation": degradation,
+        "policy": {
+            "embedding_mode": policy.get("embedding_mode"),
+            "vector_rrf_weight": policy.get("vector_rrf_weight"),
+            "answer_strategy_default": policy.get("answer_strategy_default"),
+            "context_budget_tokens": policy.get("context_budget_tokens"),
+            "policy_version": policy.get("policy_version"),
+        },
+        "embedding_model_id": (emb_status.get("model_ref") or getattr(settings, "embedding_model", None) or "unset"),
+        "embedding_device": "aggregator" if emb_status.get("available") else "none",
         "qdrant_collection": settings.qdrant_collection,
-        "embedding_dim": settings.embedding_dim,
+        "embedding_dim": emb_status.get("dim") or settings.embedding_dim,
     }
 
 
