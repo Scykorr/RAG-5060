@@ -7,7 +7,8 @@ embedding:
     repo: gpustack/bge-m3-GGUF
     file: bge-m3-Q4_K_M.gguf
     bytes: 437778496
-    sha256: 5d68ffa237bdb49e56835e65e408e5f5fe9b668fc9d322e1094aca61d672a4c1
+    sha256: ""
+    note: "HF etag is not the file sha256; empty means size check only"
     min_ram_mb: 2048
     min_vram_mb: 700
     context: 512
@@ -16,7 +17,7 @@ embedding:
     repo: gpustack/bge-m3-GGUF
     file: bge-m3-Q8_0.gguf
     bytes: 634553760
-    sha256: c90f16abe7f8d9cd6983886b6bab3c4bc7ccf855e767ab6674d451541c86cbd9
+    sha256: 950f4a8e5e19477a6d3c26d2f162233c20002c601f75e4b002e3239997821167
     min_ram_mb: 3072
     min_vram_mb: 1400
     context: 512
@@ -27,7 +28,8 @@ reranker:
     repo: gpustack/bge-reranker-v2-m3-GGUF
     file: bge-reranker-v2-m3-Q4_K_M.gguf
     bytes: 438376864
-    sha256: 56de03268bcd7bad34e7e5729f40939c6f14a91362f4b936891e850e60bfede5
+    sha256: ""
+    note: "HF etag is not the file sha256; empty means size check only"
     min_ram_mb: 2048
     min_vram_mb: 900
     context: 512
