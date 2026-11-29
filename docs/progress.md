@@ -1,3 +1,9 @@
+## 2026-11-29 — L1b Step 3 (reprocess)
+
+- `POST/GET /api/reprocess?scope=embeddings|normalize|analysis&where=…` (idempotent, progress).
+- Live: embeddings → marked 103 versions `embedding_pending` (embedder off, **Qdrant not deleted**); normalize `prefix:classic_` 102/102.
+- Auto-start embeddings reprocess when embedding role appears in capability watcher.
+
 ## 2026-11-29 — L1b Step 2 (index quality gates)
 
 - Stop writing zero vectors: ingest → `embedding_pending` when embedder unavailable; quality fail → `failed`.

@@ -132,6 +132,14 @@ def _on_profile_changed(prev: dict[str, Any] | None, snap: dict[str, Any]) -> No
         _IMPROVE_QUEUE.append(item)
         snap["improve_queue"] = list(_IMPROVE_QUEUE)
         log.info("capabilities_improve_queued", kind=item["kind"])
+        try:
+            from apps.api.services.reprocess import start_reprocess
+
+            start_reprocess(scope="embeddings", where="all")
+            item["status"] = "started"
+        except Exception as exc:  # noqa: BLE001
+            item["status"] = f"start_failed:{type(exc).__name__}"
+            log.warning("auto_reprocess_failed", error=type(exc).__name__)
     if prev_emb and not cur_emb:
         log.info("capabilities_degraded", reason="embedding lost → lexical-only, keep existing index")
     prev_llm = prev_p.get("llm_model_ref")

@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from apps.api.bootstrap import init_db
-from apps.api.routers import admin, auth, capabilities, chat, documents, graph, models, quality
+from apps.api.routers import admin, auth, capabilities, chat, documents, graph, models, quality, reprocess
 from apps.api.settings import get_settings
 
 log = structlog.get_logger()
@@ -58,6 +58,7 @@ app.include_router(documents.router)
 app.include_router(chat.router)
 app.include_router(graph.router)
 app.include_router(capabilities.router)
+app.include_router(reprocess.router)
 
 
 def _llm_backend(ollama_host: str) -> str:
