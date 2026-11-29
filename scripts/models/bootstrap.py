@@ -62,7 +62,7 @@ def _coerce(value: str):
     return value
 
 
-def _ram_mb() -> int | None:
+def _ram_total_mb() -> int | None:
     if sys.platform == "win32":
         try:
             import ctypes
@@ -83,7 +83,7 @@ def _ram_mb() -> int | None:
             stat = Stat()
             stat.dwLength = ctypes.sizeof(Stat)
             if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
-                return int(stat.ullAvailPhys // (1024 * 1024))
+                return int(stat.ullTotalPhys // (1024 * 1024))
         except Exception:
             return None
     try:
@@ -232,14 +232,14 @@ def main() -> int:
     manifest = _load_manifest(Path(args.manifest))
     health = _health(args.fastagg)
     roles = (health.get("roles") or {}) if isinstance(health, dict) else {}
-    ram = _ram_mb()
+    ram = _ram_total_mb()
     vram = _vram_free_mb()
     folder = _models_dir()
     folder.mkdir(parents=True, exist_ok=True)
     report = {
         "fastagg": args.fastagg,
         "reachable": "error" not in health,
-        "ram_free_mb": ram,
+        "ram_total_mb": ram,
         "vram_free_mb": vram,
         "models_dir": str(folder),
         "actions": [],
@@ -253,8 +253,11 @@ def main() -> int:
             report["actions"].append({"role": role, "status": "already_available"})
             continue
         cands = manifest.get(role) or []
-        # Leave headroom for a loaded LLM when picking an auxiliary model.
-        vram_for_aux = None if vram is None else max(0, vram - 3500)
+        llm_up = bool((roles.get("llm") or {}).get("available"))
+        # Reserve VRAM for the LLM only while that role is actually loaded.
+        vram_for_aux = vram
+        if role != "llm" and llm_up and vram is not None:
+            vram_for_aux = max(0, vram - 3500)
         picked = _pick(cands, ram, vram_for_aux if role != "llm" else vram)
         if not picked:
             report["actions"].append(
