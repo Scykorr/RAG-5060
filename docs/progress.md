@@ -5,6 +5,12 @@
 - Graph during reprocess: max overview 72 ms; no pre-reform theme labels; mock 3×16GB → heavier policy.
 - Steps 0–5 landed in commits `b48b791`…`d61d717`; L1a-100 reclassified FAIL mechanics.
 
+## 2026-11-29 — L1b Steps 6–7 (matrix + report)
+
+- Artifacts `artifacts/20261129-113813-l1b-model-agnostic/` — **FAIL** (honest): 6/7 OK lexical×{4b,8b-alias}; compare Q → 503; embedder config blocked.
+- Graph during reprocess: health/overview ≪1s; no pre-reform theme labels; mock 3×16GB → heavier policy.
+- Remains 2e: enable embedding GGUF, fix compare prompt budget, denser grounding, optional FTS index migration.
+
 ## 2026-11-29 — L1b Step 5 (generation adapter + guards)
 
 - `llm_adapter`: chat/messages vs generate from probe; think off; stops; 503 backoff; reasoning strip.
