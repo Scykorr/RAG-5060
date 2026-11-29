@@ -1,3 +1,9 @@
+## 2026-11-29 — L1c report (FAIL)
+
+- Artifacts `artifacts/20261129-1755-l1c/`. Bootstrap placed `bge-m3-Q8_0.gguf` and registered the role.
+- Role never became available: node TLS cert is not valid for `192.168.1.16`. No reindex; `chunks_v1` kept.
+- fastagg stop/start: RAG health and chat stayed HTTP 200. LLM cluster did not auto-load. Second model not on disk (see report for a 1.1 GB Qwen2.5-1.5B file).
+
 ## 2026-11-29 — L1c Step 2 (no 503 on compound questions)
 
 - LLM calls are clamped to the probed token budget; HTTP 503 shrinks the prompt and retries.
