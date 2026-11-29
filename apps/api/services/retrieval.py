@@ -116,22 +116,18 @@ def _base_chunk_query(
     if title_contains and len(title_contains.strip()) >= 2:
         t = title_contains.strip()
         tnorm = t.replace(" ", "_")
-        # Author+title: prefer filename match (avoids Pushkin vs Tolstoy collision)
-        if name_contains:
-            q = q.filter(
-                or_(
-                    DocumentVersion.original_name.ilike(f"%{tnorm}%"),
-                    DocumentVersion.original_name.ilike(f"%{t}%"),
-                )
-            )
-        else:
-            q = q.filter(
-                or_(
-                    DocumentVersion.original_name.ilike(f"%{tnorm}%"),
-                    DocumentVersion.original_name.ilike(f"%{t}%"),
-                    Chunk.text.ilike(f"%{t}%"),
-                )
-            )
+        # Stem first token (Кавказского → Кавказск) for Cyrillic text match vs Latin filenames.
+        first = re.split(r"\s+", t)[0]
+        stem = re.sub(r"(ого|ему|ому|ой|ий|ая|ое|ые|ов|ей|ом|ем|у|а|я)$", "", first, flags=re.I)
+        stem = stem if len(stem) >= 4 else first
+        title_or = [
+            DocumentVersion.original_name.ilike(f"%{tnorm}%"),
+            DocumentVersion.original_name.ilike(f"%{t}%"),
+            Chunk.text.ilike(f"%{stem}%"),
+            Chunk.text.ilike(f"%{first}%"),
+        ]
+        # Author+title: keep author scope; allow text stem so Cyrillic titles hit Latin filenames.
+        q = q.filter(or_(*title_or))
     return q
 
 
@@ -172,9 +168,14 @@ def lexical_rank_ids(
             sql += " AND v.original_name ILIKE :nc"
             params["nc"] = f"%{name_contains}%"
         if title_contains and len(title_contains.strip()) >= 2:
-            sql += " AND (v.original_name ILIKE :tc OR v.original_name ILIKE :tc2)"
+            first = re.split(r"\s+", title_contains.strip())[0]
+            stem = re.sub(r"(ого|ему|ому|ой|ий|ая|ое|ые|ов|ей|ом|ем|у|а|я)$", "", first, flags=re.I)
+            stem = stem if len(stem) >= 4 else first
+            sql += " AND (v.original_name ILIKE :tc OR v.original_name ILIKE :tc2 OR c.text ILIKE :tc3 OR c.text ILIKE :tc4)"
             params["tc"] = f"%{title_contains.strip().replace(' ', '_')}%"
             params["tc2"] = f"%{title_contains.strip()}%"
+            params["tc3"] = f"%{stem}%"
+            params["tc4"] = f"%{first}%"
         sql += """
         ORDER BY ts_rank(to_tsvector('simple', coalesce(c.text,'')), plainto_tsquery('simple', :q)) DESC
         LIMIT :lim

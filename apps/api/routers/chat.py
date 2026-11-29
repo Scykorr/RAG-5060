@@ -14,6 +14,9 @@ from apps.api.db import get_db
 from apps.api.models import AppSetting, ChatMessage, ChatSession, Chunk, Document, DocumentVersion
 from apps.api.services import ollama as ollama_svc
 from apps.api.services import query_intent as qi
+from apps.api.services.answer_guard import source_label_from_filename, validate_answer
+from apps.api.services.llm_adapter import generate as llm_generate
+from apps.api.services.llm_adapter import pack_sources_for_budget
 from apps.api.services.text_entities import (
     ENTITY_DENY as _ENTITY_DENY,
     STOP as _STOP,
@@ -733,8 +736,9 @@ def chat(
         scan = cfg["scan"]
         limit = cfg["limit"]
         if effective_mode in {"author_overview", "summarize"}:
-            scan = max(scan, 2500)
-            limit = max(limit, 12)
+            # Broader scan, but do not explode prompt beyond policy budget (ctx 4k → 503).
+            scan = max(scan, min(2500, cfg["scan"] * 2))
+            limit = min(max(limit, 6), 10)
         chunks = _retrieve(
             db,
             user.tenant_id,
@@ -766,20 +770,121 @@ def chat(
             answer = "не найдено в документах"
             outcome = "not_found"
         else:
-            numbered = []
+            ver_ids = {c.version_id for c in chunks}
+            name_by_ver = {
+                v.id: v.original_name
+                for v in db.query(DocumentVersion).filter(DocumentVersion.id.in_(ver_ids)).all()
+            }
+            try:
+                from apps.api.services.capabilities.runtime import get_capabilities_snapshot
+
+                pol = get_capabilities_snapshot(refresh_if_stale_sec=60.0).get("policy") or {}
+                budget = int(pol.get("context_budget_tokens") or 2000)
+                cpt = float(
+                    ((get_capabilities_snapshot(refresh_if_stale_sec=60.0).get("probe") or {}).get("llm") or {}).get(
+                        "chars_per_token_est"
+                    )
+                    or 4.0
+                )
+            except Exception:  # noqa: BLE001
+                budget, cpt = 2000, 4.0
+
+            # Budget-aware packing; map-reduce only when policy/context can afford it
+            strategy = "top_k"
+            try:
+                strat_default = str(pol.get("answer_strategy_default") or "top_k")
+            except Exception:  # noqa: BLE001
+                strat_default = "top_k"
+            if (
+                effective_mode in {"author_overview", "summarize"}
+                and len(chunks) > 6
+                and strat_default in {"map_reduce", "hierarchical"}
+                and budget >= 5000
+            ):
+                strategy = "map_reduce"
+            if effective_mode == "general" and intent.intent == "general" and "сравни" in body.question.lower():
+                strategy = "compare"
+
+            numbered = pack_sources_for_budget(chunks, budget_tokens=budget, chars_per_token=cpt, filenames=name_by_ver)
+            # Re-number citations to packed sources
             citations = []
-            for i, ch in enumerate(chunks, start=1):
-                numbered.append(f"[{i}] {ch.text[:1200]}")
+            packed_chunks = chunks[: len(numbered)]
+            for i, ch in enumerate(packed_chunks, start=1):
+                label = source_label_from_filename(name_by_ver.get(ch.version_id, ""))
                 citations.append(
                     {
                         "document_id": str(ch.document_id),
                         "version_id": str(ch.version_id),
                         "chunk_id": str(ch.id),
                         "page": ch.page_start,
-                        "section": None,
+                        "section": label or None,
                         "label": i,
                     }
                 )
+
+            def _extractive_fallback() -> str:
+                """Grounded partial when LLM fails guards — never invent, never paste huge chunk."""
+                if not packed_chunks:
+                    return "не найдено в документах"
+                # Prefer a chunk that looks like prose body (skip banner-only heads)
+                text = ""
+                for ch in packed_chunks:
+                    raw = (ch.text or "").strip()
+                    lines = [ln for ln in raw.splitlines() if ln.strip()]
+                    while lines and (
+                        lines[0].lstrip().startswith("#")
+                        or re.search(
+                            r"автор:|источник:|wikisource|произведение|жанр:|^\s*\[H\]",
+                            lines[0],
+                            flags=re.I,
+                        )
+                    ):
+                        lines.pop(0)
+                    cand = "\n".join(lines).strip()
+                    if len(cand) >= 60:
+                        text = cand
+                        break
+                if not text:
+                    text = (packed_chunks[0].text or "").strip()
+                parts = re.split(r"(?<=[.!?…])\s+", text)
+                snippet = " ".join(parts[:2]).strip()
+                if len(snippet) < 40:
+                    snippet = text[:400].strip()
+                snippet = snippet[:500].rstrip()
+                if not snippet:
+                    return "не найдено в документах"
+                return f"{snippet} [1]"
+
+            def _gen_checked(prompt: str) -> str:
+                try:
+                    raw = llm_generate(prompt, model, think=False)
+                except Exception as exc:  # noqa: BLE001
+                    raise HTTPException(status_code=503, detail=f"LLM unavailable: {exc}") from exc
+                gate = validate_answer(raw or "", prompt=prompt, sources=numbered)
+                if gate.get("refuse"):
+                    # Model refused despite sources → try grounded extract before giving up
+                    if packed_chunks:
+                        return _extractive_fallback()
+                    return "не найдено в документах"
+                if gate.get("ok"):
+                    return gate.get("answer") or raw or ""
+                # one retry: shorter context + stricter instruction
+                short_sources = numbered[: max(2, len(numbered) // 2)]
+                retry_prompt = (
+                    "Ответь кратко своими словами только по источникам. Не копируй абзацы. "
+                    "Если нет факта — напиши «не найдено в документах».\n"
+                    f"Вопрос: {body.question}\nИсточники:\n" + "\n".join(short_sources)
+                )
+                try:
+                    raw2 = llm_generate(retry_prompt, model, think=False)
+                except Exception as exc:  # noqa: BLE001
+                    raise HTTPException(status_code=503, detail=f"LLM unavailable: {exc}") from exc
+                gate2 = validate_answer(raw2 or "", prompt=retry_prompt, sources=short_sources)
+                if gate2.get("ok") and not gate2.get("refuse"):
+                    return gate2.get("answer") or raw2 or ""
+                # Sources matched but model failed quality — grounded extract, not silence/garbage
+                return _extractive_fallback()
+
             if effective_mode == "cloze" or (cfg["mode"] == "cloze" and "_____" in body.question):
                 candidates = _extract_entity_candidates([c.text for c in chunks])
                 fb = _cloze_fallback(body.question, chunks)
@@ -787,10 +892,7 @@ def chat(
                     answer = fb
                 else:
                     prompt = _prompt_for_mode("cloze", body.question, numbered, candidates=candidates or None)
-                    try:
-                        answer = ollama_svc.generate(prompt, model, think=False)
-                    except Exception as exc:  # noqa: BLE001
-                        raise HTTPException(status_code=503, detail=f"LLM unavailable: {exc}") from exc
+                    answer = _gen_checked(prompt)
                     answer = _postprocess_cloze_answer(answer or "", candidates)
                     if (
                         not answer
@@ -799,21 +901,38 @@ def chat(
                         or len(answer) > 120
                     ):
                         answer = fb or answer
+            elif strategy == "map_reduce" and effective_mode in {"author_overview", "summarize"}:
+                partials: list[str] = []
+                step = max(2, len(chunks) // 3)
+                for start in range(0, min(len(chunks), 12), step):
+                    part = chunks[start : start + step]
+                    part_num = pack_sources_for_budget(
+                        part, budget_tokens=max(400, budget // 3), chars_per_token=cpt, filenames=name_by_ver
+                    )
+                    p_prompt = (
+                        "Кратко (2–3 предложения) по источникам, без копирования абзацев.\n"
+                        f"Вопрос: {body.question}\nИсточники:\n" + "\n".join(part_num)
+                    )
+                    try:
+                        partials.append(llm_generate(p_prompt, model, think=False))
+                    except Exception:  # noqa: BLE001
+                        continue
+                synth_sources = [f"[{i}] {p}" for i, p in enumerate(partials, start=1) if p]
+                prompt = (
+                    "Собери связный краткий ответ только из промежуточных сводок. "
+                    "Если мало данных — «не найдено в документах».\n"
+                    f"Вопрос: {body.question}\nСводки:\n" + "\n".join(synth_sources)
+                )
+                answer = _gen_checked(prompt)
             elif effective_mode in {"author_overview", "summarize"}:
                 prompt = qi.prompt_for_intent(intent, body.question, numbered)
-                try:
-                    answer = ollama_svc.generate(prompt, model, think=False)
-                except Exception as exc:  # noqa: BLE001
-                    raise HTTPException(status_code=503, detail=f"LLM unavailable: {exc}") from exc
+                answer = _gen_checked(prompt)
             else:
                 mode = "extractive" if effective_mode == "extractive" else cfg["mode"]
                 if mode not in {"extractive", "cloze", "general"}:
                     mode = "general"
                 prompt = _prompt_for_mode(mode, body.question, numbered, candidates=None)
-                try:
-                    answer = ollama_svc.generate(prompt, model, think=False)
-                except Exception as exc:  # noqa: BLE001
-                    raise HTTPException(status_code=503, detail=f"LLM unavailable: {exc}") from exc
+                answer = _gen_checked(prompt)
 
             referenced = False
             for c in citations:

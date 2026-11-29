@@ -1,3 +1,10 @@
+## 2026-11-29 — L1b Step 5 (generation adapter + guards)
+
+- `llm_adapter`: chat/messages vs generate from probe; think off; stops; 503 backoff; reasoning strip.
+- `answer_guard`: fragment/copy/banner/URL checks; budget packing; extractive fallback when LLM fails.
+- Citations show author/title labels; Cyrillic title→text stem fix for Latin filenames.
+- Smoke: correct works for Печорин/Кавказский пленник/Капитанская дочка; answers still shallow on 4b without dense (not wrong-corpus).
+
 ## 2026-11-29 — L1b Step 4 (hybrid retrieval)
 
 - `retrieval.py`: PG FTS (`simple`) + optional dense, RRF weights from policy; heuristic rerank; author+title filter keeps author on fallback.
