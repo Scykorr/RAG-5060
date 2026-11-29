@@ -1,3 +1,9 @@
+## 2026-11-29 — L1b Step 2 (index quality gates)
+
+- Stop writing zero vectors: ingest → `embedding_pending` when embedder unavailable; quality fail → `failed`.
+- `text_normalize` (markup/дореформа/homoglyph) + provenance in `Chunk.metadata_json`; `embed_quality` invariants.
+- Smoke upload → status `embedding_pending` (not ready+zeros).
+
 ## 2026-11-29 — L1b Step 1 (capability probe)
 
 - `probe.py` + `adapters.py`: LLM chat/generate, think flag, stops, effective_ctx, tok/s; embedding dim/norm/batch/semantic (soft-fail).

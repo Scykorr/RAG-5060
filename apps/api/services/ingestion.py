@@ -13,48 +13,57 @@ from apps.api.services.storage import data_root
 from apps.api.settings import get_settings
 
 
-def _maybe_qdrant_upsert(version: DocumentVersion, pieces: list[dict]) -> int:
+def _qdrant_upsert_vectors(
+    version: DocumentVersion,
+    pieces: list[dict],
+    vectors: list[list[float]],
+    *,
+    model_ref: str,
+    collection: str | None = None,
+) -> int:
+    """Upsert only real vectors. Never writes zeros."""
+
     settings = get_settings()
+    coll = collection or settings.qdrant_collection
+    if len(pieces) != len(vectors) or not vectors:
+        return 0
+    dim = len(vectors[0])
     try:
         from qdrant_client import QdrantClient
         from qdrant_client.http import models as qmodels
     except ImportError:
         return 0
-    try:
-        client = QdrantClient(url=settings.qdrant_url, timeout=5)
-        names = {c.name for c in client.get_collections().collections}
-        if settings.qdrant_collection not in names:
-            client.create_collection(
-                collection_name=settings.qdrant_collection,
-                vectors_config=qmodels.VectorParams(
-                    size=settings.embedding_dim,
-                    distance=qmodels.Distance.COSINE,
-                ),
+    client = QdrantClient(url=settings.qdrant_url, timeout=30)
+    names = {c.name for c in client.get_collections().collections}
+    if coll not in names:
+        client.create_collection(
+            collection_name=coll,
+            vectors_config=qmodels.VectorParams(size=dim, distance=qmodels.Distance.COSINE),
+        )
+    points = []
+    version_uuid = uuid.UUID(str(version.id))
+    for i, (piece, vec) in enumerate(zip(pieces, vectors)):
+        if not vec or all(float(x) == 0.0 for x in vec):
+            raise ValueError(f"refusing zero vector at ordinal {i}")
+        point_id = str(uuid.uuid5(version_uuid, f"chunk:{i}"))
+        points.append(
+            qmodels.PointStruct(
+                id=point_id,
+                vector=vec,
+                payload={
+                    "tenant_id": str(version.tenant_id),
+                    "document_id": str(version.document_id),
+                    "version_id": str(version.id),
+                    "ordinal": i,
+                    "embedding_model_id": model_ref,
+                    "embedding_stub": False,
+                    "text_preview": (piece.get("text") or "")[:180],
+                },
             )
-        points = []
-        version_uuid = uuid.UUID(str(version.id))
-        for i, piece in enumerate(pieces):
-            # Qdrant accepts only UUID or unsigned int — not "uuid-ordinal" strings.
-            point_id = str(uuid.uuid5(version_uuid, f"chunk:{i}"))
-            points.append(
-                qmodels.PointStruct(
-                    id=point_id,
-                    vector=[0.0] * settings.embedding_dim,
-                    payload={
-                        "tenant_id": str(version.tenant_id),
-                        "document_id": str(version.document_id),
-                        "version_id": str(version.id),
-                        "ordinal": i,
-                        "embedding_model_id": "BAAI/bge-m3",
-                        "embedding_stub": True,
-                    },
-                )
-            )
-        if points:
-            client.upsert(collection_name=settings.qdrant_collection, points=points)
-        return len(points)
-    except Exception:
-        return 0
+        )
+    if points:
+        client.upsert(collection_name=coll, points=points)
+    return len(points)
 
 
 def _sha256(data: bytes) -> str:
@@ -155,7 +164,11 @@ def process_job(db: Session, job_id: uuid.UUID) -> None:
         db.commit()
         return
 
+    from apps.api.services.text_normalize import NORMALIZER_VERSION, normalize_document_text
+
+    text, norm_meta = normalize_document_text(text)
     extracted = data_root() / "extracted" / f"{version.id}.txt"
+    extracted.parent.mkdir(parents=True, exist_ok=True)
     extracted.write_text(text, encoding="utf-8")
 
     job.stage = "chunking"
@@ -165,6 +178,11 @@ def process_job(db: Session, job_id: uuid.UUID) -> None:
     pieces = chunk_text(text)
     # clear old chunks for version
     db.query(Chunk).filter(Chunk.version_id == version.id).delete()
+    provenance_base = {
+        "normalizer_version": NORMALIZER_VERSION,
+        "text_quality": norm_meta.get("text_quality"),
+        "norm_meta": norm_meta,
+    }
     for i, piece in enumerate(pieces):
         db.add(
             Chunk(
@@ -176,17 +194,76 @@ def process_job(db: Session, job_id: uuid.UUID) -> None:
                 page_start=piece.get("page"),
                 page_end=piece.get("page"),
                 token_count=max(1, len(piece["text"]) // 4),
+                metadata_json={
+                    **provenance_base,
+                    "embedding_model_id": None,
+                    "embedding_status": "pending",
+                },
             )
         )
     version.expected_chunk_count = len(pieces)
-    indexed = _maybe_qdrant_upsert(version, pieces)
-    version.indexed_chunk_count = indexed if indexed else len(pieces)
-    version.status = "ready"
+    db.commit()
+
+    # --- Embedding stage: never write zeros; pending if role unavailable ---
+    job.stage = "embedding"
+    version.status = "embedding"
+    db.commit()
+
+    from apps.api.services.embeddings import embed_texts
+
+    texts = [p["text"] for p in pieces]
+    emb = embed_texts(texts) if texts else {"ok": False, "pending": True, "errors": ["empty"], "vectors": []}
+    indexed = 0
+    if emb.get("ok") and emb.get("vectors"):
+        try:
+            indexed = _qdrant_upsert_vectors(
+                version,
+                pieces,
+                emb["vectors"],
+                model_ref=str(emb.get("model_ref") or "unknown"),
+            )
+            # stamp provenance on chunks
+            for ch in db.query(Chunk).filter(Chunk.version_id == version.id).all():
+                meta = dict(ch.metadata_json or {})
+                meta["embedding_model_id"] = emb.get("model_ref")
+                meta["embedding_status"] = "ok"
+                meta["embedding_dim"] = emb.get("dim")
+                ch.metadata_json = meta
+            version.indexed_chunk_count = indexed
+            version.status = "ready"
+            job.stage = "ready"
+            job.safe_error = None
+        except Exception as exc:  # noqa: BLE001
+            version.indexed_chunk_count = len(pieces)
+            version.status = "embedding_pending"
+            job.stage = "embedding_pending"
+            job.safe_error = f"qdrant_upsert:{type(exc).__name__}"
+    elif emb.get("quality_failed"):
+        version.indexed_chunk_count = len(pieces)
+        version.status = "failed"
+        job.stage = "failed"
+        job.error_code = "embed_quality"
+        job.safe_error = "; ".join((emb.get("errors") or [])[:5]) or "embed_quality"
+    else:
+        # Lexical-usable corpus without dense vectors
+        version.indexed_chunk_count = len(pieces)
+        version.status = "embedding_pending"
+        job.stage = "embedding_pending"
+        job.safe_error = "; ".join((emb.get("errors") or [])[:3]) or "embedding_pending"
+        for ch in db.query(Chunk).filter(Chunk.version_id == version.id).all():
+            meta = dict(ch.metadata_json or {})
+            meta["embedding_status"] = "pending"
+            meta["embedding_model_id"] = emb.get("model_ref")
+            ch.metadata_json = meta
+
     doc.active_version_id = version.id
     doc.status = "active"
-    job.stage = "ready"
-    job.progress = 100
-    job.finished_at = datetime.now(timezone.utc)
+    # Searchable even when embedding_pending (lexical path)
+    if version.status in {"ready", "embedding_pending"}:
+        job.progress = 100
+        job.finished_at = datetime.now(timezone.utc)
+    elif version.status == "failed":
+        job.finished_at = datetime.now(timezone.utc)
     db.commit()
     try:
         from apps.api.services.quality_trigger import after_ingestion_ready
