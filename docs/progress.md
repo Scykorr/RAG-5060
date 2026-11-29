@@ -1,3 +1,10 @@
+## 2026-11-29 — L1b matrix + report (FAIL)
+
+- Artifacts `artifacts/20261129-113813-l1b-model-agnostic/` — **FAIL** (criterion: no garbage in all configs).
+- Matrix: lexical×qwen3-4b and qwen3:8b alias → **6/7** correct-work/no-garbage; compare-Q → **503**; embedder config **blocked**.
+- Graph during reprocess: max overview 72 ms; no pre-reform theme labels; mock 3×16GB → heavier policy.
+- Steps 0–5 landed in commits `b48b791`…`d61d717`; L1a-100 reclassified FAIL mechanics.
+
 ## 2026-11-29 — L1b Step 5 (generation adapter + guards)
 
 - `llm_adapter`: chat/messages vs generate from probe; think off; stops; 503 backoff; reasoning strip.
