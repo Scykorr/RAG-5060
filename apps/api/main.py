@@ -61,6 +61,20 @@ app.include_router(capabilities.router)
 app.include_router(reprocess.router)
 
 
+def _active_collection_name() -> str:
+    try:
+        from apps.api.db import SessionLocal
+        from apps.api.services.qdrant_active import active_collection
+
+        db = SessionLocal()
+        try:
+            return active_collection(db)
+        finally:
+            db.close()
+    except Exception:  # noqa: BLE001
+        return get_settings().qdrant_collection
+
+
 def _llm_backend(ollama_host: str) -> str:
     host = (ollama_host or "").lower()
     settings = get_settings()
@@ -128,7 +142,7 @@ def health():
         },
         "embedding_model_id": (emb_status.get("model_ref") or getattr(settings, "embedding_model", None) or "unset"),
         "embedding_device": "aggregator" if emb_status.get("available") else "none",
-        "qdrant_collection": settings.qdrant_collection,
+        "qdrant_collection": _active_collection_name(),
         "embedding_dim": emb_status.get("dim") or settings.embedding_dim,
     }
 

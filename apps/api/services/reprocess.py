@@ -162,18 +162,16 @@ def _reprocess_embeddings(db: Session, versions: list[DocumentVersion], job_id: 
         return
 
     from apps.api.services.ingestion import _qdrant_upsert_vectors
+    from apps.api.services.qdrant_active import active_collection, set_active_collection
 
-    # New collection name for dim/model change; atomic switch later (do not drop old)
-    settings_dim = st.get("dim")
-    model_ref = st.get("model_ref") or "embedder"
-    new_coll = None
-    # If dim matches current settings collection, reuse; else new collection
-    from apps.api.settings import get_settings
-
-    settings = get_settings()
-    if settings_dim and int(settings_dim) != int(settings.embedding_dim):
-        new_coll = f"chunks_{model_ref}_{settings_dim}".replace("/", "_").replace(".", "_")[:60]
-        _set(detail=f"target_collection={new_coll} (old kept)")
+    settings_dim = int(st.get("dim") or 0)
+    model_ref = str(st.get("model_ref") or "embedder")
+    slug = "".join(ch if ch.isalnum() else "_" for ch in model_ref)[:40]
+    new_coll = f"chunks_{slug}_{settings_dim or 'd'}"[:60]
+    previous = active_collection(db)
+    _set(detail=f"target_collection={new_coll} previous={previous} (old kept)")
+    t_embed = time.perf_counter()
+    chunks_done = 0
 
     done = 0
     errors: list[str] = []
@@ -209,19 +207,68 @@ def _reprocess_embeddings(db: Session, versions: list[DocumentVersion], job_id: 
                 c.metadata_json = meta
             v.status = "ready"
             v.indexed_chunk_count = n
+            chunks_done += n
             db.commit()
         except Exception as exc:  # noqa: BLE001
             errors.append(f"{v.id}:{type(exc).__name__}")
             v.status = "embedding_pending"
             db.commit()
         done += 1
-        _set(done=done, progress=int(100 * done / max(1, len(versions))), errors=errors[-20:])
+        elapsed = max(0.001, time.perf_counter() - t_embed)
+        _set(
+            done=done,
+            progress=int(100 * done / max(1, len(versions))),
+            errors=errors[-20:],
+            chunks_done=chunks_done,
+            sec_per_chunk=round(elapsed / max(1, chunks_done), 4),
+            elapsed_sec=round(elapsed, 1),
+        )
 
-    # Atomic collection switch only if new_coll used and fully ok — leave as note for operator
-    detail = "embeddings_reprocessed"
-    if new_coll:
-        detail += f"; new_collection={new_coll} (switch AppSetting qdrant_collection manually after verify; old not deleted)"
-    _set(status="ok" if not errors else "ok", finished_at=time.time(), detail=detail, errors=errors[-50:])
+    zero_ratio = _sample_zero_ratio(new_coll)
+    switched = False
+    if not errors and chunks_done > 0 and zero_ratio == 0.0:
+        set_active_collection(db, new_coll)
+        switched = True
+    elapsed = max(0.001, time.perf_counter() - t_embed)
+    detail = (
+        f"embeddings_reprocessed collection={new_coll} switched={switched} "
+        f"zero_ratio={zero_ratio} chunks={chunks_done} sec_per_chunk={elapsed / max(1, chunks_done):.4f} "
+        f"previous={previous} kept"
+    )
+    _set(
+        status="ok" if switched else "failed",
+        finished_at=time.time(),
+        detail=detail,
+        errors=errors[-50:],
+        zero_ratio=zero_ratio,
+        collection=new_coll,
+        switched=switched,
+        sec_per_chunk=round(elapsed / max(1, chunks_done), 4),
+        elapsed_sec=round(elapsed, 1),
+        chunks_done=chunks_done,
+    )
+
+
+def _sample_zero_ratio(collection: str, sample: int = 64) -> float | None:
+    try:
+        from qdrant_client import QdrantClient
+
+        from apps.api.settings import get_settings
+
+        client = QdrantClient(url=get_settings().qdrant_url, timeout=20)
+        points, _ = client.scroll(collection_name=collection, limit=sample, with_vectors=True)
+    except Exception:
+        return None
+    if not points:
+        return None
+    zeros = 0
+    for point in points:
+        vec = point.vector
+        if isinstance(vec, dict):
+            vec = next(iter(vec.values()), [])
+        if not vec or all(float(x) == 0.0 for x in vec):
+            zeros += 1
+    return zeros / len(points)
 
 
 def _reprocess_normalize(db: Session, versions: list[DocumentVersion], job_id: str) -> None:

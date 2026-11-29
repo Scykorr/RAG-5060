@@ -24,7 +24,9 @@ def _qdrant_upsert_vectors(
     """Upsert only real vectors. Never writes zeros."""
 
     settings = get_settings()
-    coll = collection or settings.qdrant_collection
+    from apps.api.services.qdrant_active import active_collection
+
+    coll = collection or active_collection()
     if len(pieces) != len(vectors) or not vectors:
         return 0
     dim = len(vectors[0])

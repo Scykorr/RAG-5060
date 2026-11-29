@@ -1,3 +1,7 @@
+## 2026-11-29 — L1c Step 1 (atomic embedding collection)
+
+- Reprocess writes a new Qdrant collection and switches `qdrant_active_collection` only when a sample has zero_ratio=0. Previous collection is kept.
+
 ## 2026-11-29 — L1c Step 0 (model bootstrap)
 
 - `configs/models.yaml` + `scripts/models/bootstrap.py`: pick a fitting GGUF, resume download, sha256, `POST /fastagg/roles`.

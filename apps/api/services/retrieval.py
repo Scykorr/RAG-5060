@@ -236,8 +236,11 @@ def dense_rank_ids(
     emb = embed_texts([question])
     if not emb.get("ok") or not emb.get("vectors"):
         return []
-    settings = get_settings()
-    client = QdrantClient(url=settings.qdrant_url, timeout=20)
+        settings = get_settings()
+        from apps.api.services.qdrant_active import active_collection
+
+        collection = active_collection(db)
+        client = QdrantClient(url=settings.qdrant_url, timeout=20)
     must = [{"key": "tenant_id", "match": {"value": str(tenant_id)}}]
     # Filter stub payloads out
     must_not = [{"key": "embedding_stub", "match": {"value": True}}]
@@ -249,7 +252,7 @@ def dense_rank_ids(
             must_not=[qmodels.FieldCondition(key="embedding_stub", match=qmodels.MatchValue(value=True))],
         )
         hits = client.search(
-            collection_name=settings.qdrant_collection,
+            collection_name=collection,
             query_vector=emb["vectors"][0],
             limit=max(10, limit * 4),
             query_filter=flt,
