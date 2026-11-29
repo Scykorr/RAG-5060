@@ -1,3 +1,8 @@
+## 2026-11-29 — L1b Step 4 (hybrid retrieval)
+
+- `retrieval.py`: PG FTS (`simple`) + optional dense, RRF weights from policy; heuristic rerank; author+title filter keeps author on fallback.
+- Chat uses hybrid_retrieve; vector weight 0 when embedder down.
+
 ## 2026-11-29 — L1b Step 3 (reprocess)
 
 - `POST/GET /api/reprocess?scope=embeddings|normalize|analysis&where=…` (idempotent, progress).

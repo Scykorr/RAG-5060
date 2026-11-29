@@ -32,10 +32,23 @@ def _setting(db: Session, key: str, default: str) -> str:
 
 
 def _eval_cfg(db: Session) -> dict[str, Any]:
+    limit = int(_setting(db, "retrieve_limit", "8"))
+    scan = int(_setting(db, "retrieve_scan", "600"))
+    try:
+        from apps.api.services.capabilities.runtime import get_capabilities_snapshot
+
+        pol = (get_capabilities_snapshot(refresh_if_stale_sec=60.0).get("policy") or {})
+        # Policy budgets win when settings are still MVP defaults
+        if limit <= 8 and pol.get("retrieve_limit"):
+            limit = int(pol["retrieve_limit"])
+        if scan <= 600 and pol.get("retrieve_scan"):
+            scan = int(pol["retrieve_scan"])
+    except Exception:  # noqa: BLE001
+        pass
     return {
         "mode": _setting(db, "chat_prompt_mode", "general"),
-        "limit": int(_setting(db, "retrieve_limit", "8")),
-        "scan": int(_setting(db, "retrieve_scan", "600")),
+        "limit": limit,
+        "scan": scan,
         "prefix": _setting(db, "retrieval_filename_prefix", ""),
     }
 
@@ -455,94 +468,29 @@ def _retrieve(
         phrases = [_norm_ru(title_contains)] + phrases
     if require_terms and not terms and not phrases and not name_contains:
         return []
-    from sqlalchemy import or_
 
-    q = (
-        db.query(Chunk)
-        .join(Document, Document.id == Chunk.document_id)
-        .join(DocumentVersion, DocumentVersion.id == Chunk.version_id)
-        .filter(
-            Chunk.tenant_id == tenant_id,
-            Document.tenant_id == tenant_id,
-            Document.deleted_at.is_(None),
-            Document.status != "deleted",
-            Document.active_version_id == Chunk.version_id,
-        )
+    from apps.api.services.retrieval import hybrid_retrieve
+
+    top = hybrid_retrieve(
+        db,
+        tenant_id,
+        focus,
+        limit=limit,
+        scan=scan,
+        filename_prefix=filename_prefix,
+        name_contains=name_contains,
+        title_contains=title_contains,
     )
-    # One prefix (`classic_`) or comma-separated packs (`classic_,wildlife_`).
-    prefixes = [p.strip() for p in (filename_prefix or "").split(",") if p.strip()]
-    if len(prefixes) == 1:
-        q = q.filter(DocumentVersion.original_name.startswith(prefixes[0]))
-    elif len(prefixes) > 1:
-        q = q.filter(or_(*[DocumentVersion.original_name.startswith(p) for p in prefixes]))
-    if name_contains:
-        q = q.filter(DocumentVersion.original_name.ilike(f"%{name_contains}%"))
-    if title_contains and len(title_contains.strip()) >= 2:
-        # Title tokens in filename (underscores) or free text
-        tnorm = title_contains.strip().replace(" ", "_")
-        q = q.filter(
-            or_(
-                DocumentVersion.original_name.ilike(f"%{tnorm}%"),
-                DocumentVersion.original_name.ilike(f"%{title_contains.strip()}%"),
-                Chunk.text.ilike(f"%{title_contains.strip()}%"),
-            )
-        )
-    # Prefilter for large corpora: one distinctive quoted phrase OR the single
-    # longest term. Multi-AND ILIKE was too brittle; multi-OR flooded LIMIT.
-    if phrases and not name_contains:
-        q = q.filter(Chunk.text.ilike(f"%{phrases[0]}%"))
-    elif not name_contains:
-        rare = [t for t in sorted(set(terms), key=len, reverse=True) if len(t) >= 6]
-        if rare:
-            q = q.filter(Chunk.text.ilike(f"%{rare[0]}%"))
-        elif terms:
-            q = q.filter(or_(*[Chunk.text.ilike(f"%{t}%") for t in terms[:5]]))
-    max_scan = 8000 if prefixes or name_contains else 5000
-    q = q.limit(max(50, min(max_scan, int(scan))))
-    # Distinctive multi-word needles from the question (helps RuCoS when query is embedded in doc).
-    q_needles: list[str] = []
-    qn = _norm_ru(question)
+
+    # Cloze: keep best document's chunks when blank-sentence is embedded in corpus
     cloze_core = ""
     if "_____" in question or "___" in question:
         cloze_core = _norm_ru(_cloze_blank_sentence(question))
-    words = [w for w in re.findall(r"[\wа-яa-z0-9]{3,}", qn, flags=re.UNICODE) if w not in _STOP]
-    for n in (5, 4, 3):
-        if len(words) >= n:
-            for i in range(0, len(words) - n + 1):
-                gram = " ".join(words[i : i + n])
-                if "_____" in gram or "пропуск" in gram:
-                    continue
-                if len(gram) >= 12:
-                    q_needles.append(gram)
-            if q_needles:
-                break
-    scored: list[tuple[int, Chunk]] = []
-    for ch in q:
-        text_l = _norm_ru(ch.text)
-        score = sum(1 for t in terms if t in text_l)
-        score += sum(3 for p in phrases if p in text_l)
-        score += sum(8 for needle in q_needles[:12] if needle in text_l)
-        # Hard match: embedded cloze query line inside the training doc.
-        if cloze_core:
-            core_key = cloze_core[:80].strip()
-            if len(core_key) >= 20 and core_key in text_l:
-                score += 100
-            elif len(core_key) >= 20:
-                # partial: first 40 chars of cloze sentence
-                if core_key[:40] in text_l:
-                    score += 60
-        if score >= 1:
-            scored.append((score, ch))
-    scored.sort(key=lambda x: x[0], reverse=True)
-    if scored and scored[0][0] >= 2:
-        scored = [s for s in scored if s[0] >= 2]
-    # For cloze, keep only chunks from the best-scoring document to avoid entity bleed.
-    top = [c for _, c in scored[: max(1, min(32, int(limit)))]]
     if cloze_core and top:
         best_doc = top[0].document_id
-        # Hard match often hits the short cloze-tail chunk; pull ALL chunks of that doc
-        # so the passage body (entities) is available to the cloze resolver.
-        if scored and scored[0][0] >= 60:
+        core_key = cloze_core[:80].strip()
+        hard = any(core_key[:40] in _norm_ru(c.text or "") for c in top) if len(core_key) >= 20 else False
+        if hard:
             full = (
                 db.query(Chunk)
                 .filter(
@@ -798,19 +746,22 @@ def chat(
             title_contains=title_contains,
             require_terms=effective_mode not in {"author_overview", "summarize"},
         )
-        # Fallback: author filter alone if title filter too strict
+        # Fallback: keep author; soften title (never drop author — avoids Pushkin/Tolstoy clash)
         if not chunks and name_contains and title_contains:
-            chunks = _retrieve(
-                db,
-                user.tenant_id,
-                body.question,
-                limit=limit,
-                scan=scan,
-                filename_prefix=cfg["prefix"],
-                name_contains=name_contains,
-                title_contains=None,
-                require_terms=False,
-            )
+            soft = re.sub(r"\s+", " ", title_contains).strip()
+            soft = re.split(r"\s+", soft)[0] if soft else soft
+            if soft and soft.lower() != title_contains.strip().lower():
+                chunks = _retrieve(
+                    db,
+                    user.tenant_id,
+                    body.question,
+                    limit=limit,
+                    scan=scan,
+                    filename_prefix=cfg["prefix"],
+                    name_contains=name_contains,
+                    title_contains=soft,
+                    require_terms=False,
+                )
         if not chunks:
             answer = "не найдено в документах"
             outcome = "not_found"

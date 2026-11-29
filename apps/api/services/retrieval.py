@@ -1,0 +1,346 @@
+"""Hybrid retrieval: lexical/FTS + optional dense, fused with RRF (L1b Step 4)."""
+
+from __future__ import annotations
+
+import re
+import uuid
+from typing import Any
+
+from sqlalchemy import or_, text
+from sqlalchemy.orm import Session
+
+from apps.api.models import Chunk, Document, DocumentVersion
+from apps.api.services.capabilities.runtime import get_capabilities_snapshot
+from apps.api.services.text_entities import norm_ru as _norm_ru
+
+_STOP = {
+    "это",
+    "как",
+    "что",
+    "для",
+    "или",
+    "при",
+    "без",
+    "над",
+    "под",
+    "про",
+    "кто",
+    "где",
+    "чем",
+    "есть",
+    "был",
+    "была",
+    "были",
+    "the",
+    "and",
+    "for",
+}
+
+
+def rrf_fuse(
+    ranked_lists: list[list[uuid.UUID]],
+    *,
+    weights: list[float] | None = None,
+    k: int = 60,
+) -> list[tuple[uuid.UUID, float]]:
+    """Reciprocal Rank Fusion over id lists (rank starts at 1)."""
+
+    weights = weights or [1.0] * len(ranked_lists)
+    scores: dict[uuid.UUID, float] = {}
+    for w, ids in zip(weights, ranked_lists):
+        if w <= 0:
+            continue
+        for rank, cid in enumerate(ids, start=1):
+            scores[cid] = scores.get(cid, 0.0) + float(w) / (k + rank)
+    return sorted(scores.items(), key=lambda x: x[1], reverse=True)
+
+
+def heuristic_rerank(
+    question: str,
+    chunks: list[Chunk],
+    *,
+    filenames: dict[uuid.UUID, str] | None = None,
+) -> list[Chunk]:
+    """Term coverage + title/filename proximity when no model reranker."""
+
+    qn = _norm_ru(question)
+    terms = [
+        t
+        for t in re.findall(r"[\wа-яА-ЯёЁ]{3,}", qn, flags=re.UNICODE)
+        if t not in _STOP and len(t) >= 3
+    ]
+    scored: list[tuple[float, Chunk]] = []
+    for ch in chunks:
+        text_l = _norm_ru(ch.text or "")
+        cover = sum(1 for t in terms if t in text_l) / max(1, len(terms))
+        bonus = 0.0
+        name = (filenames or {}).get(ch.version_id) or ""
+        name_l = _norm_ru(name.replace("_", " "))
+        for t in terms:
+            if t in name_l:
+                bonus += 0.15
+        # Prefer earlier chapters slightly when tied
+        ordinal_pen = 0.001 * float(ch.ordinal or 0)
+        scored.append((cover + bonus - ordinal_pen, ch))
+    scored.sort(key=lambda x: x[0], reverse=True)
+    return [c for _, c in scored]
+
+
+def _base_chunk_query(
+    db: Session,
+    tenant_id,
+    *,
+    filename_prefix: str = "",
+    name_contains: str | None = None,
+    title_contains: str | None = None,
+):
+    q = (
+        db.query(Chunk)
+        .join(Document, Document.id == Chunk.document_id)
+        .join(DocumentVersion, DocumentVersion.id == Chunk.version_id)
+        .filter(
+            Chunk.tenant_id == tenant_id,
+            Document.tenant_id == tenant_id,
+            Document.deleted_at.is_(None),
+            Document.status != "deleted",
+            Document.active_version_id == Chunk.version_id,
+        )
+    )
+    prefixes = [p.strip() for p in (filename_prefix or "").split(",") if p.strip()]
+    if len(prefixes) == 1:
+        q = q.filter(DocumentVersion.original_name.startswith(prefixes[0]))
+    elif len(prefixes) > 1:
+        q = q.filter(or_(*[DocumentVersion.original_name.startswith(p) for p in prefixes]))
+    if name_contains:
+        q = q.filter(DocumentVersion.original_name.ilike(f"%{name_contains}%"))
+    if title_contains and len(title_contains.strip()) >= 2:
+        t = title_contains.strip()
+        tnorm = t.replace(" ", "_")
+        # Author+title: prefer filename match (avoids Pushkin vs Tolstoy collision)
+        if name_contains:
+            q = q.filter(
+                or_(
+                    DocumentVersion.original_name.ilike(f"%{tnorm}%"),
+                    DocumentVersion.original_name.ilike(f"%{t}%"),
+                )
+            )
+        else:
+            q = q.filter(
+                or_(
+                    DocumentVersion.original_name.ilike(f"%{tnorm}%"),
+                    DocumentVersion.original_name.ilike(f"%{t}%"),
+                    Chunk.text.ilike(f"%{t}%"),
+                )
+            )
+    return q
+
+
+def lexical_rank_ids(
+    db: Session,
+    tenant_id,
+    question: str,
+    *,
+    limit: int = 50,
+    scan: int = 800,
+    filename_prefix: str = "",
+    name_contains: str | None = None,
+    title_contains: str | None = None,
+) -> list[uuid.UUID]:
+    """PostgreSQL FTS (simple) with ILIKE fallback — not claiming BM25."""
+
+    focus = question or ""
+    # Try FTS ranking in SQL
+    try:
+        prefixes = [p.strip() for p in (filename_prefix or "").split(",") if p.strip()]
+        sql = """
+        SELECT c.id
+        FROM chunks c
+        JOIN documents d ON d.id = c.document_id
+        JOIN document_versions v ON v.id = c.version_id
+        WHERE c.tenant_id = :tenant
+          AND d.deleted_at IS NULL
+          AND d.status <> 'deleted'
+          AND d.active_version_id = c.version_id
+          AND to_tsvector('simple', coalesce(c.text,''))
+              @@ plainto_tsquery('simple', :q)
+        """
+        params: dict[str, Any] = {"tenant": str(tenant_id), "q": focus[:500]}
+        if len(prefixes) == 1:
+            sql += " AND v.original_name LIKE :pfx"
+            params["pfx"] = prefixes[0] + "%"
+        if name_contains:
+            sql += " AND v.original_name ILIKE :nc"
+            params["nc"] = f"%{name_contains}%"
+        if title_contains and len(title_contains.strip()) >= 2:
+            sql += " AND (v.original_name ILIKE :tc OR v.original_name ILIKE :tc2)"
+            params["tc"] = f"%{title_contains.strip().replace(' ', '_')}%"
+            params["tc2"] = f"%{title_contains.strip()}%"
+        sql += """
+        ORDER BY ts_rank(to_tsvector('simple', coalesce(c.text,'')), plainto_tsquery('simple', :q)) DESC
+        LIMIT :lim
+        """
+        params["lim"] = int(max(10, min(scan, limit * 8)))
+        rows = db.execute(text(sql), params).fetchall()
+        ids = [uuid.UUID(str(r[0])) for r in rows]
+        if ids:
+            return ids
+    except Exception:
+        db.rollback()
+
+    # Fallback: term coverage on scanned rows
+    q = _base_chunk_query(
+        db,
+        tenant_id,
+        filename_prefix=filename_prefix,
+        name_contains=name_contains,
+        title_contains=title_contains,
+    ).limit(max(50, min(5000, int(scan))))
+    terms = [
+        _norm_ru(t)
+        for t in re.findall(r"[\wа-яА-ЯёЁ]{3,}", focus, flags=re.UNICODE)
+        if _norm_ru(t) not in _STOP and len(t) >= 3
+    ]
+    scored: list[tuple[int, uuid.UUID]] = []
+    for ch in q:
+        text_l = _norm_ru(ch.text or "")
+        score = sum(1 for t in terms if t in text_l)
+        if score:
+            scored.append((score, ch.id))
+    scored.sort(key=lambda x: x[0], reverse=True)
+    return [cid for _, cid in scored[: max(10, limit * 4)]]
+
+
+def dense_rank_ids(
+    db: Session,
+    tenant_id,
+    question: str,
+    *,
+    limit: int = 50,
+    filename_prefix: str = "",
+    name_contains: str | None = None,
+) -> list[uuid.UUID]:
+    """Qdrant ANN when real embeddings exist; empty if unavailable/stub."""
+
+    snap = get_capabilities_snapshot(refresh_if_stale_sec=60.0)
+    policy = snap.get("policy") or {}
+    if float(policy.get("vector_rrf_weight") or 0) <= 0:
+        return []
+    try:
+        from apps.api.services.embeddings import embed_texts
+        from apps.api.settings import get_settings
+        from qdrant_client import QdrantClient
+    except Exception:
+        return []
+
+    emb = embed_texts([question])
+    if not emb.get("ok") or not emb.get("vectors"):
+        return []
+    settings = get_settings()
+    client = QdrantClient(url=settings.qdrant_url, timeout=20)
+    must = [{"key": "tenant_id", "match": {"value": str(tenant_id)}}]
+    # Filter stub payloads out
+    must_not = [{"key": "embedding_stub", "match": {"value": True}}]
+    try:
+        from qdrant_client.http import models as qmodels
+
+        flt = qmodels.Filter(
+            must=[qmodels.FieldCondition(key="tenant_id", match=qmodels.MatchValue(value=str(tenant_id)))],
+            must_not=[qmodels.FieldCondition(key="embedding_stub", match=qmodels.MatchValue(value=True))],
+        )
+        hits = client.search(
+            collection_name=settings.qdrant_collection,
+            query_vector=emb["vectors"][0],
+            limit=max(10, limit * 4),
+            query_filter=flt,
+        )
+    except Exception:
+        return []
+
+    # Map version/ordinal → chunk id via DB
+    out: list[uuid.UUID] = []
+    for h in hits:
+        payload = h.payload or {}
+        vid = payload.get("version_id")
+        ord_ = payload.get("ordinal")
+        if vid is None or ord_ is None:
+            continue
+        ch = (
+            db.query(Chunk)
+            .filter(Chunk.version_id == uuid.UUID(str(vid)), Chunk.ordinal == int(ord_))
+            .first()
+        )
+        if not ch:
+            continue
+        if name_contains:
+            ver = db.get(DocumentVersion, ch.version_id)
+            if not ver or name_contains.lower() not in (ver.original_name or "").lower():
+                continue
+        if filename_prefix:
+            ver = db.get(DocumentVersion, ch.version_id)
+            prefs = [p.strip() for p in filename_prefix.split(",") if p.strip()]
+            if ver and prefs and not any((ver.original_name or "").startswith(p) for p in prefs):
+                continue
+        out.append(ch.id)
+    return out
+
+
+def hybrid_retrieve(
+    db: Session,
+    tenant_id,
+    question: str,
+    *,
+    limit: int | None = None,
+    scan: int | None = None,
+    filename_prefix: str = "",
+    name_contains: str | None = None,
+    title_contains: str | None = None,
+) -> list[Chunk]:
+    snap = get_capabilities_snapshot(refresh_if_stale_sec=60.0)
+    policy = snap.get("policy") or {}
+    limit = int(limit or policy.get("retrieve_limit") or 8)
+    scan = int(scan or policy.get("retrieve_scan") or 800)
+    lex_w = float(policy.get("lexical_rrf_weight") or 1.0)
+    vec_w = float(policy.get("vector_rrf_weight") or 0.0)
+    rerank_mode = policy.get("rerank_mode") or "heuristic"
+
+    lex_ids = lexical_rank_ids(
+        db,
+        tenant_id,
+        question,
+        limit=limit,
+        scan=scan,
+        filename_prefix=filename_prefix,
+        name_contains=name_contains,
+        title_contains=title_contains,
+    )
+    dense_ids: list[uuid.UUID] = []
+    if vec_w > 0:
+        dense_ids = dense_rank_ids(
+            db,
+            tenant_id,
+            question,
+            limit=limit,
+            filename_prefix=filename_prefix,
+            name_contains=name_contains,
+        )
+
+    fused = rrf_fuse([lex_ids, dense_ids], weights=[lex_w, vec_w])
+    if not fused and lex_ids:
+        fused = [(i, 1.0) for i in lex_ids[:limit]]
+    top_ids = [cid for cid, _ in fused[: max(limit * 3, limit)]]
+    if not top_ids:
+        return []
+
+    chunks = db.query(Chunk).filter(Chunk.id.in_(top_ids)).all()
+    by_id = {c.id: c for c in chunks}
+    ordered = [by_id[i] for i in top_ids if i in by_id]
+
+    if rerank_mode in {"heuristic", "none"} or rerank_mode != "model":
+        # filenames for heuristic
+        ver_ids = {c.version_id for c in ordered}
+        names = {
+            v.id: v.original_name
+            for v in db.query(DocumentVersion).filter(DocumentVersion.id.in_(ver_ids)).all()
+        }
+        ordered = heuristic_rerank(question, ordered, filenames=names)
+    return ordered[:limit]
