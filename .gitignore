@@ -27,7 +27,7 @@ dist/
 build/
 
 # Heavy / local runtime data (keep on D: outside git)
-models/
+/models/
 data/
 *.vhdx
 *.gguf
