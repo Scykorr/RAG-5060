@@ -1,3 +1,9 @@
+## 2026-11-29 — L1b Step 1 (capability probe)
+
+- `probe.py` + `adapters.py`: LLM chat/generate, think flag, stops, effective_ctx, tok/s; embedding dim/norm/batch/semantic (soft-fail).
+- Profile cached per model_ref; `/api/capabilities?probe=1` force refresh.
+- Live: adapter `qwen-family`, ctx 4096, chat+generate true; embedding available=false with honest error.
+
 ## 2026-11-29 — L1b Step 0 (discovery + policy)
 
 - L1a-100 переклассифицирован как **FAIL механики** (нулевые векторы / мусор не должны быть PASS).

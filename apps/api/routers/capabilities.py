@@ -10,7 +10,10 @@ router = APIRouter(prefix="/api", tags=["capabilities"])
 
 
 @router.get("/capabilities")
-def capabilities(refresh: bool = Query(False, description="Force rediscovery")):
-    if refresh:
-        refresh_capabilities()
+def capabilities(
+    refresh: bool = Query(False, description="Force rediscovery"),
+    probe: bool = Query(False, description="Force LLM/embedder capability probes"),
+):
+    if refresh or probe:
+        refresh_capabilities(force_probe=bool(probe))
     return snapshot_for_api()

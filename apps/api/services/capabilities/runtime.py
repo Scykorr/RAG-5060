@@ -39,7 +39,7 @@ def _empty_snapshot(reason: str) -> dict[str, Any]:
 
 
 def refresh_capabilities(*, force_probe: bool = False) -> dict[str, Any]:
-    """Refresh discovery + policy. force_probe reserved for Step 1 deep probes."""
+    """Refresh discovery + probes + policy."""
 
     global _SNAPSHOT
     disc = discover_fastagg()
@@ -47,6 +47,33 @@ def refresh_capabilities(*, force_probe: bool = False) -> dict[str, Any]:
     # Optional: accept injected nodes for tests / future cluster API
     if isinstance(disc.get("nodes"), list):
         profile["nodes"] = disc["nodes"]
+
+    with _LOCK:
+        prev = _SNAPSHOT
+        prev_probe = (prev or {}).get("probe") or {}
+
+    try:
+        from apps.api.services.capabilities.probe import run_probes
+
+        if force_probe:
+            prev_probe = {}
+        probe = run_probes(profile, previous=prev_probe)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("capabilities_probe_failed", error=type(exc).__name__)
+        probe = prev_probe or {}
+
+    # Prefer probed effective_ctx / embedding availability for policy.
+    llm_probe = probe.get("llm") or {}
+    emb_probe = probe.get("embedding") or {}
+    if isinstance(llm_probe.get("effective_ctx"), int) and llm_probe["effective_ctx"] > 0:
+        profile["effective_ctx"] = llm_probe["effective_ctx"]
+    if emb_probe:
+        # Probe may demote availability (e.g. zero vectors / HTTP 503)
+        if "available" in emb_probe:
+            profile["embedding_available"] = bool(emb_probe.get("available"))
+        if isinstance(emb_probe.get("dim"), int) and emb_probe["dim"] > 0:
+            profile["embedding_dim"] = emb_probe["dim"]
+
     decision = choose_policy(profile)
     fp = fingerprint_resources(profile)
 
@@ -69,14 +96,11 @@ def refresh_capabilities(*, force_probe: bool = False) -> dict[str, Any]:
             },
             "profile": profile,
             "policy": decision.to_dict(),
-            "probe": (prev or {}).get("probe") or {},
+            "probe": probe,
             "improve_queue": list(_IMPROVE_QUEUE),
             "changed": prev_fp is not None and prev_fp != fp,
             "previous_fingerprint": prev_fp,
         }
-        if force_probe:
-            # Step 1 will fill; keep hook so callers can request it.
-            snap["probe_requested"] = True
         if snap["changed"]:
             _on_profile_changed(prev, snap)
         _SNAPSHOT = snap
@@ -86,6 +110,7 @@ def refresh_capabilities(*, force_probe: bool = False) -> dict[str, Any]:
             changed=snap["changed"],
             degradation=decision.degradation,
             embedding_mode=decision.embedding_mode,
+            adapter=llm_probe.get("adapter_id"),
         )
         return dict(snap)
 
@@ -199,7 +224,11 @@ def snapshot_for_api() -> dict[str, Any]:
         "reasons": policy.get("reasons") or [],
         "degradation": policy.get("degradation") or [],
         "improve_queue": snap.get("improve_queue") or [],
-        "probe": snap.get("probe") or {},
+        "probe": {
+            "llm": (snap.get("probe") or {}).get("llm"),
+            "embedding": (snap.get("probe") or {}).get("embedding"),
+            "probed_at": (snap.get("probe") or {}).get("probed_at"),
+        },
         "policy_version": policy.get("policy_version"),
     }
 
