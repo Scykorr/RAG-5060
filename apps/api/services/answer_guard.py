@@ -32,7 +32,8 @@ def peel_final_answer(answer: str) -> str:
     ).strip()
     # Prefill often yields a good first paragraph, then CoT — keep the head.
     cot_mid = re.search(
-        r"(?is)\n\s*(хорошо[,:]?\s+мне нужно|давай подумаем|сначала посмотр|"
+        r"(?is)(?:\n\s*)?(хорошо[,:]?\s+мне нужно|давай подумаем|сначала посмотр|"
+        r"но я должен|я должен проверить|нужно проверить|проверю,?\s+что|"
         r"looking at|hmm,|okay,|the user|мне нужно ответить)",
         a,
     )
@@ -254,7 +255,9 @@ def has_reasoning_leak(answer: str) -> bool:
             "okay, the user",
             "the problem is",
             "i need to",
-            "я должен",
+            "я должен проверить",
+            "мне нужно ответить",
+            "давай подумаем",
             "рассуждая шаг",
             "user:",
             "assistant:",

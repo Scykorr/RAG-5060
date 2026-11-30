@@ -462,11 +462,22 @@ def hybrid_retrieve(
             work_stem=work_stem,
         )
         if want_ending and ordered:
-            # Keep a few last-ordinal chunks from the top version
+            # Force true tail of the bound work (not only high-ordinal among FTS hits).
             top_ver = ordered[0].version_id
-            same = [c for c in ordered if c.version_id == top_ver]
-            same.sort(key=lambda c: int(c.ordinal or 0), reverse=True)
-            tail = same[: max(3, limit // 2)]
-            head = [c for c in ordered if c not in tail]
-            ordered = tail + head
+            bound_ids = locals().get("stem_ver_ids") or []
+            if bound_ids:
+                counts = {
+                    vid: db.query(Chunk).filter(Chunk.version_id == vid).count() for vid in bound_ids
+                }
+                top_ver = max(counts, key=lambda v: counts[v])
+            full_tail = (
+                db.query(Chunk)
+                .filter(Chunk.version_id == top_ver)
+                .order_by(Chunk.ordinal.desc())
+                .limit(max(4, limit // 2))
+                .all()
+            )
+            seen_t = {c.id for c in full_tail}
+            rest = [c for c in ordered if c.id not in seen_t]
+            ordered = full_tail + rest
     return ordered[:limit]
