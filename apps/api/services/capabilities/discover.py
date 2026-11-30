@@ -152,6 +152,8 @@ def resource_profile_from_discovery(disc: dict[str, Any]) -> dict[str, Any]:
         "llm_node": llm.get("node"),
         "embedding_node": emb.get("node"),
         "reranker_node": rer.get("node"),
+        "embedding_max_input_tokens": emb.get("max_input_tokens"),
+        "embedding_max_batch": emb.get("max_batch"),
         "role_errors": failed,
         "halt_on_role_failure": bool(failed),
         "queue_active": active,

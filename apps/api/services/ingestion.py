@@ -116,7 +116,15 @@ def extract_text(path: Path, mime: str) -> tuple[str, str]:
     return "", "failed:unsupported"
 
 
-def chunk_text(text: str, target_chars: int = 1400, overlap: int = 200) -> list[dict]:
+def chunk_text(text: str, target_chars: int | None = None, overlap: int = 200) -> list[dict]:
+    if target_chars is None:
+        try:
+            from apps.api.services.embeddings import embedding_input_limit
+
+            # Chunk slightly under embed limit so one chunk ≈ one embed call.
+            target_chars = int(embedding_input_limit(margin=0.05)["max_input_chars"])
+        except Exception:  # noqa: BLE001
+            target_chars = 900
     paras = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
     chunks: list[dict] = []
     buf = ""

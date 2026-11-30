@@ -14,11 +14,33 @@ from apps.api.services.embed_quality import validate_embedding_batch
 
 log = structlog.get_logger()
 
-# BGE-M3 / llama.cpp embedding servers advertise ~512 input tokens.
-# Char heuristic stays under physical batch; RU+Latin BPE ≈ 2–4 chars/token.
-# ~512 token n_batch: Cyrillic BPE often ≈2 chars/token → stay well under 512.
-_DEFAULT_MAX_CHARS = 700
-_SOFT_MAX_CHARS = 480
+# Fallback only when role health omits n_ctx / max_input_tokens (common until re-assign).
+_DEFAULT_MAX_INPUT_TOKENS = 512
+_CHARS_PER_TOKEN_RU = 2.0  # conservative for Cyrillic BPE
+
+
+def embedding_input_limit(*, margin: float = 0.05) -> dict[str, Any]:
+    """Derive embed truncate/chunk caps from capability profile (95% of role limit)."""
+
+    snap = get_capabilities_snapshot(refresh_if_stale_sec=60.0)
+    profile = snap.get("profile") or {}
+    probe = (snap.get("probe") or {}).get("embedding") or {}
+    tokens = profile.get("embedding_max_input_tokens") or probe.get("max_input_tokens")
+    try:
+        tokens_i = int(tokens) if tokens is not None else _DEFAULT_MAX_INPUT_TOKENS
+    except (TypeError, ValueError):
+        tokens_i = _DEFAULT_MAX_INPUT_TOKENS
+    if tokens_i <= 0:
+        tokens_i = _DEFAULT_MAX_INPUT_TOKENS
+    safe_tokens = max(64, int(tokens_i * (1.0 - margin)))
+    max_chars = max(200, int(safe_tokens * _CHARS_PER_TOKEN_RU))
+    return {
+        "max_input_tokens": tokens_i,
+        "safe_tokens": safe_tokens,
+        "max_input_chars": max_chars,
+        "source": "profile" if profile.get("embedding_max_input_tokens") else "default_512",
+        "margin": margin,
+    }
 
 
 def embedding_status() -> dict[str, Any]:
@@ -26,19 +48,19 @@ def embedding_status() -> dict[str, Any]:
     profile = snap.get("profile") or {}
     probe = (snap.get("probe") or {}).get("embedding") or {}
     policy = snap.get("policy") or {}
-    # Prefer live health over a stale demoted probe when status is still "up".
     available = bool(profile.get("embedding_available"))
     if not available and str(profile.get("embedding_status") or "").lower() in {"up", "available", "ready"}:
-        # Probe may have demoted during a transient 503; allow a retry path to re-check.
         available = False
+    lim = embedding_input_limit()
     return {
         "available": available,
         "model_ref": profile.get("embedding_model_ref") or probe.get("model_ref"),
         "dim": profile.get("embedding_dim") or probe.get("dim"),
         "allow_dense_index": bool(policy.get("allow_dense_index")) or available,
-        # Singleton batches avoid llama.cpp n_batch explosions on long RU chunks.
         "batch_size": 1,
-        "max_input_chars": int(profile.get("embedding_max_chars") or _DEFAULT_MAX_CHARS),
+        "max_input_chars": lim["max_input_chars"],
+        "max_input_tokens": lim["max_input_tokens"],
+        "limit_source": lim["source"],
     }
 
 
@@ -78,7 +100,7 @@ def embed_texts(texts: list[str], *, model_ref: str | None = None, timeout: floa
             "pending": True,
         }
 
-    max_chars = int(st.get("max_input_chars") or _DEFAULT_MAX_CHARS)
+    max_chars = int(st.get("max_input_chars") or embedding_input_limit()["max_input_chars"])
     prepared = [_truncate(t or "", max_chars) for t in texts]
     batch = max(1, int(st.get("batch_size") or 4))
     vectors: list[list[float]] = []
@@ -168,13 +190,13 @@ def _embed_batch_with_retry(
                 out: list[list[float]] = []
                 for one in cur:
                     vecs, err = _embed_batch_with_retry(
-                        client, base, model, [one], max_chars=max(_SOFT_MAX_CHARS, max_chars // 2), attempts=3
+                        client, base, model, [one], max_chars=max(200, max_chars // 2), attempts=3
                     )
                     if err:
                         return [], err
                     out.extend(vecs)
                 return out, None
-            cur = [_truncate(cur[0], max(_SOFT_MAX_CHARS, max_chars // 2))]
+            cur = [_truncate(cur[0], max(200, max_chars // 2))]
             continue
         # Loading / connection flaps
         if r.status_code in {503, 502, 429} or "Loading model" in detail_s:

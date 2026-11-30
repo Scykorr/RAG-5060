@@ -47,6 +47,17 @@ def normalize_role(raw: dict[str, Any], *, logical: str) -> dict[str, Any]:
     if isinstance(model, str) and model.lower().endswith(".gguf") and raw.get("embedding_model_id"):
         model = raw.get("embedding_model_id")
     node = raw.get("node") or raw.get("node_id")
+    max_input = (
+        raw.get("max_input_tokens")
+        or raw.get("n_ctx")
+        or raw.get("n_ubatch")
+        or raw.get("context")
+        or raw.get("ctx")
+    )
+    try:
+        max_input_tokens = int(max_input) if max_input is not None else None
+    except (TypeError, ValueError):
+        max_input_tokens = None
     return {
         "logical": logical,
         "state": state,
@@ -58,10 +69,27 @@ def normalize_role(raw: dict[str, Any], *, logical: str) -> dict[str, Any]:
         "node": node,
         "dim": raw.get("dim"),
         "effective_ctx": raw.get("effective_ctx"),
+        "max_input_tokens": max_input_tokens,
+        "max_batch": raw.get("max_batch"),
         "detail": raw.get("detail"),
         "port": raw.get("port"),
         "replacing": bool(raw.get("replacing")),
-        "raw": {k: raw.get(k) for k in ("available", "state", "status", "error", "model", "node", "dim")},
+        "raw": {
+            k: raw.get(k)
+            for k in (
+                "available",
+                "state",
+                "status",
+                "error",
+                "model",
+                "node",
+                "dim",
+                "max_input_tokens",
+                "n_ctx",
+                "n_ubatch",
+                "max_batch",
+            )
+        },
     }
 
 

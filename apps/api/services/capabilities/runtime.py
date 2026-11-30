@@ -267,6 +267,8 @@ def snapshot_for_api() -> dict[str, Any]:
                 "status": profile.get("embedding_status"),
                 "model_ref": profile.get("embedding_model_ref"),
                 "detail": profile.get("embedding_detail"),
+                "max_input_tokens": profile.get("embedding_max_input_tokens"),
+                "max_batch": profile.get("embedding_max_batch"),
             },
             "reranker": {
                 "available": profile.get("reranker_available"),
