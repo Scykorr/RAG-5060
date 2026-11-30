@@ -298,6 +298,7 @@ def hybrid_retrieve(
     filename_prefix: str = "",
     name_contains: str | None = None,
     title_contains: str | None = None,
+    retrieval_mode: str | None = None,
 ) -> list[Chunk]:
     snap = get_capabilities_snapshot(refresh_if_stale_sec=60.0)
     policy = snap.get("policy") or {}
@@ -305,6 +306,13 @@ def hybrid_retrieve(
     scan = int(scan or policy.get("retrieve_scan") or 800)
     lex_w = float(policy.get("lexical_rrf_weight") or 1.0)
     vec_w = float(policy.get("vector_rrf_weight") or 0.0)
+    mode = (retrieval_mode or "").strip().lower()
+    if mode in {"lexical", "lex", "fts"}:
+        vec_w = 0.0
+        lex_w = 1.0
+    elif mode in {"hybrid", "dense", "vector"} and vec_w <= 0:
+        # Requested hybrid but policy has no dense — keep lexical, do not invent weight.
+        pass
     rerank_mode = policy.get("rerank_mode") or "heuristic"
 
     lex_ids = lexical_rank_ids(

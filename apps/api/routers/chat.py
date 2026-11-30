@@ -424,6 +424,8 @@ def _prompt_for_mode(mode: str, question: str, numbered: list[str], candidates: 
 class ChatIn(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
     session_id: uuid.UUID | None = None
+    # Optional eval override: lexical | hybrid | auto(default)
+    retrieval_mode: str | None = Field(default=None, max_length=32)
 
 
 class SessionCreateIn(BaseModel):
@@ -455,6 +457,7 @@ def _retrieve(
     name_contains: str | None = None,
     title_contains: str | None = None,
     require_terms: bool = True,
+    retrieval_mode: str | None = None,
 ) -> list[Chunk]:
     focus = _retrieve_focus_text(question)
     terms = [
@@ -483,6 +486,7 @@ def _retrieve(
         filename_prefix=filename_prefix,
         name_contains=name_contains,
         title_contains=title_contains,
+        retrieval_mode=retrieval_mode,
     )
 
     # Cloze: keep best document's chunks when blank-sentence is embedded in corpus
@@ -749,6 +753,7 @@ def chat(
             name_contains=name_contains,
             title_contains=title_contains,
             require_terms=effective_mode not in {"author_overview", "summarize"},
+            retrieval_mode=body.retrieval_mode,
         )
         # Fallback: keep author; soften title (never drop author — avoids Pushkin/Tolstoy clash)
         if not chunks and name_contains and title_contains:
@@ -765,6 +770,7 @@ def chat(
                     name_contains=name_contains,
                     title_contains=soft,
                     require_terms=False,
+                    retrieval_mode=body.retrieval_mode,
                 )
         if not chunks:
             answer = "не найдено в документах"
@@ -932,6 +938,7 @@ def chat(
                         scan=scan,
                         filename_prefix=cfg["prefix"],
                         name_contains=f"_{key}_" if key else name_contains,
+                        retrieval_mode=body.retrieval_mode,
                     )
                     if not sub:
                         continue
