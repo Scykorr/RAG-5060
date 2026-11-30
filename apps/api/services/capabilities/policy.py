@@ -137,9 +137,10 @@ def choose_policy(profile: dict[str, Any]) -> PolicyDecision:
     node_count = int(profile.get("node_count") or 1)
     total_vram = profile.get("total_vram_gb")
     parallelism = _parallelism(free_slots, node_count)
-    batch = 8 if emb_ok else 0
+    # Keep embed batches small: CPU llama.cpp embedding dies on oversized physical batches.
+    batch = 4 if emb_ok else 0
     if isinstance(total_vram, (int, float)) and total_vram >= _THRESHOLDS["vram_heavy_gb"]:
-        batch = max(batch, 32)
+        batch = max(batch, 8)
         reasons.append(f"total_vram_gb>={_THRESHOLDS['vram_heavy_gb']} → larger embed batches")
     if node_count >= _THRESHOLDS["nodes_heavy"]:
         reasons.append(f"node_count>={_THRESHOLDS['nodes_heavy']} → heavier mechanisms enabled")
