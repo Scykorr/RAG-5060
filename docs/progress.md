@@ -1,3 +1,14 @@
+## 2026-11-30 — L1d started
+
+- Honest reclassify L1c-rerun answers as **FAIL** (source continuations, `user:` leaks, identical 4b/1.5b pastes). Infra (dense switch, no 503) kept.
+
+## 2026-11-29 — L1c rerun (FAIL answers)
+
+- Artifacts `artifacts/20261129-1755-l1c-rerun/`. Role synonyms + failed halt; embedder → hybrid → `chunks_bge_m3_Q8_0_1024` switch, `zero_ratio=0`, `chunks_v1` kept.
+- Bootstrap: `qwen2.5-1.5b-instruct-q4_k_m.gguf`; LLM switch via dashboard https://127.0.0.1:47080.
+- Matrix 0×5xx but **answers FAIL** (continuations / role leaks / same paste across models). Stop/start: RAG survives.
+- Extrapolation 500 docs @~60 chunks: ~6–10 h CPU embed.
+
 ## 2026-11-29 — L1c report (FAIL)
 
 - Artifacts `artifacts/20261129-1755-l1c/`. Bootstrap placed `bge-m3-Q8_0.gguf` and registered the role.
