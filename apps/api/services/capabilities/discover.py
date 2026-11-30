@@ -96,17 +96,19 @@ def discover_fastagg(*, timeout: float = 5.0) -> dict[str, Any]:
 def resource_profile_from_discovery(disc: dict[str, Any]) -> dict[str, Any]:
     """Normalize discovery into a resource profile for the policy engine (no model-name branching)."""
 
-    roles = disc.get("roles") or {}
-    llm = roles.get("llm") if isinstance(roles.get("llm"), dict) else {}
-    emb = roles.get("embedding") if isinstance(roles.get("embedding"), dict) else {}
-    rer = roles.get("reranker") if isinstance(roles.get("reranker"), dict) else {}
+    from apps.api.services.capabilities.roles import extract_roles, failed_roles
+
+    roles_norm = extract_roles(disc.get("roles") if isinstance(disc.get("roles"), dict) else {})
+    llm = roles_norm["llm"]
+    emb = roles_norm["embedding"]
+    rer = roles_norm["reranker"]
     queue = disc.get("queue") if isinstance(disc.get("queue"), dict) else {}
+    failed = failed_roles(roles_norm)
 
     llm_available = bool(llm.get("available"))
     emb_available = bool(emb.get("available"))
     rer_available = bool(rer.get("available"))
 
-    # effective_ctx: from health; probe fills later if missing
     effective_ctx = llm.get("effective_ctx")
     if isinstance(effective_ctx, (int, float)) and effective_ctx > 0:
         ctx = int(effective_ctx)
@@ -123,7 +125,6 @@ def resource_profile_from_discovery(disc: dict[str, Any]) -> dict[str, Any]:
     max_waiting = int(queue.get("max_waiting") or 8)
     free_slots = max(0, limit - active) + max(0, max_waiting - waiting)
 
-    # Node count: health may not list nodes yet — infer from assigned role ports / mock override
     nodes = disc.get("nodes")
     node_count = 1
     total_vram_gb = disc.get("total_vram_gb")
@@ -134,17 +135,25 @@ def resource_profile_from_discovery(disc: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "reachable": bool(disc.get("reachable")),
-        "ok": bool(disc.get("ok")),
+        "ok": bool(disc.get("ok")) and not failed,
         "llm_available": llm_available,
         "embedding_available": emb_available,
         "reranker_available": rer_available,
         "effective_ctx": ctx,
         "embedding_dim": emb_dim,
-        "embedding_status": emb.get("status"),
-        "embedding_detail": emb.get("detail"),
-        "llm_model_ref": llm.get("model"),  # stored as opaque ref for provenance, not for branching
-        "embedding_model_ref": emb.get("embedding_model_id") or emb.get("model"),
-        "reranker_model_ref": rer.get("embedding_model_id") or rer.get("model"),
+        "embedding_status": emb.get("state") or emb.get("status"),
+        "embedding_detail": emb.get("detail") or emb.get("error"),
+        "llm_model_ref": llm.get("model"),
+        "embedding_model_ref": emb.get("model"),
+        "reranker_model_ref": rer.get("model"),
+        "llm_state": llm.get("state"),
+        "embedding_state": emb.get("state"),
+        "reranker_state": rer.get("state"),
+        "llm_node": llm.get("node"),
+        "embedding_node": emb.get("node"),
+        "reranker_node": rer.get("node"),
+        "role_errors": failed,
+        "halt_on_role_failure": bool(failed),
         "queue_active": active,
         "queue_waiting": waiting,
         "queue_limit": limit,
@@ -154,9 +163,9 @@ def resource_profile_from_discovery(disc: dict[str, Any]) -> dict[str, Any]:
         "fastagg_version": disc.get("version"),
         "models_listed": disc.get("models") or [],
         "raw_roles": {
-            "llm": {k: llm.get(k) for k in ("available", "effective_ctx", "replacing")},
-            "embedding": {k: emb.get(k) for k in ("available", "status", "dim", "replacing")},
-            "reranker": {k: rer.get(k) for k in ("available", "status", "replacing")},
+            "llm": llm.get("raw"),
+            "embedding": emb.get("raw"),
+            "reranker": rer.get("raw"),
         },
     }
 

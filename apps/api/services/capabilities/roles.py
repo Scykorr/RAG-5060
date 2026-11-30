@@ -1,0 +1,86 @@
+"""Normalize fastagg role payloads — synonym keys, state/error/model/node."""
+
+from __future__ import annotations
+
+from typing import Any
+
+# Logical role → keys that may appear in /fastagg/health["roles"].
+ROLE_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "llm": ("llm", "generate", "chat"),
+    "embedding": ("embedding", "embeddings", "embed"),
+    "reranker": ("reranker", "rerank", "rank"),
+}
+
+AVAILABLE_STATES = frozenset({"available", "up", "ready", "running", "online"})
+FAILED_STATES = frozenset({"failed", "error", "down", "dead"})
+
+
+def pick_role(roles: dict[str, Any] | None, logical: str) -> dict[str, Any]:
+    roles = roles or {}
+    for key in ROLE_SYNONYMS.get(logical, (logical,)):
+        raw = roles.get(key)
+        if isinstance(raw, dict):
+            return raw
+    return {}
+
+
+def normalize_role(raw: dict[str, Any], *, logical: str) -> dict[str, Any]:
+    """Map vendor fields onto a stable shape used by policy/probe."""
+
+    state = str(raw.get("state") or raw.get("status") or "").strip().lower() or None
+    error = raw.get("error") or raw.get("detail") if state in FAILED_STATES else raw.get("error")
+    if state in FAILED_STATES and not error:
+        error = raw.get("detail") or f"{logical} role failed"
+    available_flag = raw.get("available")
+    if available_flag is None and state:
+        available_flag = state in AVAILABLE_STATES
+    available = bool(available_flag) and state not in FAILED_STATES
+    if state in FAILED_STATES:
+        available = False
+    # Prefer opaque model id over gguf filename (OpenAI /v1/embeddings expects id).
+    model = (
+        raw.get("embedding_model_id")
+        or raw.get("model_ref")
+        or raw.get("model")
+        or raw.get("gguf")
+    )
+    if isinstance(model, str) and model.lower().endswith(".gguf") and raw.get("embedding_model_id"):
+        model = raw.get("embedding_model_id")
+    node = raw.get("node") or raw.get("node_id")
+    return {
+        "logical": logical,
+        "state": state,
+        "status": raw.get("status") or state,
+        "error": error,
+        "failed": state in FAILED_STATES or bool(error and state in FAILED_STATES),
+        "available": available,
+        "model": model,
+        "node": node,
+        "dim": raw.get("dim"),
+        "effective_ctx": raw.get("effective_ctx"),
+        "detail": raw.get("detail"),
+        "port": raw.get("port"),
+        "replacing": bool(raw.get("replacing")),
+        "raw": {k: raw.get(k) for k in ("available", "state", "status", "error", "model", "node", "dim")},
+    }
+
+
+def extract_roles(roles_blob: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    out = {}
+    for logical in ("llm", "embedding", "reranker"):
+        out[logical] = normalize_role(pick_role(roles_blob, logical), logical=logical)
+    return out
+
+
+def failed_roles(normalized: dict[str, dict[str, Any]]) -> list[dict[str, str]]:
+    fails = []
+    for logical, role in normalized.items():
+        if role.get("failed") or (str(role.get("state") or "").lower() in FAILED_STATES):
+            fails.append(
+                {
+                    "role": logical,
+                    "state": str(role.get("state") or "failed"),
+                    "error": str(role.get("error") or role.get("detail") or "role failed"),
+                }
+            )
+    return fails

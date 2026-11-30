@@ -74,7 +74,15 @@ def refresh_capabilities(*, force_probe: bool = False) -> dict[str, Any]:
         if isinstance(emb_probe.get("dim"), int) and emb_probe["dim"] > 0:
             profile["embedding_dim"] = emb_probe["dim"]
 
-    decision = choose_policy(profile)
+    if profile.get("halt_on_role_failure"):
+        log.error("capabilities_halt_role_failed", errors=profile.get("role_errors"))
+        decision = choose_policy(profile)
+        # Force safe degradation: do not auto-reprocess or claim hybrid while a role is failed.
+        decision.degradation = list(decision.degradation or []) + ["role_failed_halt"]
+        if "role_failed" not in (decision.reasons or []):
+            decision.reasons = list(decision.reasons or []) + ["role_failed"]
+    else:
+        decision = choose_policy(profile)
     fp = fingerprint_resources(profile)
 
     with _LOCK:
@@ -93,15 +101,18 @@ def refresh_capabilities(*, force_probe: bool = False) -> dict[str, Any]:
                 "models": disc.get("models"),
                 "errors": disc.get("errors") or [],
                 "roles": disc.get("roles"),
+                "role_errors": profile.get("role_errors") or [],
             },
             "profile": profile,
             "policy": decision.to_dict(),
             "probe": probe,
             "improve_queue": list(_IMPROVE_QUEUE),
+            "halt_on_role_failure": bool(profile.get("halt_on_role_failure")),
+            "role_errors": profile.get("role_errors") or [],
             "changed": prev_fp is not None and prev_fp != fp,
             "previous_fingerprint": prev_fp,
         }
-        if snap["changed"]:
+        if snap["changed"] and not profile.get("halt_on_role_failure"):
             _on_profile_changed(prev, snap)
         _SNAPSHOT = snap
         log.info(
@@ -110,6 +121,7 @@ def refresh_capabilities(*, force_probe: bool = False) -> dict[str, Any]:
             changed=snap["changed"],
             degradation=decision.degradation,
             embedding_mode=decision.embedding_mode,
+            halt=bool(profile.get("halt_on_role_failure")),
             adapter=llm_probe.get("adapter_id"),
         )
         return dict(snap)
@@ -242,11 +254,15 @@ def snapshot_for_api() -> dict[str, Any]:
         "roles": {
             "llm": {
                 "available": profile.get("llm_available"),
+                "state": profile.get("llm_state"),
+                "node": profile.get("llm_node"),
                 "effective_ctx": profile.get("effective_ctx"),
                 "model_ref": profile.get("llm_model_ref"),
             },
             "embedding": {
                 "available": profile.get("embedding_available"),
+                "state": profile.get("embedding_state"),
+                "node": profile.get("embedding_node"),
                 "dim": profile.get("embedding_dim"),
                 "status": profile.get("embedding_status"),
                 "model_ref": profile.get("embedding_model_ref"),
@@ -254,6 +270,8 @@ def snapshot_for_api() -> dict[str, Any]:
             },
             "reranker": {
                 "available": profile.get("reranker_available"),
+                "state": profile.get("reranker_state"),
+                "node": profile.get("reranker_node"),
                 "model_ref": profile.get("reranker_model_ref"),
             },
         },
@@ -261,6 +279,8 @@ def snapshot_for_api() -> dict[str, Any]:
         "reasons": policy.get("reasons") or [],
         "degradation": policy.get("degradation") or [],
         "missing": _missing_roles(profile),
+        "halt_on_role_failure": bool(snap.get("halt_on_role_failure")),
+        "role_errors": snap.get("role_errors") or [],
         "improve_queue": snap.get("improve_queue") or [],
         "probe": {
             "llm": (snap.get("probe") or {}).get("llm"),
