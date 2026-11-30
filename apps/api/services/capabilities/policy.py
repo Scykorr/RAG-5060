@@ -23,14 +23,13 @@ class PolicyDecision:
     slice4_depth: str  # off | light | full
     allow_dense_index: bool
     # Generation quality thresholds (L1d) — not model-name branches
-    copy_ngram_size: int = 8
-    copy_overlap_ratio: float = 0.35
+    copy_ngram_size: int = 10
+    copy_overlap_ratio: float = 0.55
     min_support_ratio: float = 0.3
     rag_system_prompt: str = (
-        "Ты локальный RAG-ассистент. Отвечай своими словами по источникам на русском. "
-        "Ставь ссылки [n]. Не продолжай текст источников и не копируй абзацы. "
-        "Не пиши рассуждения на английском и не имитируй роли user/assistant. "
-        "Если факта нет — скажи «не найдено в документах»."
+        "Отвечай по-русски своими словами по выдержкам; ссылки [n]; "
+        "без копирования и без продолжения текста источников. "
+        "Если факта нет — «не найдено в документах»."
     )
     degradation: list[str] = field(default_factory=list)
     reasons: list[str] = field(default_factory=list)

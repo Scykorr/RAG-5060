@@ -99,18 +99,15 @@ def fit_to_budget(prompt: str) -> str:
 
 def _system_prompt(*, strict: bool = False) -> str:
     pol = _policy()
+    # Keep system short: long anti-leak lines get echoed by some local GGUFs.
     base = str(
         pol.get("rag_system_prompt")
-        or (
-            "Ты локальный RAG-ассистент. Отвечай своими словами по источникам на русском. "
-            "Ставь ссылки [n]. Не продолжай текст источников."
-        )
+        or "Отвечай по-русски своими словами по выдержкам, ссылки [n], без копирования."
     )
+    if len(base) > 280:
+        base = base[:280].rstrip()
     if strict:
-        base += (
-            " Строго: запрещено копировать и продолжать фразы из выдержек; "
-            "только краткий ответ своими словами или «не найдено в документах»."
-        )
+        base += " Только краткий ответ или «не найдено в документах»."
     probe = _probe_llm()
     # Capability-driven thinking off (no model-name branch): append /no_think when think flag exists.
     if probe.get("supports_think_flag") and not bool(probe.get("think_default")):
@@ -119,13 +116,25 @@ def _system_prompt(*, strict: bool = False) -> str:
     return base
 
 
-def build_user_message(question: str, numbered_sources: list[str]) -> str:
+def build_excerpts_message(numbered_sources: list[str]) -> str:
     excerpts = "\n\n".join(numbered_sources)
-    return (
-        "Выдержки из документов (нумерованные):\n"
-        f"{excerpts}\n\n"
-        f"Вопрос:\n{question}"
+    return "Выдержки из документов (нумерованные):\n" + excerpts
+
+
+def build_question_message(question: str, *, strict: bool = False) -> str:
+    tail = (
+        "Ответь своими словами на русском одним-двумя абзацами. "
+        "Поставь ссылки [n]. Не копируй и не продолжай текст выдержек."
     )
+    if strict:
+        tail += " Если нельзя сформулировать кратко — напиши «не найдено в документах»."
+    return f"Вопрос: {question}\n\n{tail}"
+
+
+def build_user_message(question: str, numbered_sources: list[str]) -> str:
+    """Single-blob fallback (legacy). Prefer separate messages in generate_rag."""
+
+    return build_excerpts_message(numbered_sources) + "\n\n" + build_question_message(question)
 
 
 def generate(
@@ -164,14 +173,23 @@ def generate_rag(
 
     system = _system_prompt(strict=strict)
     if legacy_user_blob is not None and not numbered_sources:
-        user = fit_to_budget(legacy_user_blob)
+        messages = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": fit_to_budget(legacy_user_blob)},
+        ]
+        user_blob = messages[-1]["content"]
     else:
-        user = fit_to_budget(build_user_message(question, numbered_sources))
+        excerpts = fit_to_budget(build_excerpts_message(numbered_sources))
+        qmsg = build_question_message(question, strict=strict)
+        # Question is the last user turn; assistant prefill steers away from CoT dumps.
+        messages = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": excerpts},
+            {"role": "user", "content": qmsg},
+            {"role": "assistant", "content": "Краткий ответ: "},
+        ]
+        user_blob = excerpts + "\n\n" + qmsg
 
-    messages = [
-        {"role": "system", "content": system},
-        {"role": "user", "content": user},
-    ]
     out: dict[str, Any] = {
         "ok": False,
         "text": "",
@@ -192,7 +210,7 @@ def generate_rag(
                         "messages": messages,
                         "stream": False,
                         "think": think_flag,
-                        "options": {"num_ctx": ctx, "stop": stops[:8]},
+                        "options": {"num_ctx": ctx, "stop": stops[:8], "temperature": 0.2},
                     }
                     # Optional OpenAI-style kwargs when the probe advertises think support
                     if probe.get("supports_think_flag") and not think_flag:
@@ -214,6 +232,7 @@ def generate_rag(
                         "messages": messages,
                         "stream": False,
                         "max_tokens": min(512, max(64, ctx // 8)),
+                        "temperature": 0.2,
                     }
                     if probe.get("supports_think_flag") and not think_flag:
                         payload_v1["chat_template_kwargs"] = {"enable_thinking": False}
@@ -229,10 +248,10 @@ def generate_rag(
                     else:
                         payload_g = {
                             "model": model_ref,
-                            "prompt": f"System: {system}\n\nUser: {user}\n\nAssistant:",
+                            "prompt": f"System: {system}\n\nUser: {user_blob}\n\nAssistant:",
                             "stream": False,
                             "think": think_flag,
-                            "options": {"num_ctx": ctx, "stop": stops[:8]},
+                            "options": {"num_ctx": ctx, "stop": stops[:8], "temperature": 0.2},
                         }
                         r = client.post(f"{base}/api/generate", json=payload_g)
                         r.raise_for_status()
@@ -249,8 +268,10 @@ def generate_rag(
             last_err = exc
             code = exc.response.status_code if exc.response is not None else 0
             if code in {503, 429, 502} and attempt + 1 < max_retries:
-                user = fit_to_budget(user[: max(400, len(user) // 2)])
-                messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+                # Shrink excerpts on pressure
+                if len(messages) >= 2 and messages[1].get("role") == "user":
+                    messages[1]["content"] = fit_to_budget(messages[1]["content"][: max(400, len(messages[1]["content"]) // 2)])
+                    user_blob = messages[1]["content"]
                 time.sleep(0.6 * (2**attempt))
                 continue
             raise

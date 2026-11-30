@@ -17,34 +17,149 @@ def clean_answer_text(answer: str) -> str:
     return a.strip()
 
 
+def peel_final_answer(answer: str) -> str:
+    """Pull the conclusive Russian answer out of visible chain-of-thought dumps."""
+
+    a = clean_answer_text(answer)
+    if not a:
+        return a
+    # Drop echoed system-prompt lines up front
+    a = re.sub(
+        r"(?im)^(не пиши рассуждения.*|отвечай своими словами.*|ставь ссылки.*|"
+        r"не продолжай текст.*|если факта нет.*|/no_think.*)\s*",
+        "",
+        a,
+    ).strip()
+    # Prefill often yields a good first paragraph, then CoT — keep the head.
+    cot_mid = re.search(
+        r"(?is)\n\s*(хорошо[,:]?\s+мне нужно|давай подумаем|сначала посмотр|"
+        r"looking at|hmm,|okay,|the user|мне нужно ответить)",
+        a,
+    )
+    if cot_mid and cot_mid.start() >= 30:
+        head = a[: cot_mid.start()].strip()
+        if len(head) >= 20 and not mostly_non_russian(head):
+            return head
+    markers = [
+        r"(?is)(?:итоговый\s+ответ|краткий\s+ответ|финальный\s+ответ|"
+        r"ответ\s+должен\s+быть|так\s+что\s+ответ|значит[,:]?\s*(?:ответ\s*)?)\s*[:\-–]?\s*",
+        r"(?is)\bответ\s*:\s*",
+    ]
+    for mk in markers:
+        matches = list(re.finditer(mk, a))
+        if matches:
+            tail = a[matches[-1].end() :].strip().strip("«»\"'")
+            tail = re.split(r"\n\s*\n", tail)[0].strip()
+            # Drop trailing planner residue
+            tail = re.split(r"(?is)\b(?:нужно|теперь|провер|сначала)\b", tail)[0].strip()
+            if len(tail) >= 20 and not mostly_non_russian(tail):
+                return tail
+    cot_start = re.match(
+        r"(?is)^(хорошо|итак|давай|сначала|мне нужно|смотрю|вижу|hmm|okay|the user|"
+        r"looking at|не пиши|в документе|в выдержке)",
+        a,
+    )
+    if cot_start:
+        paras = [p.strip() for p in re.split(r"\n\s*\n", a) if p.strip()]
+        for p in reversed(paras):
+            if re.match(
+                r"(?is)^(хорошо|давай|сначала|мне нужно|смотрю|вижу|в выдержке|в документе|"
+                r"looking|hmm|okay|the |не пиши|отвечай)",
+                p,
+            ):
+                continue
+            if mostly_non_russian(p):
+                continue
+            if len(p) >= 25:
+                return p
+        sents = [s.strip() for s in re.split(r"(?<=[.!?…])\s+", a) if s.strip()]
+        good = [
+            s
+            for s in sents
+            if re.search(r"[А-Яа-яЁё]", s)
+            and len(s) >= 25
+            and not re.match(
+                r"(?is)^(хорошо|давай|в выдержке|в документе|мне нужно|сначала|смотрю|вижу)",
+                s,
+            )
+            and not mostly_non_russian(s)
+        ]
+        if good:
+            return " ".join(good[-2:]).strip()
+        # Entire dump is CoT with no clean tail — refuse via empty for validate
+        if re.search(r"(?is)(смотрю на выдерж|давай подумаем|мне нужно ответить)", a):
+            return ""
+    return a
+
+
 def post_filter_answer(answer: str) -> str:
     """Strip role leaks, think tags leftovers, and English meta-reasoning blocks."""
 
     a = clean_answer_text(answer)
     a = re.sub(r"<think>[\s\S]*?</think>", "", a, flags=re.I)
+    a = peel_final_answer(a)
     # Drop role-play prefixes / leaked turns
-    a = re.sub(r"(?im)^\s*(user|assistant|system)\s*:\s*", "", a)
+    a = re.sub(r"(?im)^\s*(user|assistant|system|answer)\s*:\s*", "", a)
     a = re.sub(r"(?i)\b(user|assistant)\s*:", " ", a)
+    # Cut at first English meta marker (keep Russian prefix if any)
+    cut_markers = (
+        r"\bHmm,",
+        r"\bLooking at source",
+        r"\bThe question asks",
+        r"\bThis tells us",
+        r"\bI need to",
+        r"\bLet me think",
+        r"\bOkay,",
+        r"\bSo I need",
+        r"\bBased on the",
+        r"\bAs an AI",
+        r"\bThe problem is",
+        r"\bAnswer:\s*",
+    )
+    for mk in cut_markers:
+        m = re.search(mk, a, flags=re.I)
+        if m and m.start() > 40:
+            a = a[: m.start()].rstrip()
+            break
+        if m and m.start() <= 40:
+            a = a[m.end() :].lstrip()
     # Drop English meta paragraphs common in failed Qwen traces
     lines = []
     for ln in a.splitlines():
-        low = ln.lower()
+        low = ln.lower().strip()
+        if not low:
+            lines.append(ln)
+            continue
         if any(
             x in low
             for x in (
                 "the problem is",
                 "i need to",
                 "let me analyze",
+                "let me think",
                 "okay,",
+                "hmm,",
                 "the user's request",
                 "based on the provided",
                 "as an ai",
+                "looking at source",
+                "this tells us",
+                "the question asks",
+                "so i need",
+                "answer:",
+                "источники:",
+                "выдержки из документов",
             )
         ):
             continue
+        # Drop mostly-Latin lines
+        letters = re.findall(r"[A-Za-zА-Яа-яЁё]", ln)
+        if letters:
+            latin = sum(1 for c in letters if ("A" <= c <= "Z") or ("a" <= c <= "z"))
+            if (latin / len(letters)) > 0.6 and len(letters) >= 12:
+                continue
         lines.append(ln)
     a = "\n".join(lines).strip()
-    # If the whole answer is mostly Latin letters, refuse later via validate
     return a.strip()
 
 
@@ -212,12 +327,16 @@ def validate_answer(
         return {"ok": True, "refuse": True, "reasons": ["honest_not_found"], "support": 0.0, "answer": answer}
     support = citation_support_ratio(answer, sources)
     overlap = ngram_overlap_ratio(answer, sources, n=copy_ngram)
+    # low_support is reported for metrics but does not hard-refuse paraphrases;
+    # copy/continuation/leaks remain hard fails. Soft flag when far below threshold.
+    soft: list[str] = []
     if min_support is not None and sources and support < min_support and len(answer or "") > 80:
-        reasons.append(f"low_support:{support:.2f}")
+        soft.append(f"low_support:{support:.2f}")
     return {
         "ok": not reasons,
         "refuse": False,
         "reasons": reasons,
+        "soft_reasons": soft,
         "support": support,
         "copy_overlap": overlap,
         "answer": answer,
@@ -252,7 +371,7 @@ def honest_extractive(sources: list[str], *, chunks: list[Any] | None = None) ->
     snippet = " ".join(parts[:2]).strip()
     if len(snippet) < 40:
         snippet = text[:400].strip()
-    snippet = snippet[:420].rstrip()
+    snippet = clean_answer_text(snippet[:420].rstrip())
     return f"не удалось сформулировать; фрагмент источника: {snippet} [1]"
 
 

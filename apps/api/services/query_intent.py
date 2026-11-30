@@ -99,16 +99,22 @@ def _norm(s: str) -> str:
 # Work surface forms → (default author key, filename token stem). Author from the question wins.
 WORK_ALIASES: dict[str, tuple[str | None, str]] = {
     "война и мир": ("Tolstoy", "voyna"),
+    "войны и мира": ("Tolstoy", "voyna"),
+    "войну и мир": ("Tolstoy", "voyna"),
     "капитанская дочка": ("Pushkin", "kapitanskaya"),
     "капитанскую дочку": ("Pushkin", "kapitanskaya"),
+    "капитанской дочки": ("Pushkin", "kapitanskaya"),
     "кавказский пленник": (None, "kavkazsk"),
     "кавказского пленника": (None, "kavkazsk"),
     "герой нашего времени": ("Lermontov", "geroy"),
     "героя нашего времени": ("Lermontov", "geroy"),
+    "герое нашего времени": ("Lermontov", "geroy"),
     "мертвые души": ("Gogol", "mertv"),
     "мёртвые души": ("Gogol", "mertv"),
     "мертвых душ": ("Gogol", "mertv"),
+    "мёртвых душ": ("Gogol", "mertv"),
     "евгений онегин": ("Pushkin", "onegin"),
+    "евгения онегина": ("Pushkin", "onegin"),
     "онегин": ("Pushkin", "onegin"),
 }
 
@@ -119,6 +125,29 @@ CHARACTER_WORK: dict[str, tuple[str, str]] = {
     "онегина": ("Pushkin", "onegin"),
     "гринев": ("Pushkin", "kapitanskaya"),
     "гринева": ("Pushkin", "kapitanskaya"),
+    "чичиков": ("Gogol", "mertv"),
+    "чичикова": ("Gogol", "mertv"),
+    "пьер": ("Tolstoy", "voyna"),
+    "наташа": ("Tolstoy", "voyna"),
+    "жилин": ("Tolstoy", "kavkazsk"),
+    "костылин": ("Tolstoy", "kavkazsk"),
+}
+
+# Multi-file works: filename tokens that belong to the same work_id (stem key).
+WORK_FILE_TOKENS: dict[str, tuple[str, ...]] = {
+    "geroy": (
+        "geroy",
+        "bela",
+        "maksim_maksimych",
+        "taman",
+        "knyazhna_meri",
+        "fatalist",
+    ),
+    "voyna": ("voyna", "vojna", "war_and_peace"),
+    "kapitanskaya": ("kapitanskaya", "kapitanskoy"),
+    "kavkazsk": ("kavkazsk", "plennik"),
+    "mertv": ("mertv", "mertyv", "dead_souls"),
+    "onegin": ("onegin", "evgeniy_onegin", "evgenii_onegin"),
 }
 
 
@@ -128,7 +157,8 @@ class QueryIntent:
     author_ru: str | None = None
     author_key: str | None = None  # Latin token in filename
     title: str | None = None
-    work_stem: str | None = None  # filename token for hard filter
+    work_stem: str | None = None  # primary filename token for hard filter
+    work_stems: list[str] = field(default_factory=list)  # OR tokens (multi-file / multi-work)
     want_ending: bool = False
     want_titles: bool = False
     want_count: bool = False
@@ -142,12 +172,31 @@ class QueryIntent:
             "author_key": self.author_key,
             "title": self.title,
             "work_stem": self.work_stem,
+            "work_stems": list(self.work_stems or []),
             "want_ending": self.want_ending,
             "want_titles": self.want_titles,
             "want_count": self.want_count,
             "confidence": self.confidence,
             "notes": self.notes,
         }
+
+
+def expand_work_tokens(stem: str | None) -> list[str]:
+    if not stem:
+        return []
+    key = stem.lower()
+    toks = list(WORK_FILE_TOKENS.get(key) or (key,))
+    if key not in toks:
+        toks.insert(0, key)
+    # unique preserve order
+    seen: set[str] = set()
+    out: list[str] = []
+    for t in toks:
+        tl = t.lower()
+        if tl not in seen:
+            seen.add(tl)
+            out.append(tl)
+    return out
 
 
 def extract_quoted_title(question: str) -> str | None:
@@ -227,6 +276,37 @@ def analyze_query(question: str, *, prompt_mode: str = "general") -> QueryIntent
     want_titles = bool(re.search(r"(назван|список|перечисл|вывед|какие)", qn))
     want_count = bool(re.search(r"(сколько|число|количество|кол-во)", qn))
 
+    # Collect all character/work stems mentioned (e.g. Онегин и Печорин).
+    stem_keys: list[str] = []
+    if work_stem:
+        stem_keys.append(work_stem)
+    for ch, (_auth, stem) in CHARACTER_WORK.items():
+        if re.search(rf"(?<![а-яa-z]){re.escape(ch)}(?![а-яa-z])", qn):
+            if stem not in stem_keys:
+                stem_keys.append(stem)
+    for surface, (_auth, stem) in WORK_ALIASES.items():
+        if surface in qn and stem not in stem_keys:
+            stem_keys.append(stem)
+    work_stems: list[str] = []
+    for sk in stem_keys:
+        for tok in expand_work_tokens(sk):
+            if tok not in work_stems:
+                work_stems.append(tok)
+    if work_stems and not work_stem:
+        work_stem = stem_keys[0] if stem_keys else work_stems[0]
+
+    def _with_work(**kwargs: Any) -> QueryIntent:
+        base = {
+            "author_ru": author_ru,
+            "author_key": author_key,
+            "title": title,
+            "work_stem": work_stem,
+            "work_stems": work_stems,
+            "want_ending": want_ending,
+        }
+        base.update(kwargs)
+        return QueryIntent(**base)
+
     if author_key and (_CATALOG_RE.search(q) or want_count or want_titles) and not title:
         return QueryIntent(
             intent="catalog",
@@ -239,16 +319,7 @@ def analyze_query(question: str, *, prompt_mode: str = "general") -> QueryIntent
         )
 
     if title and (_SUMMARY_RE.search(q) or re.search(r"(изложен|перескаж|о\s+ч[её]м)", qn)):
-        return QueryIntent(
-            intent="summarize",
-            author_ru=author_ru,
-            author_key=author_key,
-            title=title,
-            work_stem=work_stem,
-            want_ending=want_ending,
-            confidence=0.88,
-            notes=["summary_of_title"],
-        )
+        return _with_work(intent="summarize", confidence=0.88, notes=["summary_of_title"])
 
     if author_key and _OVERVIEW_RE.search(q) and not title and not work_stem:
         return QueryIntent(
@@ -261,56 +332,23 @@ def analyze_query(question: str, *, prompt_mode: str = "general") -> QueryIntent
 
     if (title or work_stem) and not _CATALOG_RE.search(q):
         if want_ending:
-            return QueryIntent(
+            return _with_work(
                 intent="extractive" if prompt_mode == "extractive" else "general",
-                author_ru=author_ru,
-                author_key=author_key,
-                title=title,
-                work_stem=work_stem,
                 want_ending=True,
                 confidence=0.86,
                 notes=["ending_of_work"],
             )
         if _SUMMARY_RE.search(q) or re.search(r"(изложен|содержан|сюжет)", qn):
-            return QueryIntent(
-                intent="summarize",
-                author_ru=author_ru,
-                author_key=author_key,
-                title=title,
-                work_stem=work_stem,
-                confidence=0.8,
-                notes=["title_focus"],
-            )
-        return QueryIntent(
+            return _with_work(intent="summarize", confidence=0.8, notes=["title_focus"])
+        return _with_work(
             intent="extractive" if prompt_mode == "extractive" else "general",
-            author_ru=author_ru,
-            author_key=author_key,
-            title=title,
-            work_stem=work_stem,
-            want_ending=want_ending,
             confidence=0.75,
             notes=["title_mentioned"],
         )
 
     if prompt_mode == "extractive":
-        return QueryIntent(
-            intent="extractive",
-            author_ru=author_ru,
-            author_key=author_key,
-            title=title,
-            work_stem=work_stem,
-            want_ending=want_ending,
-            confidence=0.55,
-        )
-    return QueryIntent(
-        intent="general",
-        author_ru=author_ru,
-        author_key=author_key,
-        title=title,
-        work_stem=work_stem,
-        want_ending=want_ending,
-        confidence=0.5,
-    )
+        return _with_work(intent="extractive", confidence=0.55)
+    return _with_work(intent="general", confidence=0.5)
 
 
 def prompt_for_intent(intent: QueryIntent, question: str, numbered: list[str]) -> str:

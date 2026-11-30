@@ -307,6 +307,7 @@ def hybrid_retrieve(
     title_contains: str | None = None,
     retrieval_mode: str | None = None,
     work_stem: str | None = None,
+    work_stems: list[str] | None = None,
     want_ending: bool = False,
     even_sample: bool = False,
 ) -> list[Chunk]:
@@ -324,10 +325,13 @@ def hybrid_retrieve(
         pass
     rerank_mode = policy.get("rerank_mode") or "heuristic"
 
-    # Hard work filter: prefer filename stem when known (work_id proxy).
+    stems = [s.lower() for s in (work_stems or []) if s]
+    if work_stem and work_stem.lower() not in stems:
+        stems.insert(0, work_stem.lower())
+
+    # Hard work filter: author prefix stays; work tokens applied post-fusion (OR).
+    # Do not narrow FTS to a single chapter stem (Hero of Our Time is multi-file).
     nc = name_contains
-    if work_stem:
-        nc = work_stem if not nc else nc
 
     lex_ids = lexical_rank_ids(
         db,
@@ -361,18 +365,72 @@ def hybrid_retrieve(
     by_id = {c.id: c for c in chunks}
     ordered = [by_id[i] for i in top_ids if i in by_id]
 
-    # Strict post-filter: drop chunks whose filename does not contain work_stem when set.
-    if work_stem:
-        ver_ids = {c.version_id for c in ordered}
-        names = {
-            v.id: v.original_name or ""
-            for v in db.query(DocumentVersion).filter(DocumentVersion.id.in_(ver_ids)).all()
-        }
-        stem_l = work_stem.lower()
-        filtered = [c for c in ordered if stem_l in names.get(c.version_id, "").lower().replace(" ", "_")]
-        if filtered:
-            ordered = filtered
+    # Work binding: restrict to matching filenames; also pull work-scoped candidates
+    # so multi-file novels are not limited to whatever FTS returned first.
+    if stems:
+        def _name_ok(nm: str) -> bool:
+            n = (nm or "").lower().replace(" ", "_")
+            return any(s in n for s in stems)
 
+        ver_q = db.query(DocumentVersion).join(Document, Document.id == DocumentVersion.document_id)
+        ver_q = ver_q.filter(Document.tenant_id == tenant_id)
+        if filename_prefix:
+            ver_q = ver_q.filter(DocumentVersion.original_name.ilike(f"{filename_prefix}%"))
+        if nc:
+            ver_q = ver_q.filter(DocumentVersion.original_name.ilike(f"%{nc}%"))
+        stem_versions = [v for v in ver_q.all() if _name_ok(v.original_name or "")]
+        stem_ver_ids = [v.id for v in stem_versions]
+        names = {v.id: v.original_name or "" for v in stem_versions}
+
+        filtered = []
+        if ordered:
+            ver_ids = {c.version_id for c in ordered}
+            miss = ver_ids - set(names)
+            if miss:
+                names.update(
+                    {
+                        v.id: v.original_name or ""
+                        for v in db.query(DocumentVersion).filter(DocumentVersion.id.in_(miss)).all()
+                    }
+                )
+            filtered = [c for c in ordered if _name_ok(names.get(c.version_id, ""))]
+
+        scoped: list[Chunk] = []
+        if stem_ver_ids:
+            # Prefer chunks that mention question terms inside the bound works.
+            qn = _norm_ru(question)
+            terms = [
+                t
+                for t in re.findall(r"[\wа-яА-ЯёЁ]{4,}", qn, flags=re.UNICODE)
+                if t not in _STOP
+            ]
+            cand = (
+                db.query(Chunk)
+                .filter(Chunk.version_id.in_(stem_ver_ids))
+                .order_by(Chunk.ordinal.asc())
+                .limit(min(400, max(80, limit * 40)))
+                .all()
+            )
+            scored: list[tuple[float, Chunk]] = []
+            for ch in cand:
+                tl = _norm_ru(ch.text or "")
+                cover = sum(1 for t in terms if t in tl) / max(1, len(terms))
+                if cover <= 0 and terms:
+                    continue
+                scored.append((cover, ch))
+            scored.sort(key=lambda x: x[0], reverse=True)
+            scoped = [c for _, c in scored[: max(limit * 3, limit)]]
+
+        # Merge: scoped first (work-bound), then filtered fusion hits.
+        seen: set[uuid.UUID] = set()
+        merged: list[Chunk] = []
+        for c in scoped + filtered:
+            if c.id in seen:
+                continue
+            seen.add(c.id)
+            merged.append(c)
+        if merged:
+            ordered = merged
     if even_sample and ordered:
         # Uniform sample across ordinals of the dominant work (summarize path).
         by_ver: dict[uuid.UUID, list[Chunk]] = {}

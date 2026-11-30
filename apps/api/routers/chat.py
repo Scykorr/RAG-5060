@@ -447,6 +447,7 @@ def _retrieve(
     require_terms: bool = True,
     retrieval_mode: str | None = None,
     work_stem: str | None = None,
+    work_stems: list[str] | None = None,
     want_ending: bool = False,
     even_sample: bool = False,
 ) -> list[Chunk]:
@@ -463,7 +464,7 @@ def _retrieve(
     ]
     if title_contains and len(title_contains.strip()) >= 2:
         phrases = [_norm_ru(title_contains)] + phrases
-    if require_terms and not terms and not phrases and not name_contains and not work_stem:
+    if require_terms and not terms and not phrases and not name_contains and not work_stem and not work_stems:
         return []
 
     from apps.api.services.retrieval import hybrid_retrieve
@@ -479,6 +480,7 @@ def _retrieve(
         title_contains=title_contains,
         retrieval_mode=retrieval_mode,
         work_stem=work_stem,
+        work_stems=work_stems,
         want_ending=want_ending,
         even_sample=even_sample,
     )
@@ -730,6 +732,20 @@ def chat(
     else:
         name_contains = f"_{intent.author_key}_" if intent.author_key else None
         title_contains = intent.title
+        # Multi-work compare (Онегин + Печорин): do not pin a single author filename filter.
+        try:
+            from apps.api.services.query_intent import WORK_FILE_TOKENS
+
+            stem_set = {s.lower() for s in (intent.work_stems or [])}
+            work_groups = 0
+            for key, toks in WORK_FILE_TOKENS.items():
+                if key in stem_set or any(t in stem_set for t in toks):
+                    work_groups += 1
+            if work_groups >= 2:
+                name_contains = None
+                title_contains = None
+        except Exception:  # noqa: BLE001
+            pass
         # Overview/summarize need broader scan inside author/title docs
         scan = cfg["scan"]
         limit = cfg["limit"]
@@ -749,6 +765,7 @@ def chat(
             require_terms=effective_mode not in {"author_overview", "summarize"},
             retrieval_mode=body.retrieval_mode,
             work_stem=intent.work_stem,
+            work_stems=list(intent.work_stems or []),
             want_ending=bool(intent.want_ending),
             even_sample=effective_mode == "summarize",
         )
@@ -769,6 +786,7 @@ def chat(
                     require_terms=False,
                     retrieval_mode=body.retrieval_mode,
                     work_stem=intent.work_stem,
+                    work_stems=list(intent.work_stems or []),
                     want_ending=bool(intent.want_ending),
                     even_sample=effective_mode == "summarize",
                 )
@@ -834,7 +852,16 @@ def chat(
                     }
                 )
 
+            quality_meta: dict[str, Any] = {
+                "generation_path": None,
+                "support_ratio": None,
+                "copy_overlap": None,
+                "endpoint": None,
+                "raw_preview": None,
+            }
+
             def _extractive_fallback() -> str:
+                quality_meta["generation_path"] = "honest_extractive"
                 return honest_extractive(numbered, chunks=packed_chunks)
 
             def _gen_checked(prompt: str, sources: list[str] | None = None, question: str | None = None) -> str:
@@ -845,6 +872,7 @@ def chat(
 
                     snap = get_capabilities_snapshot(refresh_if_stale_sec=15)
                     if not (snap.get("profile") or {}).get("llm_available"):
+                        quality_meta["generation_path"] = "llm_unavailable"
                         return (
                             "Модель сейчас недоступна. Поиск по документам сохранён; "
                             "повторите вопрос, когда агрегатор снова поднимет модель. "
@@ -865,6 +893,8 @@ def chat(
                         think=False,
                     )
                     raw = gen.get("text") or ""
+                    quality_meta["endpoint"] = gen.get("endpoint")
+                    quality_meta["raw_preview"] = (gen.get("raw") or "")[:600]
                 except Exception as exc:  # noqa: BLE001
                     raise HTTPException(status_code=503, detail=f"LLM unavailable: {exc}") from exc
                 gate = validate_answer(
@@ -875,11 +905,15 @@ def chat(
                     copy_ngram=copy_n,
                     copy_overlap=copy_r,
                 )
+                quality_meta["support_ratio"] = gate.get("support")
+                quality_meta["copy_overlap"] = gate.get("copy_overlap")
                 if gate.get("refuse"):
                     if packed_chunks:
                         return _extractive_fallback()
+                    quality_meta["generation_path"] = "honest_not_found"
                     return "не найдено в документах"
                 if gate.get("ok"):
+                    quality_meta["generation_path"] = "llm"
                     return gate.get("answer") or raw or ""
                 short_sources = src[: max(2, len(src) // 2)]
                 try:
@@ -891,6 +925,8 @@ def chat(
                         strict=True,
                     )
                     raw2 = gen2.get("text") or ""
+                    quality_meta["endpoint"] = gen2.get("endpoint")
+                    quality_meta["raw_preview"] = (gen2.get("raw") or "")[:600]
                 except Exception as exc:  # noqa: BLE001
                     raise HTTPException(status_code=503, detail=f"LLM unavailable: {exc}") from exc
                 gate2 = validate_answer(
@@ -901,7 +937,10 @@ def chat(
                     copy_ngram=copy_n,
                     copy_overlap=copy_r,
                 )
+                quality_meta["support_ratio"] = gate2.get("support")
+                quality_meta["copy_overlap"] = gate2.get("copy_overlap")
                 if gate2.get("ok") and not gate2.get("refuse"):
+                    quality_meta["generation_path"] = "llm_strict_retry"
                     return gate2.get("answer") or raw2 or ""
                 return _extractive_fallback()
 
@@ -1047,7 +1086,7 @@ def chat(
     db.commit()
     db.refresh(session)
 
-    return {
+    out: dict[str, Any] = {
         "session_id": str(session.id),
         "title": session.title,
         "outcome": outcome,
@@ -1058,3 +1097,11 @@ def chat(
         "message_id": str(asst.id),
         "intent": intent.to_dict(),
     }
+    if "quality_meta" in locals() and isinstance(quality_meta, dict):
+        out["quality"] = quality_meta
+        # Compact source bodies for offline metrics (support/copy) — truncated.
+        try:
+            out["sources_preview"] = [s[:500] for s in (numbered[:6] if "numbered" in locals() else [])]
+        except Exception:  # noqa: BLE001
+            out["sources_preview"] = []
+    return out
