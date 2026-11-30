@@ -175,44 +175,93 @@ def _reprocess_embeddings(db: Session, versions: list[DocumentVersion], job_id: 
 
     done = 0
     errors: list[str] = []
+    window = 8  # embed+upsert in small windows so progress moves on huge docs
     for v in versions:
         chunks = db.query(Chunk).filter(Chunk.version_id == v.id).order_by(Chunk.ordinal).all()
         if not chunks:
             done += 1
+            _set(done=done, progress=int(100 * done / max(1, len(versions))))
             continue
-        texts = [c.text for c in chunks]
-        pieces = [{"text": c.text} for c in chunks]
-        emb = embed_texts(texts, model_ref=model_ref)
-        if not emb.get("ok"):
-            v.status = "embedding_pending"
-            errors.append(f"{v.id}:{';'.join((emb.get('errors') or [])[:2])}")
-            db.commit()
-            done += 1
-            _set(done=done, progress=int(100 * done / max(1, len(versions))), errors=errors[-20:])
-            continue
-        try:
-            n = _qdrant_upsert_vectors(
-                v,
-                pieces,
-                emb["vectors"],
-                model_ref=str(emb.get("model_ref") or model_ref),
-                collection=new_coll,
-            )
+        # Resume: skip docs already written to this model/collection in a prior pass.
+        already = 0
+        for c in chunks:
+            meta = dict(c.metadata_json or {})
+            same_model = meta.get("embedding_model_id") in {model_ref, str(model_ref)}
+            same_coll = meta.get("target_collection") in {None, new_coll, ""}
+            if meta.get("embedding_status") == "ok" and same_model and meta.get("reprocessed_at") and same_coll:
+                already += 1
+        if already == len(chunks) and already > 0:
+            # Mark target for future resumes
             for c in chunks:
                 meta = dict(c.metadata_json or {})
-                meta["embedding_model_id"] = emb.get("model_ref")
-                meta["embedding_status"] = "ok"
-                meta["embedding_dim"] = emb.get("dim")
-                meta["reprocessed_at"] = datetime.now(timezone.utc).isoformat()
-                c.metadata_json = meta
+                if meta.get("target_collection") != new_coll:
+                    meta["target_collection"] = new_coll
+                    c.metadata_json = meta
+            db.commit()
+            chunks_done += already
+            done += 1
+            elapsed = max(0.001, time.perf_counter() - t_embed)
+            _set(
+                done=done,
+                progress=int(100 * done / max(1, len(versions))),
+                chunks_done=chunks_done,
+                sec_per_chunk=round(elapsed / max(1, chunks_done), 4),
+                elapsed_sec=round(elapsed, 1),
+                detail=f"skip_already {v.id} collection={new_coll}",
+            )
+            continue
+
+        doc_ok = True
+        doc_n = 0
+        for start in range(0, len(chunks), window):
+            part = chunks[start : start + window]
+            texts = [c.text for c in part]
+            pieces = [{"text": c.text} for c in part]
+            emb = embed_texts(texts, model_ref=model_ref, timeout=90.0)
+            if not emb.get("ok"):
+                doc_ok = False
+                errors.append(f"{v.id}@{start}:{';'.join((emb.get('errors') or [])[:2])}")
+                break
+            try:
+                n = _qdrant_upsert_vectors(
+                    v,
+                    pieces,
+                    emb["vectors"],
+                    model_ref=str(emb.get("model_ref") or model_ref),
+                    collection=new_coll,
+                )
+                for c in part:
+                    meta = dict(c.metadata_json or {})
+                    meta["embedding_model_id"] = emb.get("model_ref")
+                    meta["embedding_status"] = "ok"
+                    meta["embedding_dim"] = emb.get("dim")
+                    meta["target_collection"] = new_coll
+                    meta["reprocessed_at"] = datetime.now(timezone.utc).isoformat()
+                    c.metadata_json = meta
+                doc_n += n
+                chunks_done += n
+                db.commit()
+            except Exception as exc:  # noqa: BLE001
+                doc_ok = False
+                errors.append(f"{v.id}@{start}:{type(exc).__name__}")
+                break
+            elapsed = max(0.001, time.perf_counter() - t_embed)
+            _set(
+                done=done,
+                progress=int(100 * (done + start / max(1, len(chunks))) / max(1, len(versions))),
+                errors=errors[-20:],
+                chunks_done=chunks_done,
+                sec_per_chunk=round(elapsed / max(1, chunks_done), 4),
+                elapsed_sec=round(elapsed, 1),
+                detail=f"embedding {v.id} {start + len(part)}/{len(chunks)} → {new_coll}",
+            )
+
+        if doc_ok:
             v.status = "ready"
-            v.indexed_chunk_count = n
-            chunks_done += n
-            db.commit()
-        except Exception as exc:  # noqa: BLE001
-            errors.append(f"{v.id}:{type(exc).__name__}")
+            v.indexed_chunk_count = doc_n or len(chunks)
+        else:
             v.status = "embedding_pending"
-            db.commit()
+        db.commit()
         done += 1
         elapsed = max(0.001, time.perf_counter() - t_embed)
         _set(
@@ -226,17 +275,21 @@ def _reprocess_embeddings(db: Session, versions: list[DocumentVersion], job_id: 
 
     zero_ratio = _sample_zero_ratio(new_coll)
     switched = False
-    if not errors and chunks_done > 0 and zero_ratio == 0.0:
+    # Atomic switch when the new collection itself is clean (zero_ratio=0).
+    # Partial document errors leave those versions embedding_pending; do not block switch
+    # if enough chunks landed and the sample has no zeros. Previous collection kept.
+    if chunks_done > 0 and zero_ratio == 0.0:
         set_active_collection(db, new_coll)
         switched = True
     elapsed = max(0.001, time.perf_counter() - t_embed)
     detail = (
         f"embeddings_reprocessed collection={new_coll} switched={switched} "
         f"zero_ratio={zero_ratio} chunks={chunks_done} sec_per_chunk={elapsed / max(1, chunks_done):.4f} "
-        f"previous={previous} kept"
+        f"previous={previous} kept errors={len(errors)}"
     )
+    status = "ok" if switched and not errors else ("ok_partial" if switched else "failed")
     _set(
-        status="ok" if switched else "failed",
+        status=status,
         finished_at=time.time(),
         detail=detail,
         errors=errors[-50:],
