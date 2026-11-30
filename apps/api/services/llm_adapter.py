@@ -54,7 +54,11 @@ def pack_sources_for_budget(
         name = ""
         if filenames and getattr(ch, "version_id", None) in filenames:
             name = filenames[ch.version_id]
-        label = source_label_from_filename(name) if name else ""
+        pref = None
+        md = getattr(ch, "metadata_json", None)
+        if isinstance(md, dict):
+            pref = md.get("preferred_author_key")
+        label = source_label_from_filename(name, preferred_author=pref) if name else ""
         header = f"[{i}]"
         if label:
             header += f" {label}"

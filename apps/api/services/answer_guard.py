@@ -256,7 +256,7 @@ def honest_extractive(sources: list[str], *, chunks: list[Any] | None = None) ->
     return f"не удалось сформулировать; фрагмент источника: {snippet} [1]"
 
 
-def source_label_from_filename(name: str) -> str:
+def source_label_from_filename(name: str, *, preferred_author: str | None = None) -> str:
     """Human label: author / title from classic_* filename when possible."""
 
     raw = (name or "").replace("\\", "/").split("/")[-1]
@@ -264,7 +264,11 @@ def source_label_from_filename(name: str) -> str:
     base = re.sub(r"^classic_", "", base, flags=re.I)
     parts = base.split("_")
     if len(parts) >= 2:
-        author = parts[0]
+        author = preferred_author or parts[0]
         title = " ".join(parts[1:]).replace("-", " ")
+        if preferred_author and parts[0].lower() != preferred_author.lower():
+            # Drop wrong author token from title path classic_tolstoy_<work>
+            if parts[0].lower() in {"tolstoy", "pushkin", "lermontov", "gogol", "chekhov"}:
+                title = " ".join(parts[1:]).replace("-", " ")
         return f"{title} — {author}"
     return base or raw

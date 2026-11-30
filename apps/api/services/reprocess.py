@@ -325,9 +325,16 @@ def _sample_zero_ratio(collection: str, sample: int = 64) -> float | None:
 
 
 def _reprocess_normalize(db: Session, versions: list[DocumentVersion], job_id: str) -> None:
+    from apps.api.services.text_normalize import preferred_author_for_file
+
     done = 0
+    mismatches = 0
     for v in versions:
         chunks = db.query(Chunk).filter(Chunk.version_id == v.id).order_by(Chunk.ordinal).all()
+        sample = "\n".join((c.text or "")[:800] for c in chunks[:3])
+        author_meta = preferred_author_for_file(v.original_name or "", sample)
+        if author_meta.get("author_mismatch"):
+            mismatches += 1
         for c in chunks:
             new_text, meta = normalize_document_text(c.text)
             c.text = new_text
@@ -336,17 +343,21 @@ def _reprocess_normalize(db: Session, versions: list[DocumentVersion], job_id: s
             md["norm_meta"] = meta
             md["text_quality"] = meta.get("text_quality")
             md["normalized_at"] = datetime.now(timezone.utc).isoformat()
-            # Re-normalize invalidates dense vectors quality → pending
+            md["filename_author"] = author_meta.get("filename_author")
+            md["preferred_author_key"] = author_meta.get("preferred_author_key")
+            md["author_mismatch"] = bool(author_meta.get("author_mismatch"))
             if md.get("embedding_status") == "ok":
                 md["embedding_status"] = "stale"
             c.metadata_json = md
-        if v.status == "ready":
-            # keep ready but mark improvable via metadata; optional pending
-            pass
         db.commit()
         done += 1
-        _set(done=done, progress=int(100 * done / max(1, len(versions))))
-    _set(status="ok", finished_at=time.time(), detail="normalize_done")
+        _set(done=done, progress=int(100 * done / max(1, len(versions))), author_mismatches=mismatches)
+    _set(
+        status="ok",
+        finished_at=time.time(),
+        detail=f"normalize_done author_mismatches={mismatches}",
+        author_mismatches=mismatches,
+    )
 
 
 def _reprocess_analysis(db: Session, versions: list[DocumentVersion], job_id: str) -> None:

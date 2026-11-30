@@ -7,7 +7,7 @@ from typing import Any
 
 from apps.api.services.graph_text_clean import normalize_homoglyphs
 
-NORMALIZER_VERSION = "text-norm-v1"
+NORMALIZER_VERSION = "text-norm-v2-author"
 
 # MediaWiki / Wikisource debris
 _MARKUP_RES = [
@@ -73,6 +73,96 @@ def normalize_pre_reform(text: str) -> tuple[str, int]:
     out, n = _HARD_SIGN_END.subn(r"\1", out)
     hits += n
     return out, hits
+
+
+# Filename author token (classic_<author>_…) that disagrees with known work stems.
+_WORK_AUTHOR_BY_STEM: dict[str, str] = {
+    "kazachya_kolybelnaya": "Lermontov",
+    "kazachya kolybelnaya": "Lermontov",
+    "borodino": "Lermontov",
+    "smert_poeta": "Lermontov",
+    "smert poeta": "Lermontov",
+    "mtsyri": "Lermontov",
+    "demon": "Lermontov",
+    "geroy_nashego": "Lermontov",
+}
+
+_TEXT_AUTHOR_RE = re.compile(
+    r"(?:^|\n)\s*(?:#\s*)?(?:автор|author)\s*[:：]\s*([^\n|]{3,80})",
+    re.I,
+)
+
+
+def author_key_from_filename(name: str) -> str | None:
+    base = (name or "").replace("\\", "/").split("/")[-1]
+    base = re.sub(r"\.(txt|pdf|docx)$", "", base, flags=re.I)
+    parts = base.split("_")
+    if len(parts) >= 2 and parts[0].lower() in {"classic", "wildlife"}:
+        # classic_tolstoy_title… or classic_0001_Pushkin_…
+        if parts[1].isdigit() and len(parts) >= 3:
+            return parts[2]
+        return parts[1]
+    if len(parts) >= 2:
+        return parts[0]
+    return None
+
+
+def author_key_from_text(text: str) -> str | None:
+    m = _TEXT_AUTHOR_RE.search(text or "")
+    if not m:
+        return None
+    raw = m.group(1).strip()
+    low = raw.lower().replace("ё", "е")
+    mapping = {
+        "лермонтов": "Lermontov",
+        "пушкин": "Pushkin",
+        "толстой": "Tolstoy",
+        "гоголь": "Gogol",
+        "чехов": "Chekhov",
+        "достоевский": "Dostoevsky",
+    }
+    for ru, key in mapping.items():
+        if ru in low:
+            return key
+    return None
+
+
+def preferred_author_for_file(name: str, text: str) -> dict[str, Any]:
+    """Resolve filename vs text/known-work author; never deletes data."""
+
+    file_auth = author_key_from_filename(name)
+    text_auth = author_key_from_text(text)
+    stem_auth = None
+    low = (name or "").lower().replace(" ", "_")
+    for stem, auth in _WORK_AUTHOR_BY_STEM.items():
+        if stem.replace(" ", "_") in low:
+            stem_auth = auth
+            break
+    preferred = stem_auth or text_auth or file_auth
+    # Normalize common Latin transliterations before mismatch (chehov≈Chekhov).
+    def _canon(a: str | None) -> str:
+        if not a:
+            return ""
+        x = a.lower()
+        aliases = {
+            "chehov": "chekhov",
+            "chekhov": "chekhov",
+            "dostoevskiy": "dostoevsky",
+            "tolstoj": "tolstoy",
+        }
+        return aliases.get(x, x)
+
+    mismatch = bool(file_auth and preferred and _canon(file_auth) != _canon(preferred))
+    # Prefer canonical spelling of preferred when known
+    if preferred and preferred.lower() in {"chehov"}:
+        preferred = "Chekhov"
+    return {
+        "filename_author": file_auth,
+        "text_author": text_auth,
+        "work_stem_author": stem_auth,
+        "preferred_author_key": preferred,
+        "author_mismatch": mismatch,
+    }
 
 
 def normalize_document_text(text: str) -> tuple[str, dict[str, Any]]:

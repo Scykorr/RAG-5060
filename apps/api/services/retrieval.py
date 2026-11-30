@@ -60,6 +60,8 @@ def heuristic_rerank(
     chunks: list[Chunk],
     *,
     filenames: dict[uuid.UUID, str] | None = None,
+    want_ending: bool = False,
+    work_stem: str | None = None,
 ) -> list[Chunk]:
     """Term coverage + title/filename proximity when no model reranker."""
 
@@ -69,6 +71,7 @@ def heuristic_rerank(
         for t in re.findall(r"[\wа-яА-ЯёЁ]{3,}", qn, flags=re.UNICODE)
         if t not in _STOP and len(t) >= 3
     ]
+    max_ord = max((int(c.ordinal or 0) for c in chunks), default=1) or 1
     scored: list[tuple[float, Chunk]] = []
     for ch in chunks:
         text_l = _norm_ru(ch.text or "")
@@ -79,8 +82,15 @@ def heuristic_rerank(
         for t in terms:
             if t in name_l:
                 bonus += 0.15
-        # Prefer earlier chapters slightly when tied
-        ordinal_pen = 0.001 * float(ch.ordinal or 0)
+        if work_stem and work_stem.lower() in (name or "").lower().replace(" ", "_"):
+            bonus += 0.35
+        ordinal = float(ch.ordinal or 0)
+        if want_ending:
+            # Prefer last chunks of the matched work
+            bonus += 0.45 * (ordinal / max_ord)
+            ordinal_pen = 0.0
+        else:
+            ordinal_pen = 0.001 * ordinal
         scored.append((cover + bonus - ordinal_pen, ch))
     scored.sort(key=lambda x: x[0], reverse=True)
     return [c for _, c in scored]
@@ -236,14 +246,11 @@ def dense_rank_ids(
     emb = embed_texts([question])
     if not emb.get("ok") or not emb.get("vectors"):
         return []
-        settings = get_settings()
-        from apps.api.services.qdrant_active import active_collection
+    settings = get_settings()
+    from apps.api.services.qdrant_active import active_collection
 
-        collection = active_collection(db)
-        client = QdrantClient(url=settings.qdrant_url, timeout=20)
-    must = [{"key": "tenant_id", "match": {"value": str(tenant_id)}}]
-    # Filter stub payloads out
-    must_not = [{"key": "embedding_stub", "match": {"value": True}}]
+    collection = active_collection(db)
+    client = QdrantClient(url=settings.qdrant_url, timeout=20)
     try:
         from qdrant_client.http import models as qmodels
 
@@ -299,6 +306,9 @@ def hybrid_retrieve(
     name_contains: str | None = None,
     title_contains: str | None = None,
     retrieval_mode: str | None = None,
+    work_stem: str | None = None,
+    want_ending: bool = False,
+    even_sample: bool = False,
 ) -> list[Chunk]:
     snap = get_capabilities_snapshot(refresh_if_stale_sec=60.0)
     policy = snap.get("policy") or {}
@@ -311,9 +321,13 @@ def hybrid_retrieve(
         vec_w = 0.0
         lex_w = 1.0
     elif mode in {"hybrid", "dense", "vector"} and vec_w <= 0:
-        # Requested hybrid but policy has no dense — keep lexical, do not invent weight.
         pass
     rerank_mode = policy.get("rerank_mode") or "heuristic"
+
+    # Hard work filter: prefer filename stem when known (work_id proxy).
+    nc = name_contains
+    if work_stem:
+        nc = work_stem if not nc else nc
 
     lex_ids = lexical_rank_ids(
         db,
@@ -322,7 +336,7 @@ def hybrid_retrieve(
         limit=limit,
         scan=scan,
         filename_prefix=filename_prefix,
-        name_contains=name_contains,
+        name_contains=nc,
         title_contains=title_contains,
     )
     dense_ids: list[uuid.UUID] = []
@@ -333,7 +347,7 @@ def hybrid_retrieve(
             question,
             limit=limit,
             filename_prefix=filename_prefix,
-            name_contains=name_contains,
+            name_contains=nc,
         )
 
     fused = rrf_fuse([lex_ids, dense_ids], weights=[lex_w, vec_w])
@@ -347,12 +361,54 @@ def hybrid_retrieve(
     by_id = {c.id: c for c in chunks}
     ordered = [by_id[i] for i in top_ids if i in by_id]
 
-    if rerank_mode in {"heuristic", "none"} or rerank_mode != "model":
-        # filenames for heuristic
+    # Strict post-filter: drop chunks whose filename does not contain work_stem when set.
+    if work_stem:
+        ver_ids = {c.version_id for c in ordered}
+        names = {
+            v.id: v.original_name or ""
+            for v in db.query(DocumentVersion).filter(DocumentVersion.id.in_(ver_ids)).all()
+        }
+        stem_l = work_stem.lower()
+        filtered = [c for c in ordered if stem_l in names.get(c.version_id, "").lower().replace(" ", "_")]
+        if filtered:
+            ordered = filtered
+
+    if even_sample and ordered:
+        # Uniform sample across ordinals of the dominant work (summarize path).
+        by_ver: dict[uuid.UUID, list[Chunk]] = {}
+        for c in ordered:
+            by_ver.setdefault(c.version_id, []).append(c)
+        ver_id = max(by_ver.keys(), key=lambda v: len(by_ver[v]))
+        full = (
+            db.query(Chunk)
+            .filter(Chunk.version_id == ver_id)
+            .order_by(Chunk.ordinal.asc())
+            .all()
+        )
+        if len(full) > limit:
+            step = max(1, len(full) // limit)
+            ordered = [full[i] for i in range(0, len(full), step)][:limit]
+        else:
+            ordered = full
+    elif rerank_mode in {"heuristic", "none"} or rerank_mode != "model":
         ver_ids = {c.version_id for c in ordered}
         names = {
             v.id: v.original_name
             for v in db.query(DocumentVersion).filter(DocumentVersion.id.in_(ver_ids)).all()
         }
-        ordered = heuristic_rerank(question, ordered, filenames=names)
+        ordered = heuristic_rerank(
+            question,
+            ordered,
+            filenames=names,
+            want_ending=want_ending,
+            work_stem=work_stem,
+        )
+        if want_ending and ordered:
+            # Keep a few last-ordinal chunks from the top version
+            top_ver = ordered[0].version_id
+            same = [c for c in ordered if c.version_id == top_ver]
+            same.sort(key=lambda c: int(c.ordinal or 0), reverse=True)
+            tail = same[: max(3, limit // 2)]
+            head = [c for c in ordered if c not in tail]
+            ordered = tail + head
     return ordered[:limit]

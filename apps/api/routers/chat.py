@@ -446,6 +446,9 @@ def _retrieve(
     title_contains: str | None = None,
     require_terms: bool = True,
     retrieval_mode: str | None = None,
+    work_stem: str | None = None,
+    want_ending: bool = False,
+    even_sample: bool = False,
 ) -> list[Chunk]:
     focus = _retrieve_focus_text(question)
     terms = [
@@ -460,7 +463,7 @@ def _retrieve(
     ]
     if title_contains and len(title_contains.strip()) >= 2:
         phrases = [_norm_ru(title_contains)] + phrases
-    if require_terms and not terms and not phrases and not name_contains:
+    if require_terms and not terms and not phrases and not name_contains and not work_stem:
         return []
 
     from apps.api.services.retrieval import hybrid_retrieve
@@ -475,6 +478,9 @@ def _retrieve(
         name_contains=name_contains,
         title_contains=title_contains,
         retrieval_mode=retrieval_mode,
+        work_stem=work_stem,
+        want_ending=want_ending,
+        even_sample=even_sample,
     )
 
     # Cloze: keep best document's chunks when blank-sentence is embedded in corpus
@@ -742,6 +748,9 @@ def chat(
             title_contains=title_contains,
             require_terms=effective_mode not in {"author_overview", "summarize"},
             retrieval_mode=body.retrieval_mode,
+            work_stem=intent.work_stem,
+            want_ending=bool(intent.want_ending),
+            even_sample=effective_mode == "summarize",
         )
         # Fallback: keep author; soften title (never drop author — avoids Pushkin/Tolstoy clash)
         if not chunks and name_contains and title_contains:
@@ -759,6 +768,9 @@ def chat(
                     title_contains=soft,
                     require_terms=False,
                     retrieval_mode=body.retrieval_mode,
+                    work_stem=intent.work_stem,
+                    want_ending=bool(intent.want_ending),
+                    even_sample=effective_mode == "summarize",
                 )
         if not chunks:
             answer = "не найдено в документах"
@@ -789,7 +801,10 @@ def chat(
                 strat_default = str(pol.get("answer_strategy_default") or "top_k")
             except Exception:  # noqa: BLE001
                 strat_default = "top_k"
-            if (
+            if effective_mode == "summarize" and len(chunks) > 4:
+                # Summarize: map_reduce over evenly sampled chunks (L1d), not top-k alone.
+                strategy = "map_reduce"
+            elif (
                 effective_mode in {"author_overview", "summarize"}
                 and len(chunks) > 6
                 and strat_default in {"map_reduce", "hierarchical"}
@@ -804,7 +819,10 @@ def chat(
             citations = []
             packed_chunks = chunks[: len(numbered)]
             for i, ch in enumerate(packed_chunks, start=1):
-                label = source_label_from_filename(name_by_ver.get(ch.version_id, ""))
+                pref = None
+                if isinstance(ch.metadata_json, dict):
+                    pref = ch.metadata_json.get("preferred_author_key")
+                label = source_label_from_filename(name_by_ver.get(ch.version_id, ""), preferred_author=pref)
                 citations.append(
                     {
                         "document_id": str(ch.document_id),

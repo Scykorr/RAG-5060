@@ -96,12 +96,40 @@ def _norm(s: str) -> str:
     return (s or "").lower().replace("ё", "е")
 
 
+# Work surface forms → (default author key, filename token stem). Author from the question wins.
+WORK_ALIASES: dict[str, tuple[str | None, str]] = {
+    "война и мир": ("Tolstoy", "voyna"),
+    "капитанская дочка": ("Pushkin", "kapitanskaya"),
+    "капитанскую дочку": ("Pushkin", "kapitanskaya"),
+    "кавказский пленник": (None, "kavkazsk"),
+    "кавказского пленника": (None, "kavkazsk"),
+    "герой нашего времени": ("Lermontov", "geroy"),
+    "героя нашего времени": ("Lermontov", "geroy"),
+    "мертвые души": ("Gogol", "mertv"),
+    "мёртвые души": ("Gogol", "mertv"),
+    "мертвых душ": ("Gogol", "mertv"),
+    "евгений онегин": ("Pushkin", "onegin"),
+    "онегин": ("Pushkin", "onegin"),
+}
+
+CHARACTER_WORK: dict[str, tuple[str, str]] = {
+    "печорин": ("Lermontov", "geroy"),
+    "печорина": ("Lermontov", "geroy"),
+    "онегин": ("Pushkin", "onegin"),
+    "онегина": ("Pushkin", "onegin"),
+    "гринев": ("Pushkin", "kapitanskaya"),
+    "гринева": ("Pushkin", "kapitanskaya"),
+}
+
+
 @dataclass
 class QueryIntent:
     intent: str  # catalog | author_overview | summarize | extractive | general | cloze
     author_ru: str | None = None
     author_key: str | None = None  # Latin token in filename
     title: str | None = None
+    work_stem: str | None = None  # filename token for hard filter
+    want_ending: bool = False
     want_titles: bool = False
     want_count: bool = False
     confidence: float = 0.0
@@ -113,6 +141,8 @@ class QueryIntent:
             "author_ru": self.author_ru,
             "author_key": self.author_key,
             "title": self.title,
+            "work_stem": self.work_stem,
+            "want_ending": self.want_ending,
             "want_titles": self.want_titles,
             "want_count": self.want_count,
             "confidence": self.confidence,
@@ -163,18 +193,36 @@ def parse_title_from_filename(name: str) -> str:
     return base.replace("_", " ")
 
 
+def detect_work(question: str) -> tuple[str | None, str | None, str | None]:
+    """Return (title_surface, author_key_hint, filename_stem)."""
+
+    qn = _norm(question)
+    for surface, (auth, stem) in sorted(WORK_ALIASES.items(), key=lambda x: -len(x[0])):
+        if surface in qn:
+            return surface, auth, stem
+    for ch, (auth, stem) in CHARACTER_WORK.items():
+        if re.search(rf"(?<![а-яa-z]){re.escape(ch)}(?![а-яa-z])", qn):
+            return ch, auth, stem
+    return None, None, None
+
+
 def analyze_query(question: str, *, prompt_mode: str = "general") -> QueryIntent:
     q = (question or "").strip()
     if "_____" in q or "___" in q or re.search(r"заполни\s+пропуск", q, re.I):
         return QueryIntent(intent="cloze", confidence=0.95, notes=["blank"])
 
     if prompt_mode == "cloze":
-        # Still allow natural intents to override when clear.
         pass
 
     author_ru, author_key = detect_author(q)
     title = extract_quoted_title(q)
+    work_title, work_auth, work_stem = detect_work(q)
+    if not title and work_title:
+        title = work_title
+    if not author_key and work_auth:
+        author_key = work_auth
     qn = _norm(q)
+    want_ending = bool(re.search(r"(чем\s+заканчив|концовк|финал|чем\s+кончает|последн(яя|ие)\s+глав)", qn))
 
     want_titles = bool(re.search(r"(назван|список|перечисл|вывед|какие)", qn))
     want_count = bool(re.search(r"(сколько|число|количество|кол-во)", qn))
@@ -196,11 +244,13 @@ def analyze_query(question: str, *, prompt_mode: str = "general") -> QueryIntent
             author_ru=author_ru,
             author_key=author_key,
             title=title,
+            work_stem=work_stem,
+            want_ending=want_ending,
             confidence=0.88,
             notes=["summary_of_title"],
         )
 
-    if author_key and _OVERVIEW_RE.search(q) and not title:
+    if author_key and _OVERVIEW_RE.search(q) and not title and not work_stem:
         return QueryIntent(
             intent="author_overview",
             author_ru=author_ru,
@@ -209,14 +259,25 @@ def analyze_query(question: str, *, prompt_mode: str = "general") -> QueryIntent
             notes=["author_overview"],
         )
 
-    if title and not _CATALOG_RE.search(q):
-        # Question about a named work → prefer grounded answer / light summary
+    if (title or work_stem) and not _CATALOG_RE.search(q):
+        if want_ending:
+            return QueryIntent(
+                intent="extractive" if prompt_mode == "extractive" else "general",
+                author_ru=author_ru,
+                author_key=author_key,
+                title=title,
+                work_stem=work_stem,
+                want_ending=True,
+                confidence=0.86,
+                notes=["ending_of_work"],
+            )
         if _SUMMARY_RE.search(q) or re.search(r"(изложен|содержан|сюжет)", qn):
             return QueryIntent(
                 intent="summarize",
                 author_ru=author_ru,
                 author_key=author_key,
                 title=title,
+                work_stem=work_stem,
                 confidence=0.8,
                 notes=["title_focus"],
             )
@@ -225,7 +286,9 @@ def analyze_query(question: str, *, prompt_mode: str = "general") -> QueryIntent
             author_ru=author_ru,
             author_key=author_key,
             title=title,
-            confidence=0.7,
+            work_stem=work_stem,
+            want_ending=want_ending,
+            confidence=0.75,
             notes=["title_mentioned"],
         )
 
@@ -235,6 +298,8 @@ def analyze_query(question: str, *, prompt_mode: str = "general") -> QueryIntent
             author_ru=author_ru,
             author_key=author_key,
             title=title,
+            work_stem=work_stem,
+            want_ending=want_ending,
             confidence=0.55,
         )
     return QueryIntent(
@@ -242,6 +307,8 @@ def analyze_query(question: str, *, prompt_mode: str = "general") -> QueryIntent
         author_ru=author_ru,
         author_key=author_key,
         title=title,
+        work_stem=work_stem,
+        want_ending=want_ending,
         confidence=0.5,
     )
 

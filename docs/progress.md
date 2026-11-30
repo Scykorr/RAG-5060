@@ -1,7 +1,16 @@
+## 2026-11-30 — L1d Step 3 work binding
+
+- Work/character aliases → hard filename stem filter; ending boost; summarize even-sample + map_reduce.
+- Dense retrieval client bug fixed. Author audit+normalize: preferred_author_key on chunks; live mismatches=0.
+
+## 2026-11-30 — L1d Step 2 generation
+
+- `generate_rag`: system+user chat via capabilities; leak/copy/continuation guards; labelled «не удалось сформулировать».
+
 ## 2026-11-30 — L1d Step 1 diagnosis
 
 - Artifacts `artifacts/20261130-101026-l1d/DIAGNOSIS.md` + `diagnosis-inside-api.json`.
-- RAG uses `/api/chat` with a **single user blob** (no system role); thinking off via `think:false` only; finals often extractive paste → identical across LLMs.
+- RAG used `/api/chat` with a **single user blob**; finals often extractive paste → identical across LLMs.
 
 ## 2026-11-30 — L1d started
 
