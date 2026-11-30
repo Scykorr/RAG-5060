@@ -14,6 +14,8 @@ def clean_answer_text(answer: str) -> str:
     a = answer or ""
     a = a.replace("&nbsp;", " ").replace("&mdash;", "—").replace("&ndash;", "–")
     a = re.sub(r"<[^>]+>", "", a)
+    a = re.sub(r"(?:\s*\[H\])+", "", a)
+    a = re.sub(r"\s{2,}", " ", a)
     return a.strip()
 
 

@@ -1,3 +1,14 @@
+## 2026-11-30 — L1d matrix + report (quality FAIL vs 8/10)
+
+- Artifacts `artifacts/20261130-101026-l1d/` (`REPORT.md`, `matrix.json`, `matrix-answers.md`).
+- hybrid+4b **2/10** confirmed, 0 role leaks; hybrid+1.5b 3/10. Goal ≥8/10 **not met**.
+- Chat-format + peel/prefill + multi-file work tokens + ending tail; embed limit from health (`n_ctx=8192` GPU).
+- Corpus gap: no «Мёртвые души» in classic_. Force-sync API container required (stale chat.py).
+
+## 2026-11-30 — L1d Step 4 embedder limits
+
+- Truncate/chunk from capability `max_input_tokens|n_ctx|n_ubatch` ×0.95; no fastagg source changes.
+
 ## 2026-11-30 — L1d Step 3 work binding
 
 - Work/character aliases → hard filename stem filter; ending boost; summarize even-sample + map_reduce.
