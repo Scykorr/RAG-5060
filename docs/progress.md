@@ -1,3 +1,8 @@
+## 2026-11-30 — L1d Step 1 diagnosis
+
+- Artifacts `artifacts/20261130-101026-l1d/DIAGNOSIS.md` + `diagnosis-inside-api.json`.
+- RAG uses `/api/chat` with a **single user blob** (no system role); thinking off via `think:false` only; finals often extractive paste → identical across LLMs.
+
 ## 2026-11-30 — L1d started
 
 - Honest reclassify L1c-rerun answers as **FAIL** (source continuations, `user:` leaks, identical 4b/1.5b pastes). Infra (dense switch, no 503) kept.
