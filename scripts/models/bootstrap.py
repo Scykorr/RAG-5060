@@ -135,8 +135,12 @@ def _fits(cand: dict, ram_mb: int | None, vram_mb: int | None) -> bool:
     return True
 
 
-def _pick(cands: list[dict], ram_mb: int | None, vram_mb: int | None) -> dict | None:
+def _pick(cands: list[dict], ram_mb: int | None, vram_mb: int | None, *, prefer_id: str | None = None) -> dict | None:
     ok = [c for c in cands if _fits(c, ram_mb, vram_mb)]
+    if prefer_id:
+        for c in ok:
+            if str(c.get("id") or "") == prefer_id or str(c.get("file") or "") == prefer_id:
+                return c
     return ok[-1] if ok else None
 
 
@@ -227,10 +231,23 @@ def main() -> int:
     parser.add_argument("--fastagg", default=os.environ.get("FASTAGG_URL") or os.environ.get("OLLAMA_HOST") or "http://127.0.0.1:11435")
     parser.add_argument("--report", default="")
     parser.add_argument("--roles", default="embedding", help="comma list; reranker optional")
+    parser.add_argument("--prefer", default="", help="prefer candidate id or filename within the role list")
+    parser.add_argument(
+        "--ensure-file",
+        action="store_true",
+        help="download preferred/missing files even when the live role is already available",
+    )
     args = parser.parse_args()
 
     manifest = _load_manifest(Path(args.manifest))
     health = _health(args.fastagg)
+    if not isinstance(health.get("roles"), dict):
+        # Fallback for coordinators that only expose /fastagg/health
+        try:
+            with urllib.request.urlopen(args.fastagg.rstrip("/") + "/fastagg/health", timeout=8) as resp:
+                health = json.loads(resp.read().decode("utf-8"))
+        except Exception:
+            pass
     roles = (health.get("roles") or {}) if isinstance(health, dict) else {}
     ram = _ram_total_mb()
     vram = _vram_free_mb()
@@ -249,7 +266,7 @@ def main() -> int:
         live = roles.get("reranker" if role == "reranker" else role) or roles.get(role) or {}
         if role == "reranker":
             live = roles.get("reranker") or roles.get("rerank") or {}
-        if live.get("available"):
+        if live.get("available") and not args.ensure_file and not args.prefer:
             report["actions"].append({"role": role, "status": "already_available"})
             continue
         cands = manifest.get(role) or []
@@ -258,7 +275,18 @@ def main() -> int:
         vram_for_aux = vram
         if role != "llm" and llm_up and vram is not None:
             vram_for_aux = max(0, vram - 3500)
-        picked = _pick(cands, ram, vram_for_aux if role != "llm" else vram)
+        prefer = args.prefer.strip() or None
+        # Second LLM: if a heavier file is already on disk, prefer a missing lighter candidate.
+        if role == "llm" and not prefer:
+            present = {p.name for p in folder.glob("*.gguf")}
+            missing_light = [
+                c
+                for c in cands
+                if _fits(c, ram, vram) and str(c.get("file")) not in present
+            ]
+            if missing_light and any(str(c.get("file")) in present for c in cands):
+                prefer = str(missing_light[0].get("id") or missing_light[0].get("file"))
+        picked = _pick(cands, ram, vram_for_aux if role != "llm" else vram, prefer_id=prefer)
         if not picked:
             report["actions"].append(
                 {

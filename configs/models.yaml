@@ -36,6 +36,16 @@ reranker:
     dim: 0
 
 llm:
+  - id: qwen25-1_5b-instruct-q4
+    repo: Qwen/Qwen2.5-1.5B-Instruct-GGUF
+    file: qwen2.5-1.5b-instruct-q4_k_m.gguf
+    bytes: 1117320736
+    sha256: ""
+    min_ram_mb: 4096
+    min_vram_mb: 1800
+    context: 4096
+    dim: 0
+    note: "Second LLM for L1c matrix; start from fastagg dashboard (bootstrap does not switch cluster)"
   - id: qwen3-4b-q4
     repo: Qwen/Qwen3-4B-GGUF
     file: qwen3-4b-Q4_K_M.gguf
