@@ -7,7 +7,7 @@ from typing import Any
 
 
 def _norm(s: str) -> str:
-    return re.sub(r"\s+", " ", (s or "").strip().lower())
+    return re.sub(r"\s+", " ", (s or "").strip().lower().replace("ё", "е"))
 
 
 def clean_answer_text(answer: str) -> str:
@@ -17,38 +17,111 @@ def clean_answer_text(answer: str) -> str:
     return a.strip()
 
 
+def post_filter_answer(answer: str) -> str:
+    """Strip role leaks, think tags leftovers, and English meta-reasoning blocks."""
+
+    a = clean_answer_text(answer)
+    a = re.sub(r"<think>[\s\S]*?</think>", "", a, flags=re.I)
+    # Drop role-play prefixes / leaked turns
+    a = re.sub(r"(?im)^\s*(user|assistant|system)\s*:\s*", "", a)
+    a = re.sub(r"(?i)\b(user|assistant)\s*:", " ", a)
+    # Drop English meta paragraphs common in failed Qwen traces
+    lines = []
+    for ln in a.splitlines():
+        low = ln.lower()
+        if any(
+            x in low
+            for x in (
+                "the problem is",
+                "i need to",
+                "let me analyze",
+                "okay,",
+                "the user's request",
+                "based on the provided",
+                "as an ai",
+            )
+        ):
+            continue
+        lines.append(ln)
+    a = "\n".join(lines).strip()
+    # If the whole answer is mostly Latin letters, refuse later via validate
+    return a.strip()
+
+
 def starts_like_fragment(answer: str) -> bool:
     a = clean_answer_text(answer).lstrip()
     if not a:
         return True
-    # Strip common dialogue dashes before judging
     a2 = re.sub(r"^(?:—|–)+\s*", "", a)
     if not a2:
         return True
-    # leading lowercase continuation / mid-sentence junk (truncated chunk paste)
     if a2[0].islower() and not a2.startswith(("http", "e.g", "т.е", "т.д")):
         if re.match(r"^[a-zа-яё]", a2):
-            # Allow short particles after dash already stripped
             if a2.split(" ", 1)[0] in {"и", "а", "но", "да", "нет", "ну"}:
                 return False
             return True
-    if a2.startswith(("ут ", "ный ", "осты ", "аза ")):
+    if a2.startswith(("ут ", "ный ", "осты ", "аза ", "у себя")):
         return True
     return False
 
 
-def copies_prompt_or_sources(answer: str, prompt: str, sources: list[str]) -> bool:
+def _words(s: str) -> list[str]:
+    return re.findall(r"[\wа-яё]{3,}", _norm(s), flags=re.UNICODE)
+
+
+def ngram_overlap_ratio(answer: str, sources: list[str], *, n: int = 8) -> float:
+    """Fraction of answer n-grams that appear in sources (copy detector)."""
+
+    aw = _words(answer)
+    if len(aw) < n:
+        return 0.0
+    src = _norm(" ".join(sources))
+    total = 0
+    hits = 0
+    for i in range(len(aw) - n + 1):
+        total += 1
+        gram = " ".join(aw[i : i + n])
+        if gram in src:
+            hits += 1
+    return hits / max(1, total)
+
+
+def continues_source(answer: str, sources: list[str]) -> bool:
+    """True when answer looks like a mid-paragraph continuation of a source."""
+
+    a = clean_answer_text(answer)
+    if starts_like_fragment(a):
+        return True
+    # Opening overlaps the tail of a source excerpt
+    head = _norm(a)[:80]
+    if len(head) < 25:
+        return False
+    for src in sources[:4]:
+        body = _norm(re.sub(r"^\[\d+\].*?\n", "", src, count=1))
+        if len(body) < 40:
+            continue
+        # answer starts inside source
+        if head[:40] in body:
+            return True
+        # source ends with answer start (continuation)
+        for k in (30, 40, 50):
+            if len(head) >= k and body.endswith(head[:k]):
+                return True
+    return False
+
+
+def copies_prompt_or_sources(answer: str, prompt: str, sources: list[str], *, ngram: int = 8, ratio: float = 0.35) -> bool:
     an = _norm(answer)
     if not an or len(an) < 20:
         return False
     if "вопрос:" in an and "источники:" in an:
         return True
-    # Large overlap with first source body
+    if ngram_overlap_ratio(answer, sources, n=ngram) >= ratio:
+        return True
     for src in sources[:3]:
-        body = _norm(re.sub(r"^\[\d+\]\s*", "", src))[:180]
+        body = _norm(re.sub(r"^\[\d+\].*?\n", "", src, count=1))[:180]
         if len(body) >= 40 and body in an:
             return True
-    # Echo of instruction lines
     for line in (prompt or "").splitlines():
         ln = _norm(line)
         if len(ln) >= 40 and ln in an:
@@ -64,14 +137,26 @@ def has_reasoning_leak(answer: str) -> bool:
             "<think>",
             "let me think",
             "okay, the user",
+            "the problem is",
+            "i need to",
             "я должен",
             "рассуждая шаг",
+            "user:",
+            "assistant:",
         )
     )
 
 
+def mostly_non_russian(answer: str) -> bool:
+    letters = re.findall(r"[A-Za-zА-Яа-яЁё]", answer or "")
+    if len(letters) < 20:
+        return False
+    latin = sum(1 for c in letters if ("A" <= c <= "Z") or ("a" <= c <= "z"))
+    return (latin / len(letters)) > 0.55
+
+
 def citation_support_ratio(answer: str, sources: list[str]) -> float:
-    """Crude: fraction of contentful sentences that share a 4+ gram with some source."""
+    """Fraction of contentful sentences that share a 4+ gram with some source."""
 
     sents = [s.strip() for s in re.split(r"[.!?]\s+", answer or "") if len(s.strip()) >= 20]
     if not sents:
@@ -97,20 +182,25 @@ def validate_answer(
     prompt: str,
     sources: list[str],
     min_support: float | None = None,
+    copy_ngram: int = 8,
+    copy_overlap: float = 0.35,
 ) -> dict[str, Any]:
-    """Hard refuse on fragment/copy/reasoning. Support ratio is optional (None = skip)."""
+    """Hard refuse on fragment/copy/reasoning/continuation."""
 
-    answer = clean_answer_text(answer)
+    answer = post_filter_answer(answer)
     reasons: list[str] = []
     if not (answer or "").strip():
         reasons.append("empty")
     if starts_like_fragment(answer):
         reasons.append("fragment_start")
-    if copies_prompt_or_sources(answer, prompt, sources):
+    if continues_source(answer, sources):
+        reasons.append("source_continuation")
+    if copies_prompt_or_sources(answer, prompt, sources, ngram=copy_ngram, ratio=copy_overlap):
         reasons.append("copies_prompt_or_source")
     if has_reasoning_leak(answer):
         reasons.append("reasoning_leak")
-    # Wikisource / ingest banners / external URLs are not grounded local answers
+    if mostly_non_russian(answer):
+        reasons.append("non_russian")
     if re.search(
         r"#\s*автор:|#\s*источник:|wikisource|произведение русской класси|https?://",
         answer,
@@ -121,6 +211,7 @@ def validate_answer(
     if any(x in low for x in ("не найдено", "not found", "нет в источниках")):
         return {"ok": True, "refuse": True, "reasons": ["honest_not_found"], "support": 0.0, "answer": answer}
     support = citation_support_ratio(answer, sources)
+    overlap = ngram_overlap_ratio(answer, sources, n=copy_ngram)
     if min_support is not None and sources and support < min_support and len(answer or "") > 80:
         reasons.append(f"low_support:{support:.2f}")
     return {
@@ -128,8 +219,41 @@ def validate_answer(
         "refuse": False,
         "reasons": reasons,
         "support": support,
+        "copy_overlap": overlap,
         "answer": answer,
     }
+
+
+def honest_extractive(sources: list[str], *, chunks: list[Any] | None = None) -> str:
+    """Labelled fallback when the model cannot formulate — short grounded snippet."""
+
+    candidates: list[str] = []
+    if chunks:
+        for ch in chunks:
+            raw = (getattr(ch, "text", None) or "").strip()
+            lines = [ln for ln in raw.splitlines() if ln.strip()]
+            while lines and (
+                lines[0].lstrip().startswith("#")
+                or re.search(r"автор:|источник:|wikisource|произведение|жанр:|^\s*\[H\]", lines[0], flags=re.I)
+            ):
+                lines.pop(0)
+            cand = "\n".join(lines).strip()
+            if len(cand) >= 60 and not starts_like_fragment(cand):
+                candidates.append(cand)
+    if not candidates and sources:
+        for src in sources:
+            body = re.sub(r"^\[\d+\].*?\n", "", src, count=1).strip()
+            if len(body) >= 40 and not starts_like_fragment(body):
+                candidates.append(body)
+    if not candidates:
+        return "не найдено в документах"
+    text = candidates[0]
+    parts = re.split(r"(?<=[.!?…])\s+", text)
+    snippet = " ".join(parts[:2]).strip()
+    if len(snippet) < 40:
+        snippet = text[:400].strip()
+    snippet = snippet[:420].rstrip()
+    return f"не удалось сформулировать; фрагмент источника: {snippet} [1]"
 
 
 def source_label_from_filename(name: str) -> str:

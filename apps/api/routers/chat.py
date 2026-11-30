@@ -14,9 +14,9 @@ from apps.api.db import get_db
 from apps.api.models import AppSetting, ChatMessage, ChatSession, Chunk, Document, DocumentVersion
 from apps.api.services import ollama as ollama_svc
 from apps.api.services import query_intent as qi
-from apps.api.services.answer_guard import source_label_from_filename, validate_answer
+from apps.api.services.answer_guard import honest_extractive, source_label_from_filename, validate_answer
 from apps.api.services.llm_adapter import generate as llm_generate
-from apps.api.services.llm_adapter import pack_sources_for_budget
+from apps.api.services.llm_adapter import generate_rag, pack_sources_for_budget
 from apps.api.services.text_entities import (
     ENTITY_DENY as _ENTITY_DENY,
     STOP as _STOP,
@@ -387,14 +387,13 @@ def _postprocess_cloze_answer(raw: str, candidates: list[str]) -> str:
 
 
 def _prompt_for_mode(mode: str, question: str, numbered: list[str], candidates: list[str] | None = None) -> str:
+    """Legacy single-blob prompt (cloze/extractive still use generate_rag via question+sources)."""
+
     sources = "\n\n".join(numbered)
     if mode == "extractive":
         return (
-            "Ты локальный extractive QA ассистент.\n"
-            "Ответь КОРОТКОЙ цитатой из источников — тем фрагментом, который прямо отвечает на вопрос.\n"
-            "Не пересказывай своими словами, не добавляй факты вне источников.\n"
-            "Если ответа нет в источниках — напиши «не найдено в документах».\n"
-            "Цитируй источники как [n]. think=false.\n\n"
+            "Ответь короткой цитатой из источников, которая прямо отвечает на вопрос. "
+            "Если ответа нет — «не найдено в документах». Ссылки [n].\n"
             f"Вопрос: {question}\n\nИсточники:\n{sources}"
         )
     if mode == "cloze":
@@ -402,23 +401,12 @@ def _prompt_for_mode(mode: str, question: str, numbered: list[str], candidates: 
         if candidates:
             cand_line = "Кандидаты из источников (выбери один): " + "; ".join(candidates[:25]) + "\n"
         return (
-            "Ты локальный ассистент для заполнения пропуска (cloze / entity fill).\n"
             "В вопросе есть пропуск _____. Верни ТОЛЬКО одно слово или короткую именную фразу "
-            "вместо пропуска — без markdown, без списков и без пересказа новости.\n"
-            "Ответ обязан встречаться в источниках.\n"
+            "вместо пропуска. Ответ обязан встречаться в источниках.\n"
             f"{cand_line}"
-            "Формат: одной строкой, затем при желании [n]. think=false.\n\n"
             f"Вопрос: {question}\n\nИсточники:\n{sources}"
         )
-    return (
-        "Ты локальный RAG-ассистент по русской литературе и документам.\n"
-        "Отвечай ТОЛЬКО по источникам ниже. Вопрос на русском → ответ на русском, кратко и точно.\n"
-        "Предпочитай короткую цитату или точный факт из текста (имя, место, событие, формулировка).\n"
-        "Не выдумывай сюжет и не опирайся на знания вне источников.\n"
-        "Если в источниках нет ответа — напиши «не найдено в документах».\n"
-        "Цитируй источники как [n]. Режим think=false.\n\n"
-        f"Вопрос: {question}\n\nИсточники:\n{sources}"
-    )
+    return f"Вопрос: {question}\n\nИсточники:\n{sources}"
 
 
 class ChatIn(BaseModel):
@@ -829,77 +817,74 @@ def chat(
                 )
 
             def _extractive_fallback() -> str:
-                """Grounded partial when LLM fails guards — never invent, never paste huge chunk."""
-                if not packed_chunks:
-                    return "не найдено в документах"
-                # Prefer a chunk that looks like prose body (skip banner-only heads)
-                text = ""
-                for ch in packed_chunks:
-                    raw = (ch.text or "").strip()
-                    lines = [ln for ln in raw.splitlines() if ln.strip()]
-                    while lines and (
-                        lines[0].lstrip().startswith("#")
-                        or re.search(
-                            r"автор:|источник:|wikisource|произведение|жанр:|^\s*\[H\]",
-                            lines[0],
-                            flags=re.I,
-                        )
-                    ):
-                        lines.pop(0)
-                    cand = "\n".join(lines).strip()
-                    if len(cand) >= 60:
-                        text = cand
-                        break
-                if not text:
-                    text = (packed_chunks[0].text or "").strip()
-                parts = re.split(r"(?<=[.!?…])\s+", text)
-                snippet = " ".join(parts[:2]).strip()
-                if len(snippet) < 40:
-                    snippet = text[:400].strip()
-                snippet = snippet[:500].rstrip()
-                if not snippet:
-                    return "не найдено в документах"
-                return f"{snippet} [1]"
+                return honest_extractive(numbered, chunks=packed_chunks)
 
-            def _gen_checked(prompt: str) -> str:
+            def _gen_checked(prompt: str, sources: list[str] | None = None, question: str | None = None) -> str:
+                src = sources if sources is not None else numbered
+                qtext = question or body.question
                 try:
                     from apps.api.services.capabilities.runtime import get_capabilities_snapshot
 
-                    if not (get_capabilities_snapshot(refresh_if_stale_sec=15).get("profile") or {}).get("llm_available"):
+                    snap = get_capabilities_snapshot(refresh_if_stale_sec=15)
+                    if not (snap.get("profile") or {}).get("llm_available"):
                         return (
                             "Модель сейчас недоступна. Поиск по документам сохранён; "
                             "повторите вопрос, когда агрегатор снова поднимет модель. "
                             + _extractive_fallback()
                         )
+                    pol = snap.get("policy") or {}
+                    copy_n = int(pol.get("copy_ngram_size") or 8)
+                    copy_r = float(pol.get("copy_overlap_ratio") or 0.35)
+                    min_sup = pol.get("min_support_ratio")
+                    min_sup_f = float(min_sup) if min_sup is not None else None
                 except Exception:  # noqa: BLE001
-                    pass
+                    copy_n, copy_r, min_sup_f = 8, 0.35, 0.3
                 try:
-                    raw = llm_generate(prompt, model, think=False)
+                    gen = generate_rag(
+                        question=qtext,
+                        numbered_sources=src,
+                        model=model,
+                        think=False,
+                    )
+                    raw = gen.get("text") or ""
                 except Exception as exc:  # noqa: BLE001
                     raise HTTPException(status_code=503, detail=f"LLM unavailable: {exc}") from exc
-                gate = validate_answer(raw or "", prompt=prompt, sources=numbered)
+                gate = validate_answer(
+                    raw or "",
+                    prompt=prompt,
+                    sources=src,
+                    min_support=min_sup_f,
+                    copy_ngram=copy_n,
+                    copy_overlap=copy_r,
+                )
                 if gate.get("refuse"):
-                    # Model refused despite sources → try grounded extract before giving up
                     if packed_chunks:
                         return _extractive_fallback()
                     return "не найдено в документах"
                 if gate.get("ok"):
                     return gate.get("answer") or raw or ""
-                # one retry: shorter context + stricter instruction
-                short_sources = numbered[: max(2, len(numbered) // 2)]
-                retry_prompt = (
-                    "Ответь кратко своими словами только по источникам. Не копируй абзацы. "
-                    "Если нет факта — напиши «не найдено в документах».\n"
-                    f"Вопрос: {body.question}\nИсточники:\n" + "\n".join(short_sources)
-                )
+                short_sources = src[: max(2, len(src) // 2)]
                 try:
-                    raw2 = llm_generate(retry_prompt, model, think=False)
+                    gen2 = generate_rag(
+                        question=qtext,
+                        numbered_sources=short_sources,
+                        model=model,
+                        think=False,
+                        strict=True,
+                    )
+                    raw2 = gen2.get("text") or ""
                 except Exception as exc:  # noqa: BLE001
                     raise HTTPException(status_code=503, detail=f"LLM unavailable: {exc}") from exc
-                gate2 = validate_answer(raw2 or "", prompt=retry_prompt, sources=short_sources)
+                gate2 = validate_answer(
+                    raw2 or "",
+                    prompt=prompt,
+                    sources=short_sources,
+                    min_support=min_sup_f,
+                    copy_ngram=copy_n,
+                    copy_overlap=copy_r,
+                )
                 if gate2.get("ok") and not gate2.get("refuse"):
                     return gate2.get("answer") or raw2 or ""
-                # Sources matched but model failed quality — grounded extract, not silence/garbage
                 return _extractive_fallback()
 
             if effective_mode == "cloze" or (cfg["mode"] == "cloze" and "_____" in body.question):
@@ -944,12 +929,14 @@ def chat(
                         continue
                     block = pack_sources_for_budget(sub, budget_tokens=per, chars_per_token=cpt, filenames=name_by_ver)
                     who = key or "объект"
-                    p_prompt = (
-                        f"Кратко (2 предложения) только про {who} по источникам.\n"
-                        f"Вопрос: {body.question}\nИсточники:\n" + "\n".join(block)
-                    )
                     try:
-                        partials.append(f"{who}: {llm_generate(p_prompt, model, think=False)}")
+                        part = generate_rag(
+                            question=f"Кратко (2 предложения) только про {who}. {body.question}",
+                            numbered_sources=block,
+                            model=model,
+                            think=False,
+                        )
+                        partials.append(f"{who}: {part.get('text') or ''}")
                     except Exception:  # noqa: BLE001
                         partials.append(f"{who}: " + (sub[0].text or "")[:240])
                     for ch in sub[:2]:
@@ -978,12 +965,14 @@ def chat(
                     part_num = pack_sources_for_budget(
                         part, budget_tokens=max(400, budget // 3), chars_per_token=cpt, filenames=name_by_ver
                     )
-                    p_prompt = (
-                        "Кратко (2–3 предложения) по источникам, без копирования абзацев.\n"
-                        f"Вопрос: {body.question}\nИсточники:\n" + "\n".join(part_num)
-                    )
                     try:
-                        partials.append(llm_generate(p_prompt, model, think=False))
+                        part_ans = generate_rag(
+                            question=body.question,
+                            numbered_sources=part_num,
+                            model=model,
+                            think=False,
+                        )
+                        partials.append(part_ans.get("text") or "")
                     except Exception:  # noqa: BLE001
                         continue
                 synth_sources = [f"[{i}] {p}" for i, p in enumerate(partials, start=1) if p]
@@ -992,7 +981,7 @@ def chat(
                     "Если мало данных — «не найдено в документах».\n"
                     f"Вопрос: {body.question}\nСводки:\n" + "\n".join(synth_sources)
                 )
-                answer = _gen_checked(prompt)
+                answer = _gen_checked(prompt, sources=synth_sources)
             elif effective_mode in {"author_overview", "summarize"}:
                 prompt = qi.prompt_for_intent(intent, body.question, numbered)
                 answer = _gen_checked(prompt)

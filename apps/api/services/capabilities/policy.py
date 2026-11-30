@@ -22,9 +22,19 @@ class PolicyDecision:
     index_parallelism: int
     slice4_depth: str  # off | light | full
     allow_dense_index: bool
+    # Generation quality thresholds (L1d) — not model-name branches
+    copy_ngram_size: int = 8
+    copy_overlap_ratio: float = 0.35
+    min_support_ratio: float = 0.3
+    rag_system_prompt: str = (
+        "Ты локальный RAG-ассистент. Отвечай своими словами по источникам на русском. "
+        "Ставь ссылки [n]. Не продолжай текст источников и не копируй абзацы. "
+        "Не пиши рассуждения на английском и не имитируй роли user/assistant. "
+        "Если факта нет — скажи «не найдено в документах»."
+    )
     degradation: list[str] = field(default_factory=list)
     reasons: list[str] = field(default_factory=list)
-    policy_version: str = "l1b-policy-v1"
+    policy_version: str = "l1d-policy-v1"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -164,6 +174,7 @@ def choose_policy(profile: dict[str, Any]) -> PolicyDecision:
         slice4 = "off"
         reasons.append("slice4 off (small ctx)")
 
+    reasons.append("generation copy_ngram/overlap + min_support from policy thresholds")
     return PolicyDecision(
         embedding_mode=embedding_mode,
         vector_rrf_weight=vector_w,
