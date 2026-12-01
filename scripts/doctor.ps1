@@ -68,7 +68,15 @@ foreach ($name in @("rag5060-api-1", "rag5060-nginx-1", "rag5060-postgres-1", "r
 
 try { Save-Text "nvidia-smi.txt" ((& nvidia-smi 2>&1 | Out-String)) } catch { Save-Text "nvidia-smi.txt" "unavailable" }
 Save-Text "disk.txt" ("C free GB=$(Get-FreeGb C); D free GB=$(Get-FreeGb D); RAM GB=$(Get-RamGb)")
-Save-Text "git.txt" ((Push-Location $root; try { git rev-parse HEAD; git status -sb; git log -5 --oneline } finally { Pop-Location }) | Out-String)
+Push-Location $root
+try {
+    $gitTxt = @(
+        (git rev-parse HEAD 2>&1 | Out-String).Trim()
+        (git status -sb 2>&1 | Out-String).Trim()
+        (git log -5 --oneline 2>&1 | Out-String).Trim()
+    ) -join "`n"
+} finally { Pop-Location }
+Save-Text "git.txt" $gitTxt
 
 # .env keys only (no secrets)
 $envMap = Read-DotEnv (Join-Path $root ".env")

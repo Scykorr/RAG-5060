@@ -36,6 +36,19 @@ _STOP = {
     "был",
     "была",
     "были",
+    "такой",
+    "такая",
+    "такие",
+    "этот",
+    "эта",
+    "эти",
+    "друг",
+    "жена",
+    "здесь",
+    "только",
+    "потом",
+    "после",
+    "перед",
     "роман",
     "повесть",
     "рассказ",
@@ -148,6 +161,7 @@ class WorkEntry:
     version_ids: list[str] = field(default_factory=list)
     title_variants: list[str] = field(default_factory=list)
     character_tokens: list[str] = field(default_factory=list)
+    text_phrases: list[str] = field(default_factory=list)  # normalized phrases seen in sample
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -223,7 +237,8 @@ def _character_candidates(text: str, *, limit: int = 12) -> list[str]:
             continue
         counts[w] = counts.get(w, 0) + 1
     ranked = sorted(counts.items(), key=lambda x: (-x[1], x[0]))
-    return [w for w, n in ranked if n >= 2][:limit]
+    # Prefer rarer proper-name-like tokens (appear a few times, not banner noise).
+    return [w for w, n in ranked if n >= 2 and w not in _STOP][:limit]
 
 
 def _work_key(author: str | None, title: str, stems: list[str]) -> str:
@@ -294,6 +309,22 @@ def build_work_index(db: Session, tenant_id: uuid.UUID | None = None) -> dict[st
             sn = _norm(s.replace("_", " "))
             if sn and sn not in chars and sn not in _STOP:
                 chars.append(sn)
+        phrases = set(_title_variants(title))
+        # Only keep quoted/heading phrases that look like THIS work's title
+        # (avoid Wikisource TOCs that list many other titles in every file).
+        own_stems = {_stem(t, 4) for t in _tokens(title)}
+        for m in re.finditer(r"[«\"]([^»\"]{4,80})[»\"]", sample or ""):
+            cand = m.group(1).strip()
+            cstems = {_stem(t, 4) for t in _tokens(cand)}
+            if own_stems and len(own_stems & cstems) >= max(1, min(2, len(own_stems))):
+                phrases.update(_title_variants(cand))
+        for m in re.finditer(r"(?im)^#\s*([^\n]{4,80})$", sample or ""):
+            cand = m.group(1).strip()
+            if re.search(r"автор|источник|wikisource|жанр|сноск", cand, re.I):
+                continue
+            cstems = {_stem(t, 4) for t in _tokens(cand)}
+            if own_stems and len(own_stems & cstems) >= max(1, min(2, len(own_stems))):
+                phrases.update(_title_variants(cand))
 
         entry = by_key.get(key)
         if not entry:
@@ -306,6 +337,7 @@ def build_work_index(db: Session, tenant_id: uuid.UUID | None = None) -> dict[st
                 version_ids=[str(ver.id)],
                 title_variants=_title_variants(title),
                 character_tokens=list(chars),
+                text_phrases=sorted(phrases),
             )
             by_key[key] = entry
         else:
@@ -319,6 +351,9 @@ def build_work_index(db: Session, tenant_id: uuid.UUID | None = None) -> dict[st
             for c in chars:
                 if c not in entry.character_tokens:
                     entry.character_tokens.append(c)
+            for p in phrases:
+                if p not in entry.text_phrases:
+                    entry.text_phrases.append(p)
             # Prefer longer/cleaner title
             if meta_title and len(meta_title) > len(entry.title or ""):
                 entry.title = meta_title
@@ -359,24 +394,33 @@ def _score_title(query_norm: str, entry: WorkEntry) -> float:
     best = 0.0
     q_tokens = _tokens(query_norm)
     q_stems = {_stem(t) for t in q_tokens}
-    for var in entry.title_variants or [_norm(entry.title)]:
+    variants = list(entry.title_variants or [_norm(entry.title)])
+    variants.extend(entry.text_phrases or [])
+    for var in variants:
         if var and var in query_norm:
             best = max(best, 1.0)
-        # token overlap
+        if query_norm and var and query_norm in var and len(query_norm) >= 8:
+            best = max(best, 0.95)
+        # token overlap — require enough coverage for multi-token titles
         vtoks = _tokens(var.replace("_", " "))
         if not vtoks:
             continue
         vstems = {_stem(t) for t in vtoks}
         inter = len(q_stems & vstems)
-        if inter:
-            best = max(best, inter / max(1, len(vstems)))
-        # prefix fuzzy: each title token has a query token with shared prefix
+        cover = inter / max(1, len(vstems))
+        if len(vtoks) >= 2:
+            # Avoid «мёртвых душ» ≈ «мёртвой царевне» on a single shared stem.
+            if cover >= 0.66 and inter >= 2:
+                best = max(best, 0.55 + 0.45 * cover)
+        elif cover >= 1.0 and len(vtoks[0]) >= 6:
+            best = max(best, 0.7)
+        # prefix fuzzy
         hits = 0
         for vt in vtoks:
             vs = _stem(vt, 4)
             if any(_stem(qt, 4).startswith(vs) or vs.startswith(_stem(qt, 4)) for qt in q_tokens):
                 hits += 1
-        if hits:
+        if hits and len(vtoks) >= 2 and hits >= 2:
             best = max(best, 0.55 * hits / max(1, len(vtoks)))
     return best
 
@@ -410,7 +454,10 @@ def _score_character(query_norm: str, entry: WorkEntry) -> float:
             if qs.startswith(cs) or cs.startswith(qs):
                 best = max(best, 0.8)
             qtr_tok = _translit(qt)
-            if len(tr) >= 5 and (qtr_tok.startswith(tr[:5]) or tr.startswith(qtr_tok[:5])):
+            # Require 6-char translit prefix to avoid мертв* collisions across works.
+            if len(tr) >= 6 and len(qtr_tok) >= 6 and (
+                qtr_tok.startswith(tr[:6]) or tr.startswith(qtr_tok[:6])
+            ):
                 best = max(best, 0.85)
     return best
 
@@ -472,11 +519,14 @@ def match_works_in_question(
                 )
             )
     scored.sort(key=lambda m: m.score, reverse=True)
-    # If the user quoted a title, keep only quoted_title hits when any exist.
+    # If the user quoted a title, keep only title/quoted hits (ignore stray character hits).
     if quoted_title:
         qt_hits = [m for m in scored if "quoted_title" in (m.reason or "")]
         if qt_hits:
+            # Prefer explicit quoted_title hits; drop generic title-only TOC noise.
             scored = qt_hits
+        else:
+            scored = []
     # Keep a tight cluster around the best hit; for multi-character compares
     # also keep the best hit per author when several characters are named.
     if scored:

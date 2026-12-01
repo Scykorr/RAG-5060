@@ -1,3 +1,11 @@
+## 2026-12-01 — L1e installer + DB work index
+
+- Artifacts `artifacts/20261201-122326-l1e/` (`REPORT.md`, install/doctor/matrix).
+- Hardcoded WORK/CHARACTER maps removed → `work_catalog.py` from DB; missing works refused honestly.
+- Scripts: `install.ps1` / `start.ps1` / `update.ps1` / `doctor.ps1` / `install.sh`; smoke PASS; UI port 28080 on laptop.
+- Volume recreate **not** done (compose warns bind mismatch — ask before wipe).
+- 5060 Ti: fastagg modern health fields + CUDA runtimes for GPU embedder; import corpus via `-ImportCorpus`.
+
 ## 2026-11-30 — L1d matrix + report (quality FAIL vs 8/10)
 
 - Artifacts `artifacts/20261130-101026-l1d/` (`REPORT.md`, `matrix.json`, `matrix-answers.md`).

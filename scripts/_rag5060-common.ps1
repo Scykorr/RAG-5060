@@ -47,7 +47,8 @@ function Invoke-RagCompose {
     if ($ModeInfo.Mode -eq "docker") {
         Push-Location $RagRoot
         try {
-            & docker @($files + $ComposeArgs)
+            $argv = @("compose") + $files + $ComposeArgs
+            & docker @argv
             if ($LASTEXITCODE -ne 0) { throw "docker compose завершился с кодом $LASTEXITCODE" }
         } finally { Pop-Location }
     } else {
