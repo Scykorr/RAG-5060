@@ -703,7 +703,12 @@ def chat(
     db.add(user_msg)
     db.commit()
 
-    intent = qi.analyze_query(body.question, prompt_mode=cfg["mode"])
+    intent = qi.analyze_query(
+        body.question,
+        prompt_mode=cfg["mode"],
+        db=db,
+        tenant_id=user.tenant_id,
+    )
     if intent.intent in {"cloze", "catalog", "author_overview", "summarize"}:
         effective_mode = intent.intent
     elif intent.intent in {"extractive", "general"}:
@@ -714,6 +719,46 @@ def chat(
     used: list[dict] = []
     answer = ""
     outcome = "partial"
+
+    # Asked work not present in loaded corpus — honest refusal + nearest titles.
+    if intent.missing_work and intent.title:
+        nearest = intent.nearest_works or []
+        lines = [
+            f"В загруженных документах произведения «{intent.title}» нет.",
+        ]
+        if nearest:
+            lines.append("Ближайшие по названию в корпусе:")
+            for n in nearest[:5]:
+                auth = n.get("author_key") or "?"
+                lines.append(f"- {n.get('title') or n.get('work_key')} ({auth})")
+        else:
+            lines.append("Подходящих названий в индексе тоже не нашлось.")
+        answer = "\n".join(lines)
+        outcome = "not_found"
+        asst = ChatMessage(
+            session_id=session.id,
+            tenant_id=user.tenant_id,
+            role="assistant",
+            content=answer,
+            citations=[],
+            model=model,
+            outcome=outcome,
+        )
+        db.add(asst)
+        session.updated_at = datetime.now(timezone.utc)
+        db.commit()
+        db.refresh(session)
+        return {
+            "session_id": str(session.id),
+            "title": session.title,
+            "outcome": outcome,
+            "status": outcome,
+            "answer": answer,
+            "citations": [],
+            "model": model,
+            "message_id": str(asst.id),
+            "intent": intent.to_dict(),
+        }
 
     # --- Catalog: count + titles from index metadata (no LLM required) ---
     if effective_mode == "catalog" and intent.author_key:
@@ -732,20 +777,10 @@ def chat(
     else:
         name_contains = f"_{intent.author_key}_" if intent.author_key else None
         title_contains = intent.title
-        # Multi-work compare (Онегин + Печорин): do not pin a single author filename filter.
-        try:
-            from apps.api.services.query_intent import WORK_FILE_TOKENS
-
-            stem_set = {s.lower() for s in (intent.work_stems or [])}
-            work_groups = 0
-            for key, toks in WORK_FILE_TOKENS.items():
-                if key in stem_set or any(t in stem_set for t in toks):
-                    work_groups += 1
-            if work_groups >= 2:
-                name_contains = None
-                title_contains = None
-        except Exception:  # noqa: BLE001
-            pass
+        # Multi-work compare: do not pin a single author filename filter.
+        if "multi_work" in (intent.notes or []) or len(intent.work_keys or []) >= 2:
+            name_contains = None
+            title_contains = None
         # Overview/summarize need broader scan inside author/title docs
         scan = cfg["scan"]
         limit = cfg["limit"]

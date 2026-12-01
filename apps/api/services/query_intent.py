@@ -96,61 +96,6 @@ def _norm(s: str) -> str:
     return (s or "").lower().replace("ё", "е")
 
 
-# Work surface forms → (default author key, filename token stem). Author from the question wins.
-WORK_ALIASES: dict[str, tuple[str | None, str]] = {
-    "война и мир": ("Tolstoy", "voyna"),
-    "войны и мира": ("Tolstoy", "voyna"),
-    "войну и мир": ("Tolstoy", "voyna"),
-    "капитанская дочка": ("Pushkin", "kapitanskaya"),
-    "капитанскую дочку": ("Pushkin", "kapitanskaya"),
-    "капитанской дочки": ("Pushkin", "kapitanskaya"),
-    "кавказский пленник": (None, "kavkazsk"),
-    "кавказского пленника": (None, "kavkazsk"),
-    "герой нашего времени": ("Lermontov", "geroy"),
-    "героя нашего времени": ("Lermontov", "geroy"),
-    "герое нашего времени": ("Lermontov", "geroy"),
-    "мертвые души": ("Gogol", "mertv"),
-    "мёртвые души": ("Gogol", "mertv"),
-    "мертвых душ": ("Gogol", "mertv"),
-    "мёртвых душ": ("Gogol", "mertv"),
-    "евгений онегин": ("Pushkin", "onegin"),
-    "евгения онегина": ("Pushkin", "onegin"),
-    "онегин": ("Pushkin", "onegin"),
-}
-
-CHARACTER_WORK: dict[str, tuple[str, str]] = {
-    "печорин": ("Lermontov", "geroy"),
-    "печорина": ("Lermontov", "geroy"),
-    "онегин": ("Pushkin", "onegin"),
-    "онегина": ("Pushkin", "onegin"),
-    "гринев": ("Pushkin", "kapitanskaya"),
-    "гринева": ("Pushkin", "kapitanskaya"),
-    "чичиков": ("Gogol", "mertv"),
-    "чичикова": ("Gogol", "mertv"),
-    "пьер": ("Tolstoy", "voyna"),
-    "наташа": ("Tolstoy", "voyna"),
-    "жилин": ("Tolstoy", "kavkazsk"),
-    "костылин": ("Tolstoy", "kavkazsk"),
-}
-
-# Multi-file works: filename tokens that belong to the same work_id (stem key).
-WORK_FILE_TOKENS: dict[str, tuple[str, ...]] = {
-    "geroy": (
-        "geroy",
-        "bela",
-        "maksim_maksimych",
-        "taman",
-        "knyazhna_meri",
-        "fatalist",
-    ),
-    "voyna": ("voyna", "vojna", "war_and_peace"),
-    "kapitanskaya": ("kapitanskaya", "kapitanskoy"),
-    "kavkazsk": ("kavkazsk", "plennik"),
-    "mertv": ("mertv", "mertyv", "dead_souls"),
-    "onegin": ("onegin", "evgeniy_onegin", "evgenii_onegin"),
-}
-
-
 @dataclass
 class QueryIntent:
     intent: str  # catalog | author_overview | summarize | extractive | general | cloze
@@ -159,6 +104,9 @@ class QueryIntent:
     title: str | None = None
     work_stem: str | None = None  # primary filename token for hard filter
     work_stems: list[str] = field(default_factory=list)  # OR tokens (multi-file / multi-work)
+    work_keys: list[str] = field(default_factory=list)
+    missing_work: bool = False
+    nearest_works: list[dict[str, Any]] = field(default_factory=list)
     want_ending: bool = False
     want_titles: bool = False
     want_count: bool = False
@@ -173,6 +121,9 @@ class QueryIntent:
             "title": self.title,
             "work_stem": self.work_stem,
             "work_stems": list(self.work_stems or []),
+            "work_keys": list(self.work_keys or []),
+            "missing_work": self.missing_work,
+            "nearest_works": list(self.nearest_works or []),
             "want_ending": self.want_ending,
             "want_titles": self.want_titles,
             "want_count": self.want_count,
@@ -182,21 +133,11 @@ class QueryIntent:
 
 
 def expand_work_tokens(stem: str | None) -> list[str]:
+    """Backward-compatible: a single stem expands to itself (cycles come from DB index)."""
+
     if not stem:
         return []
-    key = stem.lower()
-    toks = list(WORK_FILE_TOKENS.get(key) or (key,))
-    if key not in toks:
-        toks.insert(0, key)
-    # unique preserve order
-    seen: set[str] = set()
-    out: list[str] = []
-    for t in toks:
-        tl = t.lower()
-        if tl not in seen:
-            seen.add(tl)
-            out.append(tl)
-    return out
+    return [stem.lower()]
 
 
 def extract_quoted_title(question: str) -> str | None:
@@ -243,19 +184,18 @@ def parse_title_from_filename(name: str) -> str:
 
 
 def detect_work(question: str) -> tuple[str | None, str | None, str | None]:
-    """Return (title_surface, author_key_hint, filename_stem)."""
+    """Legacy stub without DB — prefer analyze_query(..., db=...)."""
 
-    qn = _norm(question)
-    for surface, (auth, stem) in sorted(WORK_ALIASES.items(), key=lambda x: -len(x[0])):
-        if surface in qn:
-            return surface, auth, stem
-    for ch, (auth, stem) in CHARACTER_WORK.items():
-        if re.search(rf"(?<![а-яa-z]){re.escape(ch)}(?![а-яa-z])", qn):
-            return ch, auth, stem
     return None, None, None
 
 
-def analyze_query(question: str, *, prompt_mode: str = "general") -> QueryIntent:
+def analyze_query(
+    question: str,
+    *,
+    prompt_mode: str = "general",
+    db: Any | None = None,
+    tenant_id: Any | None = None,
+) -> QueryIntent:
     q = (question or "").strip()
     if "_____" in q or "___" in q or re.search(r"заполни\s+пропуск", q, re.I):
         return QueryIntent(intent="cloze", confidence=0.95, notes=["blank"])
@@ -265,35 +205,55 @@ def analyze_query(question: str, *, prompt_mode: str = "general") -> QueryIntent
 
     author_ru, author_key = detect_author(q)
     title = extract_quoted_title(q)
-    work_title, work_auth, work_stem = detect_work(q)
-    if not title and work_title:
-        title = work_title
-    if not author_key and work_auth:
-        author_key = work_auth
     qn = _norm(q)
     want_ending = bool(re.search(r"(чем\s+заканчив|концовк|финал|чем\s+кончает|последн(яя|ие)\s+глав)", qn))
 
     want_titles = bool(re.search(r"(назван|список|перечисл|вывед|какие)", qn))
     want_count = bool(re.search(r"(сколько|число|количество|кол-во)", qn))
 
-    # Collect all character/work stems mentioned (e.g. Онегин и Печорин).
-    stem_keys: list[str] = []
-    if work_stem:
-        stem_keys.append(work_stem)
-    for ch, (_auth, stem) in CHARACTER_WORK.items():
-        if re.search(rf"(?<![а-яa-z]){re.escape(ch)}(?![а-яa-z])", qn):
-            if stem not in stem_keys:
-                stem_keys.append(stem)
-    for surface, (_auth, stem) in WORK_ALIASES.items():
-        if surface in qn and stem not in stem_keys:
-            stem_keys.append(stem)
+    work_stem: str | None = None
     work_stems: list[str] = []
-    for sk in stem_keys:
-        for tok in expand_work_tokens(sk):
-            if tok not in work_stems:
-                work_stems.append(tok)
-    if work_stems and not work_stem:
-        work_stem = stem_keys[0] if stem_keys else work_stems[0]
+    work_keys: list[str] = []
+    missing_work = False
+    nearest_works: list[dict[str, Any]] = []
+    notes: list[str] = []
+
+    # Resolve works/characters from the live corpus index (no hardcoded title map).
+    if db is not None:
+        try:
+            from apps.api.services.work_catalog import (
+                expand_stems_from_matches,
+                get_work_index,
+                match_works_in_question,
+            )
+
+            index = get_work_index(db, tenant_id)
+            matches, nearest = match_works_in_question(
+                q,
+                index,
+                quoted_title=title,
+                author_key=author_key,
+            )
+            if matches:
+                work_stems = expand_stems_from_matches(matches)
+                work_keys = [m.work_key for m in matches]
+                work_stem = work_stems[0] if work_stems else None
+                if not title:
+                    title = matches[0].title
+                if not author_key and matches[0].author_key:
+                    author_key = matches[0].author_key
+                notes.append(f"work_index:{matches[0].reason}")
+                # Distinct authors across matches → multi-work compare
+                authors = {(_norm(m.author_key) if m.author_key else "") for m in matches}
+                authors.discard("")
+                if len(authors) >= 2 or len(matches) >= 2:
+                    notes.append("multi_work")
+            elif title:
+                missing_work = True
+                nearest_works = [n.to_dict() for n in nearest]
+                notes.append("work_missing_from_corpus")
+        except Exception as exc:  # noqa: BLE001
+            notes.append(f"work_index_error:{type(exc).__name__}")
 
     def _with_work(**kwargs: Any) -> QueryIntent:
         base = {
@@ -302,9 +262,15 @@ def analyze_query(question: str, *, prompt_mode: str = "general") -> QueryIntent
             "title": title,
             "work_stem": work_stem,
             "work_stems": work_stems,
+            "work_keys": work_keys,
+            "missing_work": missing_work,
+            "nearest_works": nearest_works,
             "want_ending": want_ending,
+            "notes": list(notes),
         }
         base.update(kwargs)
+        if "notes" in kwargs:
+            base["notes"] = list(notes) + list(kwargs.get("notes") or [])
         return QueryIntent(**base)
 
     if author_key and (_CATALOG_RE.search(q) or want_count or want_titles) and not title:
@@ -316,6 +282,13 @@ def analyze_query(question: str, *, prompt_mode: str = "general") -> QueryIntent
             want_count=want_count or True,
             confidence=0.9,
             notes=["catalog_by_author"],
+        )
+
+    if missing_work and title:
+        return _with_work(
+            intent="general",
+            confidence=0.9,
+            notes=["missing_work"],
         )
 
     if title and (_SUMMARY_RE.search(q) or re.search(r"(изложен|перескаж|о\s+ч[её]м)", qn)):

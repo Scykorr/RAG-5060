@@ -1,0 +1,502 @@
+"""Corpus work index built from DB filenames + chunk text (no hardcoded titles).
+
+Provides title/author/stem/character matching with light fuzzy (prefix + token
+overlap + translit), and nearest-neighbour suggestions when a asked work is missing.
+"""
+
+from __future__ import annotations
+
+import re
+import threading
+import time
+import uuid
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from apps.api.models import Chunk, Document, DocumentVersion
+
+_LOCK = threading.RLock()
+_CACHE: dict[str, Any] = {"built_at": 0.0, "by_tenant": {}}
+_TTL_SEC = 120.0
+
+_STOP = {
+    "это",
+    "как",
+    "что",
+    "для",
+    "или",
+    "при",
+    "без",
+    "кто",
+    "где",
+    "чем",
+    "есть",
+    "был",
+    "была",
+    "были",
+    "роман",
+    "повесть",
+    "рассказ",
+    "глава",
+    "часть",
+    "автор",
+    "произведение",
+    "источник",
+    "the",
+    "and",
+    "for",
+}
+
+_TRANSLIT = {
+    "а": "a",
+    "б": "b",
+    "в": "v",
+    "г": "g",
+    "д": "d",
+    "е": "e",
+    "ё": "e",
+    "ж": "zh",
+    "з": "z",
+    "и": "i",
+    "й": "y",
+    "к": "k",
+    "л": "l",
+    "м": "m",
+    "н": "n",
+    "о": "o",
+    "п": "p",
+    "р": "r",
+    "с": "s",
+    "т": "t",
+    "у": "u",
+    "ф": "f",
+    "х": "h",
+    "ц": "ts",
+    "ч": "ch",
+    "ш": "sh",
+    "щ": "sch",
+    "ъ": "",
+    "ы": "y",
+    "ь": "",
+    "э": "e",
+    "ю": "yu",
+    "я": "ya",
+}
+
+_TITLE_META_RE = re.compile(
+    r"(?:^|\n)\s*(?:#\s*)?(?:произведение|title|название)\s*[:：]\s*([^\n|]{2,120})",
+    re.I,
+)
+_AUTHOR_META_RE = re.compile(
+    r"(?:^|\n)\s*(?:#\s*)?(?:автор|author)\s*[:：]\s*([^\n|]{2,80})",
+    re.I,
+)
+_HEADING_RE = re.compile(r"(?:^|\n)\s*#\s+([^\n#]{2,120})")
+
+
+def _norm(s: str) -> str:
+    s = (s or "").lower().replace("ё", "е")
+    s = re.sub(r"[«»\"'`„“”]", " ", s)
+    s = re.sub(r"[^\wа-яa-z0-9\s_-]+", " ", s, flags=re.I)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _tokens(s: str) -> list[str]:
+    return [t for t in re.findall(r"[\wа-яa-z]{3,}", _norm(s), flags=re.I) if t not in _STOP]
+
+
+def _stem(tok: str, n: int = 5) -> str:
+    t = _norm(tok)
+    if len(t) <= n:
+        return t
+    return t[:n]
+
+
+def _translit(s: str) -> str:
+    out = []
+    for ch in _norm(s):
+        out.append(_TRANSLIT.get(ch, ch))
+    return "".join(out)
+
+
+def _title_variants(title: str) -> list[str]:
+    base = _norm(title)
+    if not base:
+        return []
+    variants = {base, base.replace(" ", ""), base.replace(" ", "_")}
+    # Simple case/ending variants via dropping last 1–2 chars of last word
+    parts = base.split()
+    if parts:
+        last = parts[-1]
+        for cut in (1, 2):
+            if len(last) > cut + 2:
+                variants.add(" ".join(parts[:-1] + [last[:-cut]]).strip())
+        variants.add(_translit(base))
+        variants.add(_translit(base).replace(" ", "_"))
+    return [v for v in variants if len(v) >= 3]
+
+
+@dataclass
+class WorkEntry:
+    work_key: str
+    title: str
+    author_key: str | None
+    filename_stems: list[str] = field(default_factory=list)
+    filenames: list[str] = field(default_factory=list)
+    version_ids: list[str] = field(default_factory=list)
+    title_variants: list[str] = field(default_factory=list)
+    character_tokens: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class WorkMatch:
+    work_key: str
+    title: str
+    author_key: str | None
+    score: float
+    stems: list[str]
+    filenames: list[str]
+    reason: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def _parse_filename(name: str) -> tuple[str | None, str, list[str]]:
+    """Return (author_key, title_guess, stem_tokens)."""
+
+    raw = (name or "").replace("\\", "/").split("/")[-1]
+    base = re.sub(r"\.(txt|pdf|docx)$", "", raw, flags=re.I)
+    base = re.sub(r"_[0-9a-f]{8,}$", "", base, flags=re.I)
+    parts = [p for p in base.split("_") if p]
+    author = None
+    title_parts: list[str] = []
+    if parts and parts[0].lower() in {"classic", "wildlife"}:
+        rest = parts[1:]
+        if rest and rest[0].isdigit():
+            rest = rest[1:]
+        if rest:
+            author = rest[0]
+            title_parts = rest[1:] or rest[:1]
+    elif len(parts) >= 2:
+        author = parts[0]
+        title_parts = parts[1:]
+    else:
+        title_parts = parts
+    title = " ".join(title_parts).replace("-", " ").strip() or base.replace("_", " ")
+    stems = [p.lower() for p in title_parts if len(p) >= 3]
+    if not stems and parts:
+        stems = [parts[-1].lower()]
+    return author, title, stems
+
+
+def _extract_meta_title_author(sample: str) -> tuple[str | None, str | None]:
+    title = None
+    author = None
+    m = _TITLE_META_RE.search(sample or "")
+    if m:
+        title = m.group(1).strip()
+    m = _AUTHOR_META_RE.search(sample or "")
+    if m:
+        author = m.group(1).strip()
+    if not title:
+        m = _HEADING_RE.search(sample or "")
+        if m:
+            cand = m.group(1).strip()
+            if not re.search(r"автор|источник|wikisource|жанр", cand, re.I):
+                title = cand
+    return title, author
+
+
+def _character_candidates(text: str, *, limit: int = 12) -> list[str]:
+    """Frequent capitalized RU tokens from sample text (cheap character hints)."""
+
+    counts: dict[str, int] = {}
+    for m in re.finditer(r"\b([А-ЯЁ][а-яё]{3,})\b", text or ""):
+        w = _norm(m.group(1))
+        if w in _STOP or len(w) < 4:
+            continue
+        counts[w] = counts.get(w, 0) + 1
+    ranked = sorted(counts.items(), key=lambda x: (-x[1], x[0]))
+    return [w for w, n in ranked if n >= 2][:limit]
+
+
+def _work_key(author: str | None, title: str, stems: list[str]) -> str:
+    auth = _norm(author or "unknown").replace(" ", "_")
+    # Prefer meta title; fall back to first stem
+    core = _norm(title) or (stems[0] if stems else "work")
+    core = re.sub(r"\s+", "_", core)[:80]
+    return f"{auth}:{core}"
+
+
+def build_work_index(db: Session, tenant_id: uuid.UUID | None = None) -> dict[str, WorkEntry]:
+    q = (
+        db.query(Document, DocumentVersion)
+        .join(DocumentVersion, DocumentVersion.id == Document.active_version_id)
+        .filter(Document.status == "active")
+    )
+    if tenant_id:
+        q = q.filter(Document.tenant_id == tenant_id)
+    rows = q.all()
+    by_key: dict[str, WorkEntry] = {}
+
+    for doc, ver in rows:
+        name = ver.original_name or ""
+        file_author, file_title, stems = _parse_filename(name)
+        # Sample early chunks for meta + characters
+        chunks = (
+            db.query(Chunk)
+            .filter(Chunk.version_id == ver.id)
+            .order_by(Chunk.ordinal.asc())
+            .limit(4)
+            .all()
+        )
+        sample = "\n".join((c.text or "")[:1200] for c in chunks)
+        meta_title, meta_author = _extract_meta_title_author(sample)
+        # Preferred author from chunk metadata if present
+        pref = None
+        for c in chunks:
+            md = c.metadata_json if isinstance(c.metadata_json, dict) else {}
+            if md.get("preferred_author_key"):
+                pref = str(md["preferred_author_key"])
+                break
+            if md.get("work_key"):
+                # explicit work grouping from ingest
+                pass
+        author_key = pref or file_author
+        if meta_author and not author_key:
+            author_key = meta_author.split()[0]
+        title = meta_title or file_title
+        # Explicit work_key from metadata wins for cycle grouping
+        explicit_key = None
+        for c in chunks:
+            md = c.metadata_json if isinstance(c.metadata_json, dict) else {}
+            if md.get("work_key"):
+                explicit_key = str(md["work_key"])
+                break
+        # Group chapters that share the same meta title + author
+        if explicit_key:
+            key = explicit_key
+        elif meta_title and author_key:
+            key = _work_key(author_key, meta_title, stems)
+        else:
+            # Each file is its own work unless meta title groups them
+            key = _work_key(author_key, title, stems)
+
+        chars = _character_candidates(sample)
+        # Also treat distinctive filename stem tokens as searchable surfaces
+        for s in stems:
+            sn = _norm(s.replace("_", " "))
+            if sn and sn not in chars and sn not in _STOP:
+                chars.append(sn)
+
+        entry = by_key.get(key)
+        if not entry:
+            entry = WorkEntry(
+                work_key=key,
+                title=title,
+                author_key=author_key,
+                filename_stems=list(stems),
+                filenames=[name],
+                version_ids=[str(ver.id)],
+                title_variants=_title_variants(title),
+                character_tokens=list(chars),
+            )
+            by_key[key] = entry
+        else:
+            for s in stems:
+                if s not in entry.filename_stems:
+                    entry.filename_stems.append(s)
+            if name not in entry.filenames:
+                entry.filenames.append(name)
+            if str(ver.id) not in entry.version_ids:
+                entry.version_ids.append(str(ver.id))
+            for c in chars:
+                if c not in entry.character_tokens:
+                    entry.character_tokens.append(c)
+            # Prefer longer/cleaner title
+            if meta_title and len(meta_title) > len(entry.title or ""):
+                entry.title = meta_title
+                entry.title_variants = _title_variants(meta_title)
+
+    return by_key
+
+
+def invalidate_work_catalog(tenant_id: uuid.UUID | None = None) -> None:
+    with _LOCK:
+        if tenant_id is None:
+            _CACHE["by_tenant"] = {}
+            _CACHE["built_at"] = 0.0
+        else:
+            _CACHE["by_tenant"].pop(str(tenant_id), None)
+
+
+def get_work_index(db: Session, tenant_id: uuid.UUID | None = None, *, force: bool = False) -> dict[str, WorkEntry]:
+    key = str(tenant_id or "all")
+    now = time.time()
+    with _LOCK:
+        bucket = _CACHE["by_tenant"].get(key)
+        if (
+            not force
+            and bucket
+            and now - float(bucket.get("built_at") or 0) < _TTL_SEC
+            and isinstance(bucket.get("index"), dict)
+        ):
+            return bucket["index"]
+    index = build_work_index(db, tenant_id)
+    with _LOCK:
+        _CACHE["by_tenant"][key] = {"built_at": now, "index": index}
+        _CACHE["built_at"] = now
+    return index
+
+
+def _score_title(query_norm: str, entry: WorkEntry) -> float:
+    best = 0.0
+    q_tokens = _tokens(query_norm)
+    q_stems = {_stem(t) for t in q_tokens}
+    for var in entry.title_variants or [_norm(entry.title)]:
+        if var and var in query_norm:
+            best = max(best, 1.0)
+        # token overlap
+        vtoks = _tokens(var.replace("_", " "))
+        if not vtoks:
+            continue
+        vstems = {_stem(t) for t in vtoks}
+        inter = len(q_stems & vstems)
+        if inter:
+            best = max(best, inter / max(1, len(vstems)))
+        # prefix fuzzy: each title token has a query token with shared prefix
+        hits = 0
+        for vt in vtoks:
+            vs = _stem(vt, 4)
+            if any(_stem(qt, 4).startswith(vs) or vs.startswith(_stem(qt, 4)) for qt in q_tokens):
+                hits += 1
+        if hits:
+            best = max(best, 0.55 * hits / max(1, len(vtoks)))
+    return best
+
+
+def _score_character(query_norm: str, entry: WorkEntry) -> float:
+    best = 0.0
+    for ch in entry.character_tokens or []:
+        cn = _norm(ch)
+        if len(cn) < 4:
+            continue
+        if re.search(rf"(?<![а-яa-z]){re.escape(cn)}(?![а-яa-z])", query_norm):
+            best = max(best, 0.95)
+            continue
+        # prefix: печорина → печор
+        cs = _stem(cn, 5)
+        for qt in _tokens(query_norm):
+            qs = _stem(qt, 5)
+            if qs.startswith(cs) or cs.startswith(qs):
+                best = max(best, 0.75)
+    return best
+
+
+def match_works_in_question(
+    question: str,
+    index: dict[str, WorkEntry],
+    *,
+    quoted_title: str | None = None,
+    author_key: str | None = None,
+    min_score: float = 0.55,
+    top_k: int = 5,
+) -> tuple[list[WorkMatch], list[WorkMatch]]:
+    """Return (matches, nearest_if_missing)."""
+
+    qn = _norm(question)
+    scored: list[WorkMatch] = []
+    for entry in index.values():
+        score = 0.0
+        reasons: list[str] = []
+        if quoted_title:
+            qt = _norm(quoted_title)
+            ts = _score_title(qt, entry)
+            if ts >= 0.5:
+                score = max(score, 0.7 + 0.3 * ts)
+                reasons.append("quoted_title")
+        ts = _score_title(qn, entry)
+        if ts >= 0.45:
+            score = max(score, ts)
+            reasons.append("title")
+        cs = _score_character(qn, entry)
+        if cs >= 0.7:
+            score = max(score, cs)
+            reasons.append("character")
+        # filename stem literal in question (translit)
+        for st in entry.filename_stems:
+            sn = _norm(st.replace("_", " "))
+            if sn and sn in qn:
+                score = max(score, 0.7)
+                reasons.append("stem")
+            tr = _translit(sn)
+            if tr and len(tr) >= 4 and tr in _translit(qn):
+                score = max(score, 0.65)
+                reasons.append("translit_stem")
+        if author_key and entry.author_key and _norm(entry.author_key) == _norm(author_key):
+            if score > 0:
+                score = min(1.0, score + 0.1)
+                reasons.append("author_boost")
+        if score >= min_score:
+            scored.append(
+                WorkMatch(
+                    work_key=entry.work_key,
+                    title=entry.title,
+                    author_key=entry.author_key,
+                    score=round(score, 3),
+                    stems=list(entry.filename_stems),
+                    filenames=list(entry.filenames),
+                    reason="+".join(reasons) or "score",
+                )
+            )
+    scored.sort(key=lambda m: m.score, reverse=True)
+    matches = scored[:top_k]
+
+    nearest: list[WorkMatch] = []
+    if quoted_title and not matches:
+        # nearest by title score only
+        near_scored: list[WorkMatch] = []
+        for entry in index.values():
+            ts = _score_title(_norm(quoted_title), entry)
+            if ts <= 0:
+                continue
+            near_scored.append(
+                WorkMatch(
+                    work_key=entry.work_key,
+                    title=entry.title,
+                    author_key=entry.author_key,
+                    score=round(ts, 3),
+                    stems=list(entry.filename_stems),
+                    filenames=list(entry.filenames),
+                    reason="nearest_title",
+                )
+            )
+        near_scored.sort(key=lambda m: m.score, reverse=True)
+        nearest = near_scored[:5]
+    return matches, nearest
+
+
+def expand_stems_from_matches(matches: list[WorkMatch]) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for m in matches:
+        for s in m.stems:
+            sl = s.lower()
+            if sl not in seen:
+                seen.add(sl)
+                out.append(sl)
+        # also add filename basename tokens for filter
+        for fn in m.filenames:
+            base = re.sub(r"\.(txt|pdf|docx)$", "", (fn or "").split("/")[-1], flags=re.I)
+            for p in base.split("_"):
+                pl = p.lower()
+                if len(pl) >= 4 and pl not in seen and pl not in {"classic", "wildlife"}:
+                    seen.add(pl)
+                    out.append(pl)
+    return out

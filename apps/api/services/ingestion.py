@@ -287,6 +287,12 @@ def process_job(db: Session, job_id: uuid.UUID) -> None:
         schedule_after_ingestion(job.tenant_id, job.document_id, version.id)
     except Exception:  # noqa: BLE001
         pass
+    try:
+        from apps.api.services.work_catalog import invalidate_work_catalog
+
+        invalidate_work_catalog(job.tenant_id)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def create_upload(

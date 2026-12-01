@@ -75,18 +75,6 @@ def normalize_pre_reform(text: str) -> tuple[str, int]:
     return out, hits
 
 
-# Filename author token (classic_<author>_…) that disagrees with known work stems.
-_WORK_AUTHOR_BY_STEM: dict[str, str] = {
-    "kazachya_kolybelnaya": "Lermontov",
-    "kazachya kolybelnaya": "Lermontov",
-    "borodino": "Lermontov",
-    "smert_poeta": "Lermontov",
-    "smert poeta": "Lermontov",
-    "mtsyri": "Lermontov",
-    "demon": "Lermontov",
-    "geroy_nashego": "Lermontov",
-}
-
 _TEXT_AUTHOR_RE = re.compile(
     r"(?:^|\n)\s*(?:#\s*)?(?:автор|author)\s*[:：]\s*([^\n|]{3,80})",
     re.I,
@@ -132,13 +120,8 @@ def preferred_author_for_file(name: str, text: str) -> dict[str, Any]:
 
     file_auth = author_key_from_filename(name)
     text_auth = author_key_from_text(text)
-    stem_auth = None
-    low = (name or "").lower().replace(" ", "_")
-    for stem, auth in _WORK_AUTHOR_BY_STEM.items():
-        if stem.replace(" ", "_") in low:
-            stem_auth = auth
-            break
-    preferred = stem_auth or text_auth or file_auth
+    # Prefer in-document author banner over filename token (no hardcoded stem map).
+    preferred = text_auth or file_auth
     # Normalize common Latin transliterations before mismatch (chehov≈Chekhov).
     def _canon(a: str | None) -> str:
         if not a:
@@ -159,7 +142,7 @@ def preferred_author_for_file(name: str, text: str) -> dict[str, Any]:
     return {
         "filename_author": file_auth,
         "text_author": text_auth,
-        "work_stem_author": stem_auth,
+        "work_stem_author": None,
         "preferred_author_key": preferred,
         "author_mismatch": mismatch,
     }

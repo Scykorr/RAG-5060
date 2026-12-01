@@ -29,6 +29,18 @@ async def lifespan(_app: FastAPI):
         start_capabilities_watcher(interval_sec=float(settings.capabilities_watch_sec or 20.0))
     except Exception as exc:  # noqa: BLE001
         log.warning("capabilities_boot_failed", error=type(exc).__name__)
+    try:
+        from apps.api.db import SessionLocal
+        from apps.api.services.work_catalog import get_work_index
+
+        db = SessionLocal()
+        try:
+            idx = get_work_index(db, force=True)
+            log.info("work_catalog_boot", works=len(idx))
+        finally:
+            db.close()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("work_catalog_boot_failed", error=type(exc).__name__)
     log.info("api_start")
     yield
     log.info("api_stop")
