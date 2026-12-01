@@ -385,17 +385,33 @@ def _score_character(query_norm: str, entry: WorkEntry) -> float:
     best = 0.0
     for ch in entry.character_tokens or []:
         cn = _norm(ch)
-        if len(cn) < 4:
+        # Skip noisy banner/meta tokens
+        if len(cn) < 5 or cn in _STOP:
+            continue
+        if re.search(r"(автор|источник|жанр|wikisource|часть|глава)", cn):
             continue
         if re.search(rf"(?<![а-яa-z]){re.escape(cn)}(?![а-яa-z])", query_norm):
             best = max(best, 0.95)
             continue
-        # prefix: печорина → печор
-        cs = _stem(cn, 5)
+        # Latin filename token vs RU surface (onegin ↔ онегина)
+        tr = _translit(cn)
+        qtr = _translit(query_norm)
+        if len(tr) >= 5 and re.search(rf"(?<![a-z]){re.escape(tr)}[a-z]{{0,3}}(?![a-z])", qtr):
+            best = max(best, 0.92)
+            continue
+        # prefix only for longer names (печорина → печорин)
+        if len(cn) < 6:
+            continue
+        cs = _stem(cn, 6)
         for qt in _tokens(query_norm):
-            qs = _stem(qt, 5)
+            if len(qt) < 6:
+                continue
+            qs = _stem(qt, 6)
             if qs.startswith(cs) or cs.startswith(qs):
-                best = max(best, 0.75)
+                best = max(best, 0.8)
+            qtr_tok = _translit(qt)
+            if len(tr) >= 5 and (qtr_tok.startswith(tr[:5]) or tr.startswith(qtr_tok[:5])):
+                best = max(best, 0.85)
     return best
 
 
@@ -405,7 +421,7 @@ def match_works_in_question(
     *,
     quoted_title: str | None = None,
     author_key: str | None = None,
-    min_score: float = 0.55,
+    min_score: float = 0.62,
     top_k: int = 5,
 ) -> tuple[list[WorkMatch], list[WorkMatch]]:
     """Return (matches, nearest_if_missing)."""
@@ -418,30 +434,30 @@ def match_works_in_question(
         if quoted_title:
             qt = _norm(quoted_title)
             ts = _score_title(qt, entry)
-            if ts >= 0.5:
-                score = max(score, 0.7 + 0.3 * ts)
+            if ts >= 0.55:
+                score = max(score, 0.75 + 0.25 * ts)
                 reasons.append("quoted_title")
         ts = _score_title(qn, entry)
-        if ts >= 0.45:
+        if ts >= 0.55:
             score = max(score, ts)
             reasons.append("title")
         cs = _score_character(qn, entry)
-        if cs >= 0.7:
+        if cs >= 0.8:
             score = max(score, cs)
             reasons.append("character")
-        # filename stem literal in question (translit)
+        # filename stem literal in question (avoid tiny stems like "mir")
         for st in entry.filename_stems:
             sn = _norm(st.replace("_", " "))
-            if sn and sn in qn:
-                score = max(score, 0.7)
+            if len(sn) >= 5 and sn in qn:
+                score = max(score, 0.72)
                 reasons.append("stem")
             tr = _translit(sn)
-            if tr and len(tr) >= 4 and tr in _translit(qn):
-                score = max(score, 0.65)
+            if tr and len(tr) >= 6 and tr in _translit(qn):
+                score = max(score, 0.68)
                 reasons.append("translit_stem")
         if author_key and entry.author_key and _norm(entry.author_key) == _norm(author_key):
             if score > 0:
-                score = min(1.0, score + 0.1)
+                score = min(1.0, score + 0.08)
                 reasons.append("author_boost")
         if score >= min_score:
             scored.append(
@@ -452,11 +468,69 @@ def match_works_in_question(
                     score=round(score, 3),
                     stems=list(entry.filename_stems),
                     filenames=list(entry.filenames),
-                    reason="+".join(reasons) or "score",
+                    reason="+".join(dict.fromkeys(reasons)) or "score",
                 )
             )
     scored.sort(key=lambda m: m.score, reverse=True)
-    matches = scored[:top_k]
+    # If the user quoted a title, keep only quoted_title hits when any exist.
+    if quoted_title:
+        qt_hits = [m for m in scored if "quoted_title" in (m.reason or "")]
+        if qt_hits:
+            scored = qt_hits
+    # Keep a tight cluster around the best hit; for multi-character compares
+    # also keep the best hit per author when several characters are named.
+    if scored:
+        best = scored[0].score
+        primary = [m for m in scored if m.score >= best - 0.08]
+        if not quoted_title:
+            by_auth: dict[str, WorkMatch] = {}
+            for m in scored:
+                if "character" not in (m.reason or ""):
+                    continue
+                if m.score < 0.85:
+                    continue
+                a = _norm(m.author_key or "") or m.work_key
+                prev = by_auth.get(a)
+                if not prev or m.score > prev.score:
+                    by_auth[a] = m
+            if len(by_auth) >= 2:
+                primary = list(by_auth.values())
+                primary.sort(key=lambda x: x.score, reverse=True)
+        scored = primary[: max(top_k, 6)]
+    matches = scored[: max(top_k, len(scored))]
+
+    # Expand cycle parts: other files that share the same character token + author.
+    if matches and not quoted_title and "character" in (matches[0].reason or ""):
+        auth = _norm(matches[0].author_key or "")
+        # Character tokens from the query that hit the top match
+        hit_chars = []
+        top_entry = index.get(matches[0].work_key)
+        if top_entry:
+            for ch in top_entry.character_tokens or []:
+                cn = _norm(ch)
+                if len(cn) >= 5 and re.search(rf"(?<![а-яa-z]){re.escape(cn[:5])}", qn):
+                    hit_chars.append(cn)
+        extra_matches: list[WorkMatch] = []
+        have = {m.work_key for m in matches}
+        for entry in index.values():
+            if entry.work_key in have:
+                continue
+            if auth and _norm(entry.author_key or "") != auth:
+                continue
+            chars = {_norm(c) for c in (entry.character_tokens or [])}
+            if any(any(h[:5] == c[:5] for c in chars if len(c) >= 5) for h in hit_chars):
+                extra_matches.append(
+                    WorkMatch(
+                        work_key=entry.work_key,
+                        title=entry.title,
+                        author_key=entry.author_key,
+                        score=matches[0].score * 0.9,
+                        stems=list(entry.filename_stems),
+                        filenames=list(entry.filenames),
+                        reason="character_cycle",
+                    )
+                )
+        matches = matches + extra_matches
 
     nearest: list[WorkMatch] = []
     if quoted_title and not matches:
@@ -485,18 +559,26 @@ def match_works_in_question(
 def expand_stems_from_matches(matches: list[WorkMatch]) -> list[str]:
     out: list[str] = []
     seen: set[str] = set()
+    skip = {"classic", "wildlife", "txt", "pdf", "docx"}
     for m in matches:
         for s in m.stems:
             sl = s.lower()
-            if sl not in seen:
+            if len(sl) >= 3 and sl not in seen and sl not in skip:
                 seen.add(sl)
                 out.append(sl)
-        # also add filename basename tokens for filter
+        # Distinctive filename token only (last title-like parts), not author/prefix.
         for fn in m.filenames:
             base = re.sub(r"\.(txt|pdf|docx)$", "", (fn or "").split("/")[-1], flags=re.I)
-            for p in base.split("_"):
-                pl = p.lower()
-                if len(pl) >= 4 and pl not in seen and pl not in {"classic", "wildlife"}:
-                    seen.add(pl)
-                    out.append(pl)
+            parts = [p.lower() for p in base.split("_") if p]
+            if parts and parts[0] in {"classic", "wildlife"}:
+                parts = parts[1:]
+            if parts and parts[0].isdigit():
+                parts = parts[1:]
+            if parts and re.match(r"^[a-z]+$", parts[0]) and len(parts) > 1:
+                # drop author token
+                parts = parts[1:]
+            for p in parts:
+                if len(p) >= 4 and p not in seen and p not in skip:
+                    seen.add(p)
+                    out.append(p)
     return out

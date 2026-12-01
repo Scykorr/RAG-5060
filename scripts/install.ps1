@@ -1,0 +1,235 @@
+﻿# Установка / идемпотентный подъём RAG-5060 в связке с fast_aggregation.
+param(
+    [string]$RagPath = "",
+    [string]$FastaggUrl = "",
+    [ValidateSet("", "docker", "wsl")]
+    [string]$ComposeMode = "",
+    [string]$Distro = "Ubuntu-24.04",
+    [string]$ImportCorpus = "",
+    [switch]$SkipBootstrap,
+    [switch]$SkipSmoke,
+    [int]$UiPort = 0
+)
+
+. (Join-Path $PSScriptRoot "_rag5060-common.ps1")
+
+$root = Get-RagRoot -Hint $RagPath
+$mode = Resolve-ComposeMode -ComposeMode $ComposeMode -Distro $Distro
+$report = [ordered]@{
+    step = "install"
+    rag_root = $root
+    compose_mode = $mode.Mode
+    started_at = (Get-Date).ToString("o")
+    checks = @()
+    fastagg = $null
+    smoke = $null
+    ok = $false
+}
+
+function Add-Check([string]$Name, [bool]$Ok, [string]$Detail) {
+    $script:report.checks += [ordered]@{ name = $Name; ok = $Ok; detail = $Detail }
+    $color = if ($Ok) { "Green" } else { "Yellow" }
+    Write-Host ("[{0}] {1}: {2}" -f ($(if ($Ok) { "OK" } else { "!!" }), $Name, $Detail)) -ForegroundColor $color
+}
+
+Write-Host "=== RAG-5060 install ===" -ForegroundColor Cyan
+Write-Host "Корень: $root"
+Write-Host "Compose: $($mode.Mode)"
+
+# --- preflight ---
+$dockerOk = Test-DockerComposeAvailable
+if ($mode.Mode -eq "docker") {
+    Add-Check "docker_compose" $dockerOk $(if ($dockerOk) { "docker compose доступен" } else { "docker compose недоступен" })
+    if (-not $dockerOk) { throw "Нужен Docker Desktop/Engine с docker compose, либо -ComposeMode wsl" }
+} else {
+    Add-Check "compose_mode" $true "WSL distro=$($mode.Distro)"
+}
+
+$cFree = Get-FreeGb "C"
+$dFree = Get-FreeGb "D"
+Add-Check "disk_C" ($null -eq $cFree -or $cFree -ge 50) "C: свободно ${cFree} ГБ (желательно ≥50)"
+Add-Check "disk_D" ($null -eq $dFree -or $dFree -ge 20) "D: свободно ${dFree} ГБ"
+$ram = Get-RamGb
+Add-Check "ram" ($null -eq $ram -or $ram -ge 12) "RAM ${ram} ГБ"
+$gpu = Get-GpuInfo
+Add-Check "gpu" ($null -ne $gpu) $(if ($gpu) { ($gpu -join "; ") } else { "nvidia-smi недоступен — LLM/embed могут идти на CPU" })
+
+# Prefer 28080 when 18080 busy (llama-server / other)
+$wantPort = if ($UiPort -gt 0) { $UiPort } else {
+    $envNow = Read-DotEnv (Join-Path $root ".env")
+    if ($envNow["RAG_UI_PORT"]) { [int]$envNow["RAG_UI_PORT"] }
+    elseif (Test-TcpPortFree 18080) { 18080 }
+    else { 28080 }
+}
+$portFree = Test-TcpPortFree $wantPort
+# Port may already be our nginx — still OK for idempotent reinstall
+Add-Check "port_$wantPort" $true $(if ($portFree) { "порт $wantPort свободен" } else { "порт $wantPort занят — если это уже RAG/nginx, install продолжит идемпотентно" })
+
+# --- fastagg ---
+$fa = Find-FastaggUrl -Explicit $FastaggUrl
+if (-not $fa) {
+    Add-Check "fastagg" $false "fastagg не найден (localhost:11435 / host.docker.internal / -FastaggUrl)"
+    throw "Сначала запустите fast_aggregation (координатор) или укажите -FastaggUrl"
+}
+$modern = Test-FastaggModern $fa.Body
+Add-Check "fastagg" $true "найден $($fa.Url)"
+Add-Check "fastagg_version_fields" ([bool]$modern.Ok) $modern.Reason
+if (-not $modern.Ok) {
+    Write-Host "ПРЕДУПРЕЖДЕНИЕ: обновите fast_aggregation (нужны n_ctx/device/placement в health)." -ForegroundColor Yellow
+}
+$report.fastagg = @{
+    url = $fa.Url
+    modern = [bool]$modern.Ok
+    reason = $modern.Reason
+    llm = $fa.Body.roles.llm
+    embedding = $fa.Body.roles.embedding
+}
+
+# --- .env ---
+$example = Join-Path $root ".env.example"
+$envPath = Join-Path $root ".env"
+$hadEnv = Test-Path $envPath
+$overrides = @{
+    "OLLAMA_HOST" = $fa.Url
+    "RAG_UI_PORT" = "$wantPort"
+}
+if (-not $hadEnv) {
+    $overrides["POSTGRES_PASSWORD"] = New-RandomSecret 20
+    $overrides["SESSION_SECRET"] = New-RandomSecret 32
+    $overrides["ADMIN_PASSWORD"] = "admin"
+    Write-Host "Создаю .env из шаблона (пароли БД сгенерированы локально)."
+} else {
+    Write-Host "Сохраняю существующий .env, обновляю только OLLAMA_HOST/RAG_UI_PORT при необходимости."
+}
+Write-DotEnvMerge -ExamplePath $example -TargetPath $envPath -Overrides $overrides
+Add-Check "env" $true $(if ($hadEnv) { "merged existing .env" } else { "created .env from example" })
+
+# --- models bootstrap (optional) ---
+if (-not $SkipBootstrap) {
+    $boot = Join-Path $root "scripts\models\bootstrap.py"
+    if (Test-Path $boot) {
+        Write-Host "Bootstrap моделей через fastagg (configs/models.yaml)…"
+        try {
+            & python $boot --fastagg $fa.Url 2>&1 | Tee-Object -Variable bootOut | Out-Null
+            Add-Check "bootstrap" ($LASTEXITCODE -eq 0) "exit=$LASTEXITCODE"
+            $report.bootstrap_tail = (($bootOut | Select-Object -Last 20) -join "`n")
+        } catch {
+            Add-Check "bootstrap" $false $_.Exception.Message
+        }
+    } else {
+        Add-Check "bootstrap" $true "скрипт отсутствует — пропуск"
+    }
+} else {
+    Add-Check "bootstrap" $true "пропущен (-SkipBootstrap)"
+}
+
+# --- compose up --build (idempotent, no volume wipe) ---
+Write-Host "docker compose up -d --build (данные volumes не удаляем)…"
+Invoke-RagCompose -RagRoot $root -ModeInfo $mode -ComposeArgs @("--profile", "core", "up", "-d", "--build")
+$ui = "http://127.0.0.1:$wantPort"
+$healthUrl = "$ui/api/health"
+$ready = Wait-HttpOk -Url $healthUrl -TimeoutSec 240
+Add-Check "api_health" $ready $healthUrl
+if (-not $ready) { throw "API не стал ready: $healthUrl" }
+
+# capabilities
+try {
+    $caps = Invoke-RestMethod -Uri "$ui/api/capabilities" -TimeoutSec 30
+    $report.capabilities = $caps
+    $pol = $caps.policy
+    Add-Check "capabilities" $true ("policy=" + ($(if ($pol.policy_version) { $pol.policy_version } else { "ok" })))
+} catch {
+    Add-Check "capabilities" $false $_.Exception.Message
+}
+
+# --- smoke ---
+if (-not $SkipSmoke) {
+    Write-Host "Smoke: login → upload samples → chat…"
+    $envMap = Read-DotEnv $envPath
+    $login = $envMap["ADMIN_LOGIN"]; if (-not $login) { $login = "admin" }
+    $pass = $envMap["ADMIN_PASSWORD"]; if (-not $pass) { $pass = "admin" }
+    $sess = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    try {
+        Invoke-RestMethod -Uri "$ui/api/auth/login" -Method POST -Body (@{ login = $login; password = $pass } | ConvertTo-Json) `
+            -ContentType "application/json" -WebSession $sess -TimeoutSec 30 | Out-Null
+        $sampleDir = Join-Path $root "samples"
+        $uploaded = @()
+        foreach ($f in @("smoke_invoice.txt", "smoke_policy.txt")) {
+            $path = Join-Path $sampleDir $f
+            if (-not (Test-Path $path)) { throw "нет sample: $path" }
+            $bytes = [System.IO.File]::ReadAllBytes($path)
+            $boundary = [guid]::NewGuid().ToString("N")
+            $hdr = "--$boundary`r`nContent-Disposition: form-data; name=`"file`"; filename=`"$f`"`r`nContent-Type: text/plain`r`n`r`n"
+            $hdrBytes = [System.Text.Encoding]::UTF8.GetBytes($hdr)
+            $tail = [System.Text.Encoding]::UTF8.GetBytes("`r`n--$boundary--`r`n")
+            $body = New-Object byte[] ($hdrBytes.Length + $bytes.Length + $tail.Length)
+            [Array]::Copy($hdrBytes, 0, $body, 0, $hdrBytes.Length)
+            [Array]::Copy($bytes, 0, $body, $hdrBytes.Length, $bytes.Length)
+            [Array]::Copy($tail, 0, $body, $hdrBytes.Length + $bytes.Length, $tail.Length)
+            $resp = Invoke-RestMethod -Uri "$ui/api/documents" -Method POST -WebSession $sess -TimeoutSec 120 `
+                -ContentType "multipart/form-data; boundary=$boundary" -Body $body
+            $uploaded += $resp
+        }
+        Start-Sleep -Seconds 8
+        $q = "Какая сумма в счёте и какая ключевая фраза политики локального RAG?"
+        $chat = Invoke-RestMethod -Uri "$ui/api/chat" -Method POST -WebSession $sess -TimeoutSec 300 `
+            -ContentType "application/json; charset=utf-8" `
+            -Body ([System.Text.Encoding]::UTF8.GetBytes((@{ question = $q; retrieval_mode = "hybrid" } | ConvertTo-Json -Compress)))
+        $ans = [string]$chat.answer
+        $cites = @($chat.citations)
+        $hasMoney = $ans -match "12500"
+        $hasPhrase = $ans -match "локальный контур|без облака|облако"
+        $smokeOk = ($cites.Count -gt 0) -and ($hasMoney -or $hasPhrase) -and ($ans.Length -gt 20)
+        $report.smoke = @{
+            ok = $smokeOk
+            answer = $ans
+            citations = $cites.Count
+            uploaded = $uploaded.Count
+        }
+        Add-Check "smoke" $smokeOk $(if ($smokeOk) { "PASS: ответ с цитатой" } else { "FAIL: проверьте embedding/LLM и samples" })
+    } catch {
+        $report.smoke = @{ ok = $false; error = $_.Exception.Message }
+        Add-Check "smoke" $false $_.Exception.Message
+    }
+}
+
+# --- optional corpus import ---
+if ($ImportCorpus) {
+    if (-not (Test-Path $ImportCorpus)) { throw "ImportCorpus не найден: $ImportCorpus" }
+    Write-Host "Импорт корпуса: скопируйте файлы в inbox и вызовите UI/API import-folder."
+    Write-Host "Путь inbox из .env IMPORT_INBOX_HOST. Автокопирование:"
+    $envMap = Read-DotEnv $envPath
+    $inbox = $envMap["IMPORT_INBOX_HOST"]; if (-not $inbox) { $inbox = "D:\RAG5060\inbox" }
+    New-Item -ItemType Directory -Force -Path $inbox | Out-Null
+    Copy-Item -Path (Join-Path $ImportCorpus "*") -Destination $inbox -Recurse -Force
+    try {
+        $sess = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+        $login = $envMap["ADMIN_LOGIN"]; if (-not $login) { $login = "admin" }
+        $pass = $envMap["ADMIN_PASSWORD"]; if (-not $pass) { $pass = "admin" }
+        Invoke-RestMethod -Uri "$ui/api/auth/login" -Method POST -Body (@{ login = $login; password = $pass } | ConvertTo-Json) `
+            -ContentType "application/json" -WebSession $sess | Out-Null
+        $imp = Invoke-RestMethod -Uri "$ui/api/documents/import-folder" -Method POST -WebSession $sess `
+            -ContentType "application/json" -Body (@{ recursive = $true } | ConvertTo-Json)
+        Add-Check "import_corpus" $true ("started: " + ($imp | ConvertTo-Json -Compress))
+        $report.import = $imp
+    } catch {
+        Add-Check "import_corpus" $false $_.Exception.Message
+    }
+}
+
+$fail = @($report.checks | Where-Object { -not $_.ok -and $_.name -in @("docker_compose", "fastagg", "api_health", "smoke") })
+$report.ok = ($fail.Count -eq 0)
+$report.finished_at = (Get-Date).ToString("o")
+$report.ui = $ui
+$outJson = Join-Path $root ("artifacts/install-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".json")
+New-Item -ItemType Directory -Force -Path (Split-Path $outJson) | Out-Null
+($report | ConvertTo-Json -Depth 8) | Set-Content $outJson -Encoding utf8
+
+Write-Host ""
+if ($report.ok) {
+    Write-Host "PASS: RAG-5060 готов → $ui" -ForegroundColor Green
+} else {
+    Write-Host "FAIL: смотрите проверки выше и $outJson" -ForegroundColor Red
+    exit 1
+}
+Write-Host "Отчёт: $outJson"
