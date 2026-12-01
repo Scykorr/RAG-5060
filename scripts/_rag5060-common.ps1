@@ -208,3 +208,47 @@ function Get-UiBase {
     $port = if ($envMap["RAG_UI_PORT"]) { $envMap["RAG_UI_PORT"] } else { "28080" }
     return "http://127.0.0.1:$port"
 }
+
+function Resolve-RagComposeProfileArgs {
+    <#
+      Default: core stack only (no --profile → Ollama container stays down).
+      -WithOllama → --profile ollama. If fastagg is up, the flag is ignored unless -Force.
+    #>
+    param(
+        [switch]$WithOllama,
+        [switch]$Force,
+        [string]$FastaggUrl = "",
+        [object]$FastaggHit = $null
+    )
+    $fa = $FastaggHit
+    if (-not $fa -and $FastaggUrl) { $fa = Find-FastaggUrl -Explicit $FastaggUrl }
+    if (-not $fa -and $WithOllama) { $fa = Find-FastaggUrl -Explicit $FastaggUrl }
+
+    $useOllama = $false
+    if ($WithOllama) {
+        if ($fa -and -not $Force) {
+            Write-Host "ПРЕДУПРЕЖДЕНИЕ: fastagg найден ($($fa.Url)) — -WithOllama игнорируется (нужен -Force)." -ForegroundColor Yellow
+            $useOllama = $false
+        } elseif ($fa -and $Force) {
+            Write-Host "ПРЕДУПРЕЖДЕНИЕ: fastagg + --profile ollama — конкуренция за VRAM; приоритет LLM у fastagg." -ForegroundColor Yellow
+            $useOllama = $true
+        } else {
+            $useOllama = $true
+        }
+    }
+
+    if ($useOllama) {
+        return @{
+            Args = @("--profile", "ollama")
+            UseOllama = $true
+            Fastagg = $fa
+            Mode = "ollama"
+        }
+    }
+    return @{
+        Args = @()
+        UseOllama = $false
+        Fastagg = $fa
+        Mode = "core"
+    }
+}

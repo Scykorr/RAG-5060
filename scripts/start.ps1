@@ -1,10 +1,13 @@
 ﻿# Быстрый старт уже установленного RAG-5060 (без wipe).
+# По умолчанию: core без контейнера Ollama. LLM — через fastagg.
 param(
     [string]$RagPath = "",
     [ValidateSet("", "docker", "wsl")]
     [string]$ComposeMode = "",
     [string]$Distro = "Ubuntu-24.04",
     [string]$FastaggUrl = "",
+    [switch]$WithOllama,
+    [switch]$Force,
     [int]$TimeoutSec = 180
 )
 
@@ -13,13 +16,18 @@ $root = Get-RagRoot -Hint $RagPath
 $mode = Resolve-ComposeMode -ComposeMode $ComposeMode -Distro $Distro
 
 $fa = Find-FastaggUrl -Explicit $FastaggUrl
-if ($fa) {
-    Write-Host "fastagg: $($fa.Url)"
+$profiles = Resolve-RagComposeProfileArgs -WithOllama:$WithOllama -Force:$Force -FastaggHit $fa
+if ($profiles.Fastagg) {
+    Write-Host "fastagg: $($profiles.Fastagg.Url)"
+} elseif ($profiles.UseOllama) {
+    Write-Host "Режим Ollama (--profile ollama), fastagg не найден."
 } else {
-    Write-Host "ПРЕДУПРЕЖДЕНИЕ: fastagg не отвечает — чат может быть без LLM/embedding." -ForegroundColor Yellow
+    Write-Host "ПРЕДУПРЕЖДЕНИЕ: fastagg не отвечает — API поднимется без LLM (поиск/extractive). Используйте fastagg или -WithOllama." -ForegroundColor Yellow
 }
 
-Invoke-RagCompose -RagRoot $root -ModeInfo $mode -ComposeArgs @("--profile", "core", "up", "-d")
+$composeArgs = @($profiles.Args) + @("up", "-d")
+Write-Host "compose mode=$($profiles.Mode) args=$($composeArgs -join ' ')"
+Invoke-RagCompose -RagRoot $root -ModeInfo $mode -ComposeArgs $composeArgs
 $ui = Get-UiBase -RagRoot $root
 $ok = Wait-HttpOk -Url "$ui/api/health" -TimeoutSec $TimeoutSec
 if (-not $ok) {
@@ -27,3 +35,8 @@ if (-not $ok) {
     exit 1
 }
 Write-Host "RAG отвечает: $ui" -ForegroundColor Green
+try {
+    $h = Invoke-RestMethod -Uri "$ui/api/health" -TimeoutSec 10
+    Write-Host ("llm_backend={0} ready={1} status={2}" -f $h.llm_backend, $h.ready, $h.status)
+    if ($h.hints) { $h.hints | ForEach-Object { Write-Host "hint: $_" -ForegroundColor Yellow } }
+} catch {}

@@ -1,5 +1,6 @@
-# Core profile for local RAG (WSL2 Docker Engine on D: VHDX).
-# Do not publish DB/Valkey/Qdrant/Ollama to the LAN.
+# Local RAG (WSL2 Docker Engine on D: VHDX).
+# Core stack starts without profiles. Ollama is opt-in: --profile ollama
+# Prefer fast_aggregation (FASTAGG_URL / overlay). Do not publish DB/Valkey/Qdrant/Ollama to the LAN.
 name: rag5060
 
 x-logging: &default-logging
@@ -11,7 +12,6 @@ x-logging: &default-logging
 services:
   postgres:
     image: postgres:16.6-alpine
-    profiles: ["core"]
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-rag}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
@@ -30,7 +30,6 @@ services:
 
   valkey:
     image: valkey/valkey:8.0.2-alpine
-    profiles: ["core"]
     command: ["valkey-server", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
     volumes:
       - valkeydata:/data
@@ -46,7 +45,6 @@ services:
 
   qdrant:
     image: qdrant/qdrant:v1.13.2
-    profiles: ["core"]
     volumes:
       - qdrantdata:/qdrant/storage
     environment:
@@ -63,7 +61,7 @@ services:
 
   ollama:
     image: ollama/ollama:0.12.6
-    profiles: ["core"]
+    profiles: ["ollama"]
     gpus: all
     environment:
       OLLAMA_NUM_PARALLEL: "1"
@@ -87,7 +85,6 @@ services:
     build:
       context: .
       dockerfile: apps/api/Dockerfile
-    profiles: ["core"]
     env_file: [.env]
     environment:
       DATABASE_URL: ${DATABASE_URL}
@@ -112,9 +109,6 @@ services:
         condition: service_healthy
       qdrant:
         condition: service_healthy
-      # Do not block API/login on Ollama GPU health — chat can wait; login must be fast
-      ollama:
-        condition: service_started
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/api/health || exit 1"]
       interval: 10s
@@ -128,7 +122,6 @@ services:
 
   nginx:
     image: nginx:1.27-alpine
-    profiles: ["core"]
     ports:
       # Host 18080 (not 8080). Bind 0.0.0.0 so Windows→WSL localhost forwarding works after WSL flaps;
       # 127.0.0.1-only publish often becomes unreachable from the Windows browser.

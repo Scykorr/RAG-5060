@@ -1,4 +1,5 @@
 ﻿# Установка / идемпотентный подъём RAG-5060 в связке с fast_aggregation.
+# По умолчанию: core без контейнера Ollama. -WithOllama → --profile ollama (если нет fastagg, либо -Force).
 param(
     [string]$RagPath = "",
     [string]$FastaggUrl = "",
@@ -6,6 +7,8 @@ param(
     [string]$ComposeMode = "",
     [string]$Distro = "Ubuntu-24.04",
     [string]$ImportCorpus = "",
+    [switch]$WithOllama,
+    [switch]$Force,
     [switch]$SkipBootstrap,
     [switch]$SkipSmoke,
     [int]$UiPort = 0
@@ -65,24 +68,31 @@ $portFree = Test-TcpPortFree $wantPort
 # Port may already be our nginx — still OK for idempotent reinstall
 Add-Check "port_$wantPort" $true $(if ($portFree) { "порт $wantPort свободен" } else { "порт $wantPort занят — если это уже RAG/nginx, install продолжит идемпотентно" })
 
-# --- fastagg ---
+# --- fastagg / LLM mode ---
 $fa = Find-FastaggUrl -Explicit $FastaggUrl
-if (-not $fa) {
-    Add-Check "fastagg" $false "fastagg не найден (localhost:11435 / host.docker.internal / -FastaggUrl)"
-    throw "Сначала запустите fast_aggregation (координатор) или укажите -FastaggUrl"
-}
-$modern = Test-FastaggModern $fa.Body
-Add-Check "fastagg" $true "найден $($fa.Url)"
-Add-Check "fastagg_version_fields" ([bool]$modern.Ok) $modern.Reason
-if (-not $modern.Ok) {
-    Write-Host "ПРЕДУПРЕЖДЕНИЕ: обновите fast_aggregation (нужны n_ctx/device/placement в health)." -ForegroundColor Yellow
-}
-$report.fastagg = @{
-    url = $fa.Url
-    modern = [bool]$modern.Ok
-    reason = $modern.Reason
-    llm = $fa.Body.roles.llm
-    embedding = $fa.Body.roles.embedding
+$profiles = Resolve-RagComposeProfileArgs -WithOllama:$WithOllama -Force:$Force -FastaggHit $fa
+$report.compose_mode_llm = $profiles.Mode
+if ($fa) {
+    $modern = Test-FastaggModern $fa.Body
+    Add-Check "fastagg" $true "найден $($fa.Url)"
+    Add-Check "fastagg_version_fields" ([bool]$modern.Ok) $modern.Reason
+    if (-not $modern.Ok) {
+        Write-Host "ПРЕДУПРЕЖДЕНИЕ: обновите fast_aggregation (нужны n_ctx/device/placement в health)." -ForegroundColor Yellow
+    }
+    $report.fastagg = @{
+        url = $fa.Url
+        modern = [bool]$modern.Ok
+        reason = $modern.Reason
+        llm = $fa.Body.roles.llm
+        embedding = $fa.Body.roles.embedding
+    }
+} elseif ($profiles.UseOllama) {
+    Add-Check "fastagg" $true "не найден — режим Ollama (--profile ollama)"
+    $report.fastagg = @{ url = $null; mode = "ollama" }
+} else {
+    Add-Check "fastagg" $true "не найден — API без LLM (поиск/extractive); подсказка в /api/health"
+    Write-Host "ПРЕДУПРЕЖДЕНИЕ: нет fastagg и нет -WithOllama — стек поднимется без генерации." -ForegroundColor Yellow
+    $report.fastagg = @{ url = $null; mode = "none" }
 }
 
 # --- .env ---
@@ -90,8 +100,16 @@ $example = Join-Path $root ".env.example"
 $envPath = Join-Path $root ".env"
 $hadEnv = Test-Path $envPath
 $overrides = @{
-    "OLLAMA_HOST" = $fa.Url
     "RAG_UI_PORT" = "$wantPort"
+}
+if ($fa -and -not $profiles.UseOllama) {
+    $overrides["OLLAMA_HOST"] = $fa.Url
+    $overrides["FASTAGG_URL"] = $fa.Url
+} elseif ($profiles.UseOllama -and -not $fa) {
+    $overrides["OLLAMA_HOST"] = "http://ollama:11434"
+} elseif ($fa) {
+    $overrides["OLLAMA_HOST"] = $fa.Url
+    $overrides["FASTAGG_URL"] = $fa.Url
 }
 if (-not $hadEnv) {
     $overrides["POSTGRES_PASSWORD"] = New-RandomSecret 20
@@ -99,13 +117,13 @@ if (-not $hadEnv) {
     $overrides["ADMIN_PASSWORD"] = "admin"
     Write-Host "Создаю .env из шаблона (пароли БД сгенерированы локально)."
 } else {
-    Write-Host "Сохраняю существующий .env, обновляю только OLLAMA_HOST/RAG_UI_PORT при необходимости."
+    Write-Host "Сохраняю существующий .env, обновляю LLM URL / RAG_UI_PORT при необходимости."
 }
 Write-DotEnvMerge -ExamplePath $example -TargetPath $envPath -Overrides $overrides
 Add-Check "env" $true $(if ($hadEnv) { "merged existing .env" } else { "created .env from example" })
 
-# --- models bootstrap (optional) ---
-if (-not $SkipBootstrap) {
+# --- models bootstrap (optional, needs fastagg) ---
+if (-not $SkipBootstrap -and $fa) {
     $boot = Join-Path $root "scripts\models\bootstrap.py"
     if (Test-Path $boot) {
         Write-Host "Bootstrap моделей через fastagg (configs/models.yaml)…"
@@ -119,18 +137,28 @@ if (-not $SkipBootstrap) {
     } else {
         Add-Check "bootstrap" $true "скрипт отсутствует — пропуск"
     }
+} elseif (-not $fa) {
+    Add-Check "bootstrap" $true "пропущен (нет fastagg)"
 } else {
     Add-Check "bootstrap" $true "пропущен (-SkipBootstrap)"
 }
 
-# --- compose up --build (idempotent, no volume wipe) ---
-Write-Host "docker compose up -d --build (данные volumes не удаляем)…"
-Invoke-RagCompose -RagRoot $root -ModeInfo $mode -ComposeArgs @("--profile", "core", "up", "-d", "--build")
+# --- compose up --build (idempotent, no volume wipe, Ollama only with profile) ---
+$composeArgs = @($profiles.Args) + @("up", "-d", "--build")
+Write-Host ("docker compose {0} (данные volumes не удаляем)…" -f ($composeArgs -join " "))
+Invoke-RagCompose -RagRoot $root -ModeInfo $mode -ComposeArgs $composeArgs
 $ui = "http://127.0.0.1:$wantPort"
 $healthUrl = "$ui/api/health"
 $ready = Wait-HttpOk -Url $healthUrl -TimeoutSec 240
 Add-Check "api_health" $ready $healthUrl
 if (-not $ready) { throw "API не стал ready: $healthUrl" }
+try {
+    $h = Invoke-RestMethod -Uri $healthUrl -TimeoutSec 10
+    Add-Check "llm_backend" $true ("backend=$($h.llm_backend); ollama_profile=$($h.ollama_profile_active)")
+    $report.health = $h
+} catch {
+    Add-Check "llm_backend" $false $_.Exception.Message
+}
 
 # capabilities
 try {
@@ -234,7 +262,7 @@ if ($ImportCorpus) {
     }
 }
 
-$fail = @($report.checks | Where-Object { -not $_.ok -and $_.name -in @("docker_compose", "fastagg", "api_health", "smoke") })
+$fail = @($report.checks | Where-Object { -not $_.ok -and $_.name -in @("docker_compose", "api_health", "smoke") })
 $report.ok = ($fail.Count -eq 0)
 $report.finished_at = (Get-Date).ToString("o")
 $report.ui = $ui

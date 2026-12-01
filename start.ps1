@@ -46,7 +46,7 @@ function Get-ComposeFiles {
 
 function Get-NginxPublishedPort {
     $files = Get-ComposeFiles
-    $raw = docker compose @files --profile core ps --format json nginx 2>$null
+    $raw = docker compose @files ps --format json nginx 2>$null
     if (-not $raw) { return $null }
     $nginx = $raw | ForEach-Object { $_ | ConvertFrom-Json -ErrorAction SilentlyContinue } |
         Where-Object { $_ -and $_.Service -eq 'nginx' } |
@@ -106,7 +106,7 @@ if ($existing -and -not $Rebuild -and -not (Test-PortReserved $existing) -and (T
     $url = "http://127.0.0.1:$existing"
     Write-Host "Already running (reuse): $url"
     Write-Host ''
-    docker compose @(Get-ComposeFiles) --profile core ps
+    docker compose @(Get-ComposeFiles) ps
     Write-Host ''
     try {
         $h = Invoke-WebRequest -Uri "$url/api/health" -UseBasicParsing -TimeoutSec 5
@@ -134,13 +134,13 @@ if ($UiPort -gt 0) {
 $env:RAG_UI_PORT = "$port"
 Set-Content -Path $PortFile -Value $port -Encoding ascii
 Write-Host "UI port: $port"
-Write-Host 'Starting compose profile core (+ fastagg overlay, no local ollama)...'
+Write-Host 'Starting compose core (+ fastagg overlay, Ollama profile off)...'
 
-$composeArgs = @(Get-ComposeFiles) + @('--profile', 'core', 'up', '-d')
+$composeArgs = @(Get-ComposeFiles) + @('up', '-d')
 if ($Rebuild) { $composeArgs += '--build' }
 if (-not (Test-Path (Join-Path $Root 'docker-compose.fastagg.yml'))) {
     Write-Warning 'docker-compose.fastagg.yml missing - falling back without overlay'
-    $composeArgs = @('--profile', 'core', 'up', '-d')
+    $composeArgs = @('up', '-d')
     if ($Rebuild) { $composeArgs += '--build' }
 }
 docker compose @composeArgs
@@ -157,7 +157,7 @@ for ($i = 0; $i -lt 60; $i++) {
 
 Write-Host ''
 Write-Host '=== compose status ==='
-docker compose @(Get-ComposeFiles) --profile core ps
+docker compose @(Get-ComposeFiles) ps
 Write-Host ''
 
 if (-not $ok) {

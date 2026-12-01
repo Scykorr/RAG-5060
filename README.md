@@ -21,11 +21,20 @@ Linux:
 
 ```bash
 ./scripts/install.sh
-./scripts/start.ps1   # или: docker compose -f docker-compose.yml -f docker-compose.fastagg.yml --profile core up -d
+# или: docker compose -f docker-compose.yml -f docker-compose.fastagg.yml up -d
 ```
 
-Опции: `-FastaggUrl http://host:11435`, `-ComposeMode docker|wsl`, `-ImportCorpus <папка>`, `-SkipBootstrap`, `-SkipSmoke`.  
+Опции: `-FastaggUrl http://host:11435`, `-ComposeMode docker|wsl`, `-ImportCorpus <папка>`, `-SkipBootstrap`, `-SkipSmoke`, `-WithOllama` (локальный Ollama только без fastagg; с fastagg нужен `-Force`).  
 Повторный `install.ps1` **идемпотентен**: `.env` и volumes не затираются (wipe томов — только вручную и по явному согласованию).
+
+### Режимы LLM
+
+| Режим | Как | Ollama-контейнер |
+| --- | --- | --- |
+| **fastagg** (по умолчанию) | `install.ps1` / `start.ps1` / `docker compose up -d` | не запускается |
+| **ollama** (без агрегатора) | `-WithOllama` / `--with-ollama` / `--profile ollama` | да, том `ollamadata` сохраняется |
+
+Если fastagg недоступен и профиль ollama выключен — API **ready**, чат в режиме поиска/extractive; в `/api/health` есть `hints`. Автозапуска Ollama из кода нет.
 
 ## Обновление
 
@@ -59,7 +68,7 @@ UI: http://127.0.0.1:28080 (или `RAG_UI_PORT`; не конфликтуйте 
 
 ## Стек
 
-PostgreSQL · Valkey · Qdrant · Ollama (GPU) · FastAPI · nginx UI
+PostgreSQL · Valkey · Qdrant · FastAPI · nginx UI · LLM через **fast_aggregation** (по умолчанию) или опциональный **Ollama** (`--profile ollama`)
 
 ## Сборка лаунчера
 
@@ -79,6 +88,8 @@ PostgreSQL · Valkey · Qdrant · Ollama (GPU) · FastAPI · nginx UI
 
 ```bash
 wsl -d Ubuntu-24.04
-cd "/mnt/d/RAG 5060"
-sudo docker compose --profile core up -d --build
+cd "/mnt/d/RAG 5060"   # или путь к репозиторию
+sudo docker compose -f docker-compose.yml -f docker-compose.fastagg.yml up -d --build
+# локальный Ollama только если нет fastagg:
+# sudo docker compose -f docker-compose.yml -f docker-compose.fastagg.yml --profile ollama up -d
 ```

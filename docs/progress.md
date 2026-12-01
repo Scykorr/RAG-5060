@@ -1,3 +1,10 @@
+## 2026-12-01 — Ollama opt-in (не по умолчанию)
+
+- Compose: `ollama` только в `profiles: ["ollama"]`; core без profiles; `api` без `depends_on: ollama`.
+- Health/discovery: fastagg → ollama → none + hints; VRAM warning если оба; native Ollama roles из `/api/tags`.
+- Scripts: default core; `-WithOllama` / `--with-ollama` (+ `-Force` при живом fastagg).
+- Artifacts `artifacts/20261201-124305-ollama-optin/REPORT.md`. Том ollama не трогали.
+
 ## 2026-12-01 — L1e installer + DB work index
 
 - Artifacts `artifacts/20261201-122326-l1e/` (`REPORT.md`, install/doctor/matrix).

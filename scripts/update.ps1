@@ -4,6 +4,9 @@ param(
     [ValidateSet("", "docker", "wsl")]
     [string]$ComposeMode = "",
     [string]$Distro = "Ubuntu-24.04",
+    [string]$FastaggUrl = "",
+    [switch]$WithOllama,
+    [switch]$Force,
     [switch]$SkipGitPull,
     [switch]$SkipSmoke,
     [switch]$RunMigrations
@@ -31,7 +34,10 @@ if ($RunMigrations) {
     Write-Host "Отдельный migrate-runner не вызывается. Если нужны ручные SQL — согласуйте отдельно."
 }
 
-Invoke-RagCompose -RagRoot $root -ModeInfo $mode -ComposeArgs @("--profile", "core", "up", "-d", "--build")
+$fa = Find-FastaggUrl -Explicit $FastaggUrl
+$profiles = Resolve-RagComposeProfileArgs -WithOllama:$WithOllama -Force:$Force -FastaggHit $fa
+$composeArgs = @($profiles.Args) + @("up", "-d", "--build")
+Invoke-RagCompose -RagRoot $root -ModeInfo $mode -ComposeArgs $composeArgs
 $ui = Get-UiBase -RagRoot $root
 if (-not (Wait-HttpOk -Url "$ui/api/health" -TimeoutSec 240)) {
     throw "API не ready после update: $ui/api/health"
@@ -39,7 +45,7 @@ if (-not (Wait-HttpOk -Url "$ui/api/health" -TimeoutSec 240)) {
 
 if (-not $SkipSmoke) {
     & (Join-Path $PSScriptRoot "install.ps1") -RagPath $root -ComposeMode $mode.Mode -Distro $mode.Distro `
-        -SkipBootstrap -SkipSmoke:$false
+        -FastaggUrl $FastaggUrl -WithOllama:$WithOllama -Force:$Force -SkipBootstrap -SkipSmoke:$false
 } else {
-    Write-Host "OK: стек обновлён → $ui"
+    Write-Host "OK: стек обновлён → $ui (llm mode=$($profiles.Mode))"
 }

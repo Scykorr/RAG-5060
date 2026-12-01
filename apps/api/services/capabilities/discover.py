@@ -14,12 +14,142 @@ from apps.api.settings import get_settings
 
 log = structlog.get_logger()
 
+# Compose service DNS name — reachable only when --profile ollama is up.
+_COMPOSE_OLLAMA_URL = "http://ollama:11434"
+
+_HINT_NO_LLM = (
+    "LLM недоступен: включите fast_aggregation (FASTAGG_URL) "
+    "или запустите стек с --profile ollama / -WithOllama."
+)
+_HINT_VRAM = (
+    "Внимание: одновременно доступны fastagg и контейнер Ollama — "
+    "возможна конкуренция за VRAM. Приоритет у fastagg; Ollama не нужен."
+)
+
 
 def fastagg_base_url() -> str:
+    """Best LLM HTTP base: reachable FASTAGG_URL, else OLLAMA_HOST, else compose ollama."""
     settings = get_settings()
-    # Prefer explicit FASTAGG_URL; fall back to OLLAMA_HOST (legacy wiring).
-    base = (getattr(settings, "fastagg_url", None) or settings.ollama_host or "").rstrip("/")
-    return base
+    fa = (getattr(settings, "fastagg_url", None) or "").rstrip("/")
+    oh = (settings.ollama_host or "").rstrip("/")
+    for candidate in (fa, oh, _COMPOSE_OLLAMA_URL):
+        if not candidate:
+            continue
+        # Single cheap probe — avoid stacking timeouts on /api/health.
+        if _http_ok(f"{candidate}/api/tags", timeout=0.4):
+            return candidate
+    return fa or oh or ""
+
+
+def _looks_like_fastagg_url(url: str) -> bool:
+    u = (url or "").lower()
+    return any(x in u for x in ("11435", "fastagg", "host.docker.internal"))
+
+
+def _http_ok(url: str, *, timeout: float = 0.8) -> bool:
+    try:
+        with httpx.Client(timeout=timeout) as client:
+            r = client.get(url)
+            return r.status_code < 500
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def probe_compose_ollama(*, timeout: float = 0.8) -> bool:
+    """True if the optional compose Ollama service answers on the Docker network."""
+    return _http_ok(f"{_COMPOSE_OLLAMA_URL}/api/tags", timeout=timeout)
+
+
+def probe_configured_llm_host(*, timeout: float = 0.8) -> dict[str, Any]:
+    """Probe FASTAGG_URL / OLLAMA_HOST without starting anything."""
+    base = fastagg_base_url()
+    out: dict[str, Any] = {
+        "base_url": base,
+        "reachable": False,
+        "is_fastagg_url": _looks_like_fastagg_url(base),
+        "health_ok": False,
+        "tags_ok": False,
+    }
+    if not base:
+        return out
+    try:
+        with httpx.Client(timeout=timeout) as client:
+            for path in ("/api/health", "/fastagg/health"):
+                try:
+                    r = client.get(f"{base}{path}")
+                    if r.status_code == 200:
+                        out["reachable"] = True
+                        out["health_ok"] = True
+                        break
+                except Exception:  # noqa: BLE001
+                    continue
+            try:
+                r = client.get(f"{base}/api/tags")
+                if r.status_code < 500:
+                    out["reachable"] = True
+                    out["tags_ok"] = True
+            except Exception:  # noqa: BLE001
+                pass
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def resolve_llm_backend_status(*, timeout: float = 0.8) -> dict[str, Any]:
+    """
+    Discovery-only backend choice. Never auto-starts Ollama.
+    Priority: reachable fastagg > compose ollama > none.
+    """
+    settings = get_settings()
+    configured = probe_configured_llm_host(timeout=timeout)
+    ollama_up = probe_compose_ollama(timeout=timeout)
+
+    fastagg_url = (getattr(settings, "fastagg_url", None) or "").rstrip("/")
+    ollama_host = (settings.ollama_host or "").rstrip("/")
+    fa_candidate = fastagg_url or (ollama_host if _looks_like_fastagg_url(ollama_host) else "")
+
+    fa_up = False
+    if fa_candidate:
+        fa_up = _http_ok(f"{fa_candidate}/api/health", timeout=timeout) or _http_ok(
+            f"{fa_candidate}/fastagg/health", timeout=timeout
+        )
+        if not fa_up and _looks_like_fastagg_url(fa_candidate):
+            fa_up = _http_ok(f"{fa_candidate}/api/tags", timeout=timeout)
+
+    warnings: list[str] = []
+    hints: list[str] = []
+    if fa_up and ollama_up:
+        warnings.append("vram_contention_fastagg_and_ollama")
+        hints.append(_HINT_VRAM)
+        log.warning("llm_backend_vram_contention", fastagg=fa_candidate, ollama=_COMPOSE_OLLAMA_URL)
+
+    if fa_up:
+        backend = "fastagg"
+        reason = "fastagg reachable — Ollama container not required"
+    elif ollama_up:
+        backend = "ollama"
+        reason = "compose Ollama profile reachable"
+    elif ollama_host and "ollama" in ollama_host.lower() and _http_ok(
+        f"{ollama_host}/api/tags", timeout=timeout
+    ):
+        backend = "ollama"
+        reason = "OLLAMA_HOST reachable"
+    else:
+        backend = "none"
+        reason = "no LLM backend"
+        hints.append(_HINT_NO_LLM)
+
+    return {
+        "llm_backend": backend,
+        "fastagg_available": fa_up,
+        "ollama_profile_active": ollama_up,
+        "fastagg_url": fa_candidate or None,
+        "ollama_compose_url": _COMPOSE_OLLAMA_URL if ollama_up else None,
+        "reason": reason,
+        "warnings": warnings,
+        "hints": hints,
+        "configured_probe": configured,
+    }
 
 
 def _get_json(client: httpx.Client, url: str) -> tuple[int | None, Any]:
@@ -35,10 +165,9 @@ def _get_json(client: httpx.Client, url: str) -> tuple[int | None, Any]:
         return None, {"error": type(exc).__name__, "detail": str(exc)[:200]}
 
 
-def discover_fastagg(*, timeout: float = 5.0) -> dict[str, Any]:
-    """Read live fastagg profile. Missing fields → probe/empty, never hard fail."""
+def _discover_at(base: str, *, timeout: float) -> dict[str, Any]:
+    """Probe one LLM base URL (fastagg or native Ollama)."""
 
-    base = fastagg_base_url()
     out: dict[str, Any] = {
         "base_url": base,
         "ok": False,
@@ -53,7 +182,7 @@ def discover_fastagg(*, timeout: float = 5.0) -> dict[str, Any]:
         "errors": [],
     }
     if not base:
-        out["errors"].append("FASTAGG_URL/OLLAMA_HOST empty")
+        out["errors"].append("empty base url")
         return out
 
     with httpx.Client(timeout=timeout) as client:
@@ -66,17 +195,65 @@ def discover_fastagg(*, timeout: float = 5.0) -> dict[str, Any]:
                 code = code2
             else:
                 out["errors"].append(f"health unavailable code={code}")
-                # Still try tags for reachability
+                # Native Ollama: /api/tags is enough — synthesize an llm role (no auto-pull).
                 tcode, tags = _get_json(client, f"{base}/api/tags")
                 out["reachable"] = tcode is not None and tcode < 500
+                models: list[str] = []
                 if isinstance(tags, dict):
-                    out["models"] = [m.get("name") for m in (tags.get("models") or []) if isinstance(m, dict)]
+                    models = [
+                        m.get("name")
+                        for m in (tags.get("models") or [])
+                        if isinstance(m, dict) and m.get("name")
+                    ]
+                    out["models"] = models
+                if out["reachable"] and models:
+                    settings = get_settings()
+                    preferred = settings.ollama_model
+                    model = preferred if preferred in models else models[0]
+                    out["ok"] = True
+                    out["backend_kind"] = "ollama"
+                    out["roles"] = {
+                        "llm": {
+                            "available": True,
+                            "state": "ready",
+                            "model": model,
+                            "effective_ctx": settings.ollama_context_length,
+                        }
+                    }
                 return out
 
         out["reachable"] = True
         out["ok"] = bool(health.get("ok", True))
         out["health"] = health
-        out["roles"] = health.get("roles") or {}
+        roles = health.get("roles") or {}
+        # Ollama may answer /api/health without fastagg roles — fall back to tags.
+        if not isinstance(roles, dict) or not roles:
+            tcode, tags = _get_json(client, f"{base}/api/tags")
+            models = []
+            if isinstance(tags, dict):
+                models = [
+                    m.get("name")
+                    for m in (tags.get("models") or [])
+                    if isinstance(m, dict) and m.get("name")
+                ]
+                out["models"] = models
+            if models:
+                settings = get_settings()
+                preferred = settings.ollama_model
+                model = preferred if preferred in models else models[0]
+                out["backend_kind"] = "ollama"
+                roles = {
+                    "llm": {
+                        "available": True,
+                        "state": "ready",
+                        "model": model,
+                        "effective_ctx": settings.ollama_context_length,
+                    }
+                }
+            out["roles"] = roles
+        else:
+            out["roles"] = roles
+            out["backend_kind"] = "fastagg"
         out["queue"] = health.get("queue")
         out["ports"] = health.get("ports")
         out["version"] = health.get("fastagg_version") or health.get("version")
@@ -91,6 +268,42 @@ def discover_fastagg(*, timeout: float = 5.0) -> dict[str, Any]:
             out["v1_models"] = v1.get("data") or v1.get("models") or []
 
     return out
+
+
+def discover_fastagg(*, timeout: float = 5.0) -> dict[str, Any]:
+    """Read live LLM profile. Prefer reachable fastagg; else native/compose Ollama. Never auto-starts Ollama."""
+
+    settings = get_settings()
+    fa = (getattr(settings, "fastagg_url", None) or "").rstrip("/")
+    oh = (settings.ollama_host or "").rstrip("/")
+    candidates: list[str] = []
+    for c in (fa, oh, _COMPOSE_OLLAMA_URL):
+        if c and c not in candidates:
+            candidates.append(c)
+    if not candidates:
+        return {
+            "base_url": "",
+            "ok": False,
+            "reachable": False,
+            "fetched_at": time.time(),
+            "health": None,
+            "roles": {},
+            "queue": None,
+            "ports": None,
+            "version": None,
+            "models": [],
+            "errors": ["FASTAGG_URL/OLLAMA_HOST empty"],
+        }
+
+    last: dict[str, Any] | None = None
+    for base in candidates:
+        disc = _discover_at(base, timeout=timeout)
+        last = disc
+        if disc.get("reachable") and (disc.get("ok") or disc.get("models") or disc.get("roles")):
+            return disc
+        if disc.get("reachable") and disc.get("ok"):
+            return disc
+    return last or _discover_at(candidates[0], timeout=timeout)
 
 
 def resource_profile_from_discovery(disc: dict[str, Any]) -> dict[str, Any]:

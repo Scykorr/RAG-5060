@@ -13,7 +13,7 @@ for i in 1 2 3 4 5; do
   sleep $((10 * i))
 done
 
-sudo /usr/bin/docker compose --profile core up -d --force-recreate ollama
+sudo /usr/bin/docker compose --profile ollama up -d --force-recreate ollama
 sleep 5
 sudo /usr/bin/docker compose --profile core ps
 echo "=== ollama version ==="

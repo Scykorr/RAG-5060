@@ -87,21 +87,12 @@ def _active_collection_name() -> str:
         return get_settings().qdrant_collection
 
 
-def _llm_backend(ollama_host: str) -> str:
-    host = (ollama_host or "").lower()
-    settings = get_settings()
-    if getattr(settings, "fastagg_url", None):
-        return "fastagg"
-    if "11435" in host or "fastagg" in host or "host.docker.internal" in host:
-        return "fastagg"
-    if "ollama" in host:
-        return "ollama"
-    return "unknown"
-
-
 @app.get("/api/health")
 def health():
     settings = get_settings()
+    from apps.api.services.capabilities.discover import resolve_llm_backend_status
+
+    backend = resolve_llm_backend_status(timeout=2.0)
     llm_status = {"available": None, "degraded": False}
     emb_status = {"available": None, "degraded": False, "mode": "unknown"}
     policy = {}
@@ -132,15 +123,30 @@ def health():
     except Exception as exc:  # noqa: BLE001
         degradation = [f"capabilities_error:{type(exc).__name__}"]
 
-    # API liveness stays "ok" when process is up; role loss is reported in llm/embeddings/degradation.
-    overall = "degraded" if "aggregator_unreachable" in degradation else "ok"
+    for w in backend.get("warnings") or []:
+        if w not in degradation:
+            degradation.append(w)
+    if backend.get("llm_backend") == "none" and "llm_unavailable" not in degradation:
+        degradation.append("llm_unavailable")
+
+    # Process is always ready; missing LLM → degraded + hint (search/extractive still work).
+    # VRAM contention warning alone does not force degraded when fastagg serves LLM.
+    overall = "ok"
+    if backend.get("llm_backend") == "none" or "aggregator_unreachable" in degradation:
+        overall = "degraded"
 
     return {
         "status": overall,
         "ready": True,
-        "llm_backend": _llm_backend(settings.ollama_host),
+        "llm_backend": backend.get("llm_backend"),
+        "llm_backend_reason": backend.get("reason"),
+        "hints": backend.get("hints") or [],
+        "warnings": backend.get("warnings") or [],
+        "ollama_profile_active": bool(backend.get("ollama_profile_active")),
         "ollama_host": settings.ollama_host,
-        "fastagg_url": getattr(settings, "fastagg_url", None) or settings.ollama_host,
+        "fastagg_url": backend.get("fastagg_url")
+        or getattr(settings, "fastagg_url", None)
+        or settings.ollama_host,
         "ollama_model": settings.ollama_model,
         "llm": llm_status,
         "embeddings": emb_status,
@@ -197,12 +203,16 @@ async def ready() -> JSONResponse:
     except Exception as exc:  # noqa: BLE001
         checks["valkey"] = {"ok": False, "error": type(exc).__name__}
 
+    from apps.api.services.capabilities.discover import resolve_llm_backend_status
+
+    backend = resolve_llm_backend_status(timeout=2.0)
     required = ("postgres", "valkey", "qdrant")
     all_ok = all(bool(checks.get(k, {}).get("ok")) for k in required)
     payload = {
         "status": "ready" if all_ok else "degraded",
         "ready": all_ok,
-        "llm_backend": _llm_backend(settings.ollama_host),
+        "llm_backend": backend.get("llm_backend"),
+        "hints": backend.get("hints") or [],
         "checks": checks,
     }
     return JSONResponse(
