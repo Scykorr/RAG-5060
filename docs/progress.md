@@ -1,3 +1,10 @@
+## 2026-12-02 — L1g quality gate (placeholders, support, catalog, gold)
+
+- Artifacts `artifacts/20261202-1225-l1g/` (`REPORT.md`, `matrix-10q-after.json`, `accuracy.json`).
+- Policy `l1g-policy-v1`: scrub invalid `[n]`/OOR cites; truncate clip; blocking support/grounding; digit-anchor cross-lang; boilerplate demotion.
+- Catalog: `chehov`↔Chekhov; cycle «Герой нашего времени»; honest miss for Мёртвые души / Дуэль.
+- Gold matrix **10/10** on 1.5b via fastagg (UI `:28080`). No push.
+
 ## 2026-12-02 — L1f answer polish + fastagg embeddings + deploy path
 
 - Artifacts `artifacts/20261202-1211-l1f/` (REPORT, smoke/matrix metrics, doctor zip).
