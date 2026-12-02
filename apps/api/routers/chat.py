@@ -393,7 +393,7 @@ def _prompt_for_mode(mode: str, question: str, numbered: list[str], candidates: 
     if mode == "extractive":
         return (
             "Ответь короткой цитатой из источников, которая прямо отвечает на вопрос. "
-            "Если ответа нет — «не найдено в документах». Ссылки [n].\n"
+            "Если ответа нет — «не найдено в документах». Указывай номер выдержки в скобках.\n"
             f"Вопрос: {question}\n\nИсточники:\n{sources}"
         )
     if mode == "cloze":
@@ -527,6 +527,8 @@ def _list_author_works(
     """Catalog works for an author from document filenames (offline metadata)."""
     from sqlalchemy import or_
 
+    tokens = qi.author_filename_tokens(author_key) or [author_key.lower()]
+    name_filters = [DocumentVersion.original_name.ilike(f"%_{tok}_%") for tok in tokens]
     q = (
         db.query(DocumentVersion)
         .join(Document, Document.id == DocumentVersion.document_id)
@@ -535,7 +537,7 @@ def _list_author_works(
             Document.deleted_at.is_(None),
             Document.status != "deleted",
             Document.active_version_id == DocumentVersion.id,
-            DocumentVersion.original_name.ilike(f"%_{author_key}_%"),
+            or_(*name_filters),
         )
     )
     prefixes = [p.strip() for p in (filename_prefix or "").split(",") if p.strip()]
@@ -721,10 +723,11 @@ def chat(
     outcome = "partial"
 
     # Asked work not present in loaded corpus — honest refusal + nearest titles.
-    if intent.missing_work and intent.title:
+    if intent.missing_work:
         nearest = intent.nearest_works or []
+        shown = intent.title or "указанного произведения"
         lines = [
-            f"В загруженных документах произведения «{intent.title}» нет.",
+            f"В загруженных документах произведения «{shown}» нет.",
         ]
         if nearest:
             lines.append("Ближайшие по названию в корпусе:")
@@ -775,7 +778,9 @@ def chat(
         ]
         outcome = "answer" if works else "partial"
     else:
-        name_contains = f"_{intent.author_key}_" if intent.author_key else None
+        # Prefer filename transliteration token (chehov≠Chekhov) for ilike filter
+        _atok = (qi.author_filename_tokens(intent.author_key) or [None])[0]
+        name_contains = f"_{_atok}_" if _atok else None
         title_contains = intent.title
         # Multi-work compare: do not pin a single author filename filter.
         if "multi_work" in (intent.notes or []) or len(intent.work_keys or []) >= 2:
@@ -867,10 +872,15 @@ def chat(
             if effective_mode == "general" and intent.intent == "general" and "сравни" in body.question.lower():
                 strategy = "compare"
 
-            numbered = pack_sources_for_budget(chunks, budget_tokens=budget, chars_per_token=cpt, filenames=name_by_ver)
-            # Re-number citations to packed sources
+            numbered, packed_chunks = pack_sources_for_budget(
+                chunks,
+                budget_tokens=budget,
+                chars_per_token=cpt,
+                filenames=name_by_ver,
+                return_chunks=True,
+            )
+            # Re-number citations to packed (non-boilerplate) sources
             citations = []
-            packed_chunks = chunks[: len(numbered)]
             for i, ch in enumerate(packed_chunks, start=1):
                 pref = None
                 if isinstance(ch.metadata_json, dict):
@@ -897,7 +907,7 @@ def chat(
 
             def _extractive_fallback() -> str:
                 quality_meta["generation_path"] = "honest_extractive"
-                return honest_extractive(numbered, chunks=packed_chunks)
+                return honest_extractive(numbered, chunks=packed_chunks, question=body.question)
 
             def _gen_checked(prompt: str, sources: list[str] | None = None, question: str | None = None) -> str:
                 src = sources if sources is not None else numbered
@@ -922,14 +932,19 @@ def chat(
                     dedup_n = int(pol.get("sentence_dedup_ngram") or 4)
                     max_cites = int(pol.get("max_citations_per_sentence") or 2)
                     cite_ov = float(pol.get("citation_token_overlap_min") or 0.12)
+                    min_ground = float(pol.get("min_grounded_sentence_ratio") or 0.5)
+                    sent_tok = float(pol.get("sentence_support_token_min") or cite_ov)
                 except Exception:  # noqa: BLE001
                     copy_n, copy_r, min_sup_f = 8, 0.35, 0.3
                     dedup_ov, dedup_n, max_cites, cite_ov = 0.72, 4, 2, 0.12
+                    min_ground, sent_tok = 0.5, 0.15
                 polish_kw = dict(
                     dedup_overlap=dedup_ov,
                     dedup_ngram=dedup_n,
                     max_citations_per_sentence=max_cites,
                     citation_token_overlap_min=cite_ov,
+                    min_grounded_ratio=min_ground,
+                    sentence_support_token_min=sent_tok,
                 )
                 try:
                     gen = generate_rag(
@@ -941,6 +956,9 @@ def chat(
                     raw = gen.get("text") or ""
                     quality_meta["endpoint"] = gen.get("endpoint")
                     quality_meta["raw_preview"] = (gen.get("raw") or "")[:600]
+                    quality_meta["truncation"] = gen.get("truncated")
+                    if (gen.get("truncated") or {}).get("truncated") and not (raw or "").strip():
+                        return _extractive_fallback()
                 except Exception as exc:  # noqa: BLE001
                     raise HTTPException(status_code=503, detail=f"LLM unavailable: {exc}") from exc
                 gate = validate_answer(
@@ -957,8 +975,11 @@ def chat(
                 quality_meta["polish"] = gate.get("polish")
                 quality_meta["citation_labels"] = gate.get("citation_labels")
                 if gate.get("refuse"):
-                    if packed_chunks and "honest_not_found" not in (gate.get("reasons") or []):
-                        return _extractive_fallback()
+                    # L1g: below support → try honest extractive before hard not_found
+                    if packed_chunks:
+                        fb = _extractive_fallback()
+                        if fb and "не найдено" not in (fb or "").lower():
+                            return fb
                     quality_meta["generation_path"] = "honest_not_found"
                     return "не найдено в документах"
                 if gate.get("ok"):

@@ -12,6 +12,33 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+# Canonical author_key → filename tokens (transliteration variants in classic_* names)
+AUTHOR_FILENAME_TOKENS: dict[str, tuple[str, ...]] = {
+    "Chekhov": ("chehov", "chekhov"),
+    "Dostoevsky": ("dostoevsky", "dostoevskiy"),
+    "Tolstoy": ("tolstoy", "tolstoj"),
+    "Pushkin": ("pushkin",),
+    "Lermontov": ("lermontov",),
+    "Gogol": ("gogol",),
+    "Turgenev": ("turgenev",),
+    "Nekrasov": ("nekrasov",),
+    "Fet": ("fet",),
+    "Tyutchev": ("tyutchev",),
+}
+
+
+def author_filename_tokens(author_key: str | None) -> list[str]:
+    """Tokens that appear between underscores in classic_* filenames for an author."""
+    if not author_key:
+        return []
+    canon = AUTHOR_FILENAME_TOKENS.get(author_key) or AUTHOR_FILENAME_TOKENS.get(
+        author_key[:1].upper() + author_key[1:].lower()
+    )
+    if canon:
+        return list(dict.fromkeys([*(canon), author_key.lower()]))
+    return [author_key.lower()]
+
+
 # RU surface forms → Latin author token used in classic_* filenames
 AUTHOR_ALIASES: dict[str, str] = {
     "пушкин": "Pushkin",
@@ -81,8 +108,9 @@ _CATALOG_RE = re.compile(
     re.I,
 )
 _OVERVIEW_RE = re.compile(
-    r"(творчеств|о\s+писател|что\s+(можно\s+)?сказать|расскажи\s+о|"
-    r"характеристик|стиль|особенност|биограф|кто\s+такой|о\s+автор)",
+    r"(творчеств|о\s+писател|что\s+(можно\s+)?сказать|расскажи\s+о\s+(творчеств|писател|автор)|"
+    r"характеристик\s+творчеств|стиль\s+писател|особенност\s+творчеств|биограф|"
+    r"о\s+автор)",
     re.I,
 )
 _SUMMARY_RE = re.compile(
@@ -173,9 +201,12 @@ def parse_title_from_filename(name: str) -> str:
     # drop fragment suffixes
     base = re.sub(r"__фрагмент_\d+.*$", "", base, flags=re.I)
     parts = base.split("_")
-    # classic, NNNN, Author, Title...
-    if len(parts) >= 4 and parts[0].lower().startswith("classic"):
-        title_parts = parts[3:]
+    # classic_NNNN_Author_Title…  OR  classic_Author_Title…
+    if len(parts) >= 3 and parts[0].lower().startswith("classic"):
+        if parts[1].isdigit() and len(parts) >= 4:
+            title_parts = parts[3:]
+        else:
+            title_parts = parts[2:]
         return " ".join(title_parts).replace("  ", " ").strip(" _")
     # prefix_Author_Title
     if len(parts) >= 3:
@@ -204,12 +235,26 @@ def analyze_query(
         pass
 
     author_ru, author_key = detect_author(q)
-    title = extract_quoted_title(q)
+    quoted = extract_quoted_title(q)
+    title = quoted
     qn = _norm(q)
     want_ending = bool(re.search(r"(чем\s+заканчив|концовк|финал|чем\s+кончает|последн(яя|ие)\s+глав)", qn))
+    existence_ask = bool(re.search(r"(есть ли|нет ли|в корпус|в загружен)", qn))
 
     want_titles = bool(re.search(r"(назван|список|перечисл|вывед|какие)", qn))
     want_count = bool(re.search(r"(сколько|число|количество|кол-во)", qn))
+
+    # «Есть ли Мёртвые души в корпусе?» → treat phrase as title for catalog match
+    if not title and existence_ask:
+        m_ex = re.search(
+            r"(?:есть ли|нет ли)\s+(.+?)(?:\s+в\s+(?:корпус\w*|баз\w*|загружен\w*)|\s*\?|$)",
+            qn,
+        )
+        if m_ex:
+            cand = m_ex.group(1).strip(" «»\"'")
+            cand = re.sub(r"\s+(ли|же)$", "", cand).strip()
+            if len(cand) >= 4 and not re.search(r"^(произведен|рассказ|роман|повесть)$", cand):
+                title = cand
 
     work_stem: str | None = None
     work_stems: list[str] = []
@@ -228,12 +273,20 @@ def analyze_query(
             )
 
             index = get_work_index(db, tenant_id)
-            matches, nearest = match_works_in_question(
-                q,
-                index,
-                quoted_title=title,
-                author_key=author_key,
-            )
+            # Latin/digit technical queries (invoices, IDs) — do not bind to literary works.
+            mostly_latin = bool(re.search(r"[A-Za-z]", q)) and not re.search(r"[А-Яа-яЁё]", q)
+            if mostly_latin and re.search(r"\d", q):
+                notes.append("skip_work_index_latin_numeric")
+                matches, nearest = [], []
+            else:
+                # Existence / quoted title → strict title match; else free character/title scan
+                strict_title = title if (quoted or existence_ask) else None
+                matches, nearest = match_works_in_question(
+                    q,
+                    index,
+                    quoted_title=strict_title,
+                    author_key=author_key,
+                )
             if matches:
                 work_stems = expand_stems_from_matches(matches)
                 work_keys = [m.work_key for m in matches]
@@ -248,7 +301,8 @@ def analyze_query(
                 authors.discard("")
                 if len(authors) >= 2 or len(matches) >= 2:
                     notes.append("multi_work")
-            elif title:
+            elif title or existence_ask:
+                # Existence / titled ask with no corpus hit → honest miss (+ nearest list)
                 missing_work = True
                 nearest_works = [n.to_dict() for n in nearest]
                 notes.append("work_missing_from_corpus")
@@ -273,7 +327,7 @@ def analyze_query(
             base["notes"] = list(notes) + list(kwargs.get("notes") or [])
         return QueryIntent(**base)
 
-    if author_key and (_CATALOG_RE.search(q) or want_count or want_titles) and not title:
+    if author_key and (_CATALOG_RE.search(q) or want_count or want_titles) and not quoted:
         return QueryIntent(
             intent="catalog",
             author_ru=author_ru,
@@ -291,10 +345,15 @@ def analyze_query(
             notes=["missing_work"],
         )
 
-    if title and (_SUMMARY_RE.search(q) or re.search(r"(изложен|перескаж|о\s+ч[её]м)", qn)):
-        return _with_work(intent="summarize", confidence=0.88, notes=["summary_of_title"])
-
-    if author_key and _OVERVIEW_RE.search(q) and not title and not work_stem:
+    # Author overview beats accidental character/work binding («творчество Пушкина»).
+    if (
+        author_key
+        and _OVERVIEW_RE.search(q)
+        and not quoted
+        and not existence_ask
+        and not want_ending
+        and not (title and (_SUMMARY_RE.search(q) or re.search(r"(изложен|перескаж|о\s+ч[её]м)", qn)))
+    ):
         return QueryIntent(
             intent="author_overview",
             author_ru=author_ru,
@@ -302,6 +361,9 @@ def analyze_query(
             confidence=0.85,
             notes=["author_overview"],
         )
+
+    if title and (_SUMMARY_RE.search(q) or re.search(r"(изложен|перескаж|о\s+ч[её]м)", qn)):
+        return _with_work(intent="summarize", confidence=0.88, notes=["summary_of_title"])
 
     if (title or work_stem) and not _CATALOG_RE.search(q):
         if want_ending:
@@ -332,7 +394,7 @@ def prompt_for_intent(intent: QueryIntent, question: str, numbered: list[str]) -
             f"Ты локальный литературоведческий ассистент. Вопрос о творчестве: {who}.\n"
             "Ответь по-русски, опираясь ТОЛЬКО на приведённые фрагменты из корпуса.\n"
             "Кратко (6–12 предложений): темы, стиль, характерные мотивы, опираясь на цитаты.\n"
-            "Не выдумывай биографию и факты вне источников. Цитируй [n].\n"
+            "Не выдумывай биографию и факты вне источников. Указывай номер выдержки в скобках.\n"
             "Если фрагментов мало — скажи, что известно только по имеющимся текстам.\n"
             "think=false.\n\n"
             f"Вопрос: {question}\n\nИсточники:\n{sources}"
@@ -342,7 +404,7 @@ def prompt_for_intent(intent: QueryIntent, question: str, numbered: list[str]) -
         return (
             f"Составь краткое изложение произведения «{title}» по-русски.\n"
             "Используй ТОЛЬКО источники ниже (фрагменты корпуса). 5–10 предложений.\n"
-            "Не добавляй сцены, которых нет в тексте. Цитируй [n] где уместно.\n"
+            "Не добавляй сцены, которых нет в тексте. Указывай номер выдержки в скобках где уместно.\n"
             "Если текста недостаточно для полного изложения — так и напиши и изложи доступное.\n"
             "think=false.\n\n"
             f"Вопрос: {question}\n\nИсточники:\n{sources}"
@@ -350,12 +412,12 @@ def prompt_for_intent(intent: QueryIntent, question: str, numbered: list[str]) -
     if intent.intent == "extractive":
         return (
             "Ответь КОРОТКОЙ цитатой или точным фактом из источников.\n"
-            "Без выдумок. Если нет в источниках — «не найдено в документах». [n]. think=false.\n\n"
+            "Без выдумок. Если нет в источниках — «не найдено в документах». think=false.\n\n"
             f"Вопрос: {question}\n\nИсточники:\n{sources}"
         )
     return (
         "Ты локальный RAG-ассистент. Отвечай по-русски только по источникам.\n"
-        "Учитывай тип вопроса (факт / обзор / пересказ). Цитируй [n]. think=false.\n"
+        "Учитывай тип вопроса (факт / обзор / пересказ). Номер выдержки в скобках. think=false.\n"
         "Если ответа нет — «не найдено в документах».\n\n"
         f"Вопрос: {question}\n\nИсточники:\n{sources}"
     )

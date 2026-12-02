@@ -359,6 +359,73 @@ def build_work_index(db: Session, tenant_id: uuid.UUID | None = None) -> dict[st
                 entry.title = meta_title
                 entry.title_variants = _title_variants(meta_title)
 
+    # Known multi-file cycles: expose a single searchable title without hardcoding
+    # every corpus — only attach when chapter files are actually present.
+    _CYCLES = (
+        {
+            "title": "Герой нашего времени",
+            "author_keys": {"lermontov"},
+            "part_stems": {
+                "bela",
+                "maksim",
+                "maksimych",
+                "taman",
+                "knyazhna",
+                "meri",
+                "fatalist",
+            },
+            "min_parts": 3,
+            "characters": ["печорин", "pechorin"],
+        },
+    )
+    for cycle in _CYCLES:
+        parts: list[WorkEntry] = []
+        for entry in by_key.values():
+            ak = _norm(entry.author_key or "")
+            if ak not in cycle["author_keys"]:
+                continue
+            stems = {_norm(s.replace("_", " ")) for s in entry.filename_stems}
+            stems |= {_norm(p) for fn in entry.filenames for p in re.split(r"[_\s]+", fn.lower())}
+            if stems & set(cycle["part_stems"]):
+                parts.append(entry)
+        if len(parts) < int(cycle["min_parts"]):
+            continue
+        auth = parts[0].author_key or "Lermontov"
+        key = _work_key(auth, cycle["title"], ["geroy", "nashego", "vremeni"])
+        if key in by_key:
+            continue
+        syn = WorkEntry(
+            work_key=key,
+            title=cycle["title"],
+            author_key=auth,
+            filename_stems=[],
+            filenames=[],
+            version_ids=[],
+            title_variants=_title_variants(cycle["title"]),
+            character_tokens=list(cycle["characters"]),
+            text_phrases=_title_variants(cycle["title"]),
+        )
+        for p in parts:
+            for s in p.filename_stems:
+                if s not in syn.filename_stems:
+                    syn.filename_stems.append(s)
+            for fn in p.filenames:
+                if fn not in syn.filenames:
+                    syn.filenames.append(fn)
+            for vid in p.version_ids:
+                if vid not in syn.version_ids:
+                    syn.version_ids.append(vid)
+            for c in p.character_tokens:
+                if c not in syn.character_tokens:
+                    syn.character_tokens.append(c)
+            # Also let chapter entries respond to the cycle title
+            for tv in syn.title_variants:
+                if tv not in p.title_variants:
+                    p.title_variants.append(tv)
+                if tv not in p.text_phrases:
+                    p.text_phrases.append(tv)
+        by_key[key] = syn
+
     return by_key
 
 
@@ -397,7 +464,9 @@ def _score_title(query_norm: str, entry: WorkEntry) -> float:
     variants = list(entry.title_variants or [_norm(entry.title)])
     variants.extend(entry.text_phrases or [])
     for var in variants:
-        if var and var in query_norm:
+        # Require longer literal spans — short stems like «анч» sit inside
+        # «заканчивается» and falsely outrank «Евгений Онегин».
+        if var and len(var) >= 5 and var in query_norm:
             best = max(best, 1.0)
         if query_norm and var and query_norm in var and len(query_norm) >= 8:
             best = max(best, 0.95)
@@ -427,10 +496,27 @@ def _score_title(query_norm: str, entry: WorkEntry) -> float:
 
 def _score_character(query_norm: str, entry: WorkEntry) -> float:
     best = 0.0
+    # Do not treat the work's author surname as a "character" hit (Пушкин in meta
+    # tokens would otherwise bind every Pushkin file to «творчество Пушкина»).
+    author_block = {_norm(entry.author_key or ""), _translit(_norm(entry.author_key or ""))}
+    author_block |= {
+        "пушкин",
+        "пушкина",
+        "лермонтов",
+        "лермонтова",
+        "толстой",
+        "толстого",
+        "гоголь",
+        "гоголя",
+        "чехов",
+        "чехова",
+    }
     for ch in entry.character_tokens or []:
         cn = _norm(ch)
         # Skip noisy banner/meta tokens
         if len(cn) < 5 or cn in _STOP:
+            continue
+        if cn in author_block or _translit(cn) in author_block:
             continue
         if re.search(r"(автор|источник|жанр|wikisource|часть|глава)", cn):
             continue
@@ -584,12 +670,20 @@ def match_works_in_question(
 
     nearest: list[WorkMatch] = []
     if quoted_title and not matches:
-        # nearest by title score only
+        # nearest by title score only (include weak partials for honest suggestions)
         near_scored: list[WorkMatch] = []
+        qt = _norm(quoted_title)
         for entry in index.values():
-            ts = _score_title(_norm(quoted_title), entry)
+            ts = _score_title(qt, entry)
             if ts <= 0:
-                continue
+                # soft: shared stem with multi-token title
+                qst = {_stem(t) for t in _tokens(qt)}
+                est = {_stem(t) for t in _tokens(entry.title)}
+                inter = len(qst & est)
+                if inter:
+                    ts = 0.15 * inter
+                else:
+                    continue
             near_scored.append(
                 WorkMatch(
                     work_key=entry.work_key,

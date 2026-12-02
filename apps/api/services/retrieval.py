@@ -193,6 +193,17 @@ def lexical_rank_ids(
         params["lim"] = int(max(10, min(scan, limit * 8)))
         rows = db.execute(text(sql), params).fetchall()
         ids = [uuid.UUID(str(r[0])) for r in rows]
+        # Cross-lang: plainto AND fails when EN labels are absent from RU docs.
+        # Re-query long digit anchors alone and prepend those hits.
+        digit_anchors = re.findall(r"\d{4,}", focus or "")
+        if digit_anchors:
+            dparams = dict(params)
+            dparams["q"] = " ".join(digit_anchors)[:500]
+            drows = db.execute(text(sql), dparams).fetchall()
+            dids = [uuid.UUID(str(r[0])) for r in drows]
+            if dids:
+                seen = set(dids)
+                ids = dids + [i for i in ids if i not in seen]
         if ids:
             return ids
     except Exception:
@@ -323,6 +334,14 @@ def hybrid_retrieve(
         lex_w = 1.0
     elif mode in {"hybrid", "dense", "vector"} and vec_w <= 0:
         pass
+    # Cross-lang technical asks (EN labels + shared digits): lean on lexical anchors —
+    # dense bge-m3 alone often ranks unrelated RU prose above the invoice chunk.
+    q_raw = question or ""
+    digit_anchors = re.findall(r"\d{4,}", q_raw)
+    mostly_latin = bool(re.search(r"[A-Za-z]", q_raw)) and not re.search(r"[А-Яа-яЁё]", q_raw)
+    if mostly_latin and digit_anchors and vec_w > 0:
+        lex_w = max(lex_w, 0.72)
+        vec_w = max(0.0, 1.0 - lex_w)
     rerank_mode = policy.get("rerank_mode") or "heuristic"
 
     stems = [s.lower() for s in (work_stems or []) if s]
@@ -364,6 +383,37 @@ def hybrid_retrieve(
     chunks = db.query(Chunk).filter(Chunk.id.in_(top_ids)).all()
     by_id = {c.id: c for c in chunks}
     ordered = [by_id[i] for i in top_ids if i in by_id]
+
+    # Promote chunks that literally contain long digit anchors from the query
+    if digit_anchors:
+        def _has_anchor(c: Chunk) -> bool:
+            t = c.text or ""
+            return any(d in t for d in digit_anchors)
+
+        anchored = [c for c in ordered if _has_anchor(c)]
+        if not anchored:
+            for lid in lex_ids:
+                ch = by_id.get(lid)
+                if ch is None:
+                    row = db.query(Chunk).filter(Chunk.id == lid).first()
+                    if row:
+                        by_id[lid] = row
+                        ch = row
+                if ch is not None and _has_anchor(ch):
+                    anchored.append(ch)
+        if anchored:
+            rest = [c for c in ordered if c.id not in {a.id for a in anchored}]
+            ordered = anchored + rest
+
+    # Demote/drop navigation boilerplate (wikisource TOC, «Дата создания», …)
+    try:
+        from apps.api.services.answer_guard import is_boilerplate_text
+
+        primary = [c for c in ordered if not is_boilerplate_text(c.text or "")]
+        if primary:
+            ordered = primary
+    except Exception:  # noqa: BLE001
+        pass
 
     # Work binding: restrict to matching filenames; also pull work-scoped candidates
     # so multi-file novels are not limited to whatever FTS returned first.
