@@ -48,8 +48,13 @@ function Invoke-RagCompose {
         Push-Location $RagRoot
         try {
             $argv = @("compose") + $files + $ComposeArgs
-            & docker @argv
-            if ($LASTEXITCODE -ne 0) { throw "docker compose завершился с кодом $LASTEXITCODE" }
+            # docker compose prints progress to stderr; do not treat as terminating error
+            $prevEa = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            & docker @argv 2>&1 | ForEach-Object { Write-Host $_ }
+            $code = $LASTEXITCODE
+            $ErrorActionPreference = $prevEa
+            if ($code -ne 0) { throw "docker compose завершился с кодом $code" }
         } finally { Pop-Location }
     } else {
         $wsl = ConvertTo-WslPath $RagRoot
@@ -200,6 +205,113 @@ function Wait-HttpOk {
         } catch { Start-Sleep -Seconds 2 }
     }
     return $false
+}
+
+function Wait-RagHealthy {
+    <#
+      Wait until nginx proxies /api/health with ready=true (tolerates 502 right after recreate).
+    #>
+    param([string]$UiBase, [int]$TimeoutSec = 240)
+    $url = "$($UiBase.TrimEnd('/'))/api/health"
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    while ((Get-Date) -lt $deadline) {
+        try {
+            $r = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 5
+            if ($r.StatusCode -ge 200 -and $r.StatusCode -lt 300) {
+                try {
+                    $j = $r.Content | ConvertFrom-Json
+                    if ($j.ready -eq $true) { return $true }
+                } catch {
+                    return $true
+                }
+            }
+        } catch {
+            # 502/connection refused while nginx/api restart — keep retrying
+        }
+        Start-Sleep -Seconds 3
+    }
+    return $false
+}
+
+function Test-ExistingRagInstall {
+    param([string]$RagRoot)
+    $hit = @{
+        env = (Test-Path (Join-Path $RagRoot ".env"))
+        containers = $false
+        volumes = $false
+    }
+    try {
+        $ps = & docker ps -a --filter "name=rag5060" --format "{{.Names}}" 2>$null
+        $hit.containers = [bool]$ps
+    } catch {}
+    try {
+        $vols = & docker volume ls --format "{{.Name}}" 2>$null | Where-Object { $_ -like "rag5060_*" }
+        $hit.volumes = [bool]$vols
+    } catch {}
+    $hit.exists = [bool]($hit.env -or $hit.containers -or $hit.volumes)
+    return $hit
+}
+
+function Backup-ExistingRagInstall {
+    param(
+        [string]$RagRoot,
+        [hashtable]$ModeInfo,
+        [string]$UiBase = ""
+    )
+    $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+    $dest = Join-Path $RagRoot "backups\$stamp"
+    New-Item -ItemType Directory -Force -Path $dest | Out-Null
+    $manifest = [ordered]@{ started_at = (Get-Date).ToString("o"); dest = $dest; steps = @() }
+
+    # .env copy (secrets stay local under backups/)
+    $envPath = Join-Path $RagRoot ".env"
+    if (Test-Path $envPath) {
+        Copy-Item $envPath (Join-Path $dest "dotenv.env") -Force
+        $manifest.steps += "env_copied"
+    }
+
+    # pg_dump via running postgres container if present
+    try {
+        $pg = & docker ps --filter "name=rag5060-postgres" --format "{{.Names}}" 2>$null | Select-Object -First 1
+        if ($pg) {
+            $dump = Join-Path $dest "pg.dump"
+            & docker exec $pg pg_dump -U rag -d rag -Fc -f /tmp/rag.dump 2>$null
+            & docker cp "${pg}:/tmp/rag.dump" $dump 2>$null
+            if (Test-Path $dump) { $manifest.steps += "pg_dump" }
+        } else {
+            $manifest.steps += "pg_dump_skipped_no_container"
+        }
+    } catch {
+        $manifest.steps += "pg_dump_error:$($_.Exception.Message)"
+    }
+
+    # Qdrant collections snapshot via API (best-effort, no wipe)
+    try {
+        $qc = & docker ps --filter "name=rag5060-qdrant" --format "{{.Names}}" 2>$null | Select-Object -First 1
+        if ($qc) {
+            $cols = docker exec $qc wget -qO- http://127.0.0.1:6333/collections 2>$null
+            if (-not $cols) { $cols = docker exec $qc curl -fsS http://127.0.0.1:6333/collections 2>$null }
+            Set-Content (Join-Path $dest "qdrant-collections.json") -Value $cols -Encoding utf8
+            $manifest.steps += "qdrant_collections_listed"
+            # Create snapshots for each collection if API allows
+            try {
+                $parsed = $cols | ConvertFrom-Json
+                foreach ($name in @($parsed.result.collections.name)) {
+                    if (-not $name) { continue }
+                    docker exec $qc curl -fsS -X POST "http://127.0.0.1:6333/collections/$name/snapshots" 2>$null | Out-Null
+                }
+                $manifest.steps += "qdrant_snapshots_requested"
+            } catch {
+                $manifest.steps += "qdrant_snapshots_skipped"
+            }
+        }
+    } catch {
+        $manifest.steps += "qdrant_backup_error"
+    }
+
+    $manifest.finished_at = (Get-Date).ToString("o")
+    ($manifest | ConvertTo-Json -Depth 5) | Set-Content (Join-Path $dest "manifest.json") -Encoding utf8
+    return $dest
 }
 
 function Get-UiBase {

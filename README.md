@@ -36,6 +36,10 @@ Linux:
 
 Если fastagg недоступен и профиль ollama выключен — API **ready**, чат в режиме поиска/extractive; в `/api/health` есть `hints`. Автозапуска Ollama из кода нет.
 
+**Переменные:** в `.env` для режима fastagg задайте только `FASTAGG_URL=http://host.docker.internal:11435` (из контейнера нельзя `127.0.0.1`). `OLLAMA_HOST` оставляйте пустым, кроме профиля ollama. `EMBEDDING_URL` / `EMBEDDING_DEVICE` — только явный override; иначе эмбеддер/реранкер из ролей агрегатора.
+
+**Обновление поверх старой установки:** `install.ps1` сам делает бэкап (`backups/<дата>/`: `.env`, `pg_dump`, список коллекций Qdrant), стоп без `-v`. Схему БД не мигрирует автоматически. После смены embedding — `POST /api/reprocess` или `-ImportCorpus`. Чистый параллельный стек: `-ComposeProjectName rag5060clean`. `-SkipBackup` только явно.
+
 ## Обновление
 
 ```powershell

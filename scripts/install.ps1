@@ -11,6 +11,8 @@ param(
     [switch]$Force,
     [switch]$SkipBootstrap,
     [switch]$SkipSmoke,
+    [switch]$SkipBackup,
+    [string]$ComposeProjectName = "",
     [int]$UiPort = 0
 )
 
@@ -38,6 +40,10 @@ function Add-Check([string]$Name, [bool]$Ok, [string]$Detail) {
 Write-Host "=== RAG-5060 install ===" -ForegroundColor Cyan
 Write-Host "Корень: $root"
 Write-Host "Compose: $($mode.Mode)"
+if ($ComposeProjectName) {
+    $env:COMPOSE_PROJECT_NAME = $ComposeProjectName
+    Write-Host "COMPOSE_PROJECT_NAME=$ComposeProjectName (изолированный стек — основные volumes не трогаем)"
+}
 
 # --- preflight ---
 $dockerOk = Test-DockerComposeAvailable
@@ -46,6 +52,29 @@ if ($mode.Mode -eq "docker") {
     if (-not $dockerOk) { throw "Нужен Docker Desktop/Engine с docker compose, либо -ComposeMode wsl" }
 } else {
     Add-Check "compose_mode" $true "WSL distro=$($mode.Distro)"
+}
+
+# --- detect existing install (migration path) ---
+$existing = Test-ExistingRagInstall -RagRoot $root
+$report.existing = $existing
+if ($existing.exists) {
+    Add-Check "existing_install" $true ("env=$($existing.env); containers=$($existing.containers); volumes=$($existing.volumes)")
+    if (-not $SkipBackup) {
+        Write-Host "Обнаружена прежняя установка — бэкап .env / pg_dump / список коллекций Qdrant (без -v)…"
+        try {
+            $bak = Backup-ExistingRagInstall -RagRoot $root -ModeInfo $mode
+            Add-Check "backup" $true $bak
+            $report.backup = $bak
+            Write-Host "После старта: при смене embedding dim/модели — POST /api/reprocess или -ImportCorpus. Миграции схемы БД не запускаем автоматически."
+        } catch {
+            Add-Check "backup" $false $_.Exception.Message
+            throw "Бэкап не удался: $($_.Exception.Message). Повторите или укажите -SkipBackup явно."
+        }
+    } else {
+        Add-Check "backup" $true "пропущен (-SkipBackup)"
+    }
+} else {
+    Add-Check "existing_install" $true "чистая установка"
 }
 
 $cFree = Get-FreeGb "C"
@@ -103,13 +132,17 @@ $overrides = @{
     "RAG_UI_PORT" = "$wantPort"
 }
 if ($fa -and -not $profiles.UseOllama) {
-    $overrides["OLLAMA_HOST"] = $fa.Url
-    $overrides["FASTAGG_URL"] = $fa.Url
+    # Core + fastagg: only FASTAGG_URL (host.docker.internal from контейнера, не 127.0.0.1)
+    $faUrl = $fa.Url -replace "127\.0\.0\.1", "host.docker.internal" -replace "localhost", "host.docker.internal"
+    $overrides["FASTAGG_URL"] = $faUrl
+    $overrides["OLLAMA_HOST"] = ""
+    $overrides["EMBEDDING_URL"] = ""
 } elseif ($profiles.UseOllama -and -not $fa) {
     $overrides["OLLAMA_HOST"] = "http://ollama:11434"
+    $overrides["FASTAGG_URL"] = ""
 } elseif ($fa) {
-    $overrides["OLLAMA_HOST"] = $fa.Url
-    $overrides["FASTAGG_URL"] = $fa.Url
+    $faUrl = $fa.Url -replace "127\.0\.0\.1", "host.docker.internal" -replace "localhost", "host.docker.internal"
+    $overrides["FASTAGG_URL"] = $faUrl
 }
 if (-not $hadEnv) {
     $overrides["POSTGRES_PASSWORD"] = New-RandomSecret 20
@@ -145,11 +178,12 @@ if (-not $SkipBootstrap -and $fa) {
 
 # --- compose up --build (idempotent, no volume wipe, Ollama only with profile) ---
 $composeArgs = @($profiles.Args) + @("up", "-d", "--build")
-Write-Host ("docker compose {0} (данные volumes не удаляем)…" -f ($composeArgs -join " "))
+Write-Host ("docker compose {0} (данные volumes не удаляем, без prune)…" -f ($composeArgs -join " "))
 Invoke-RagCompose -RagRoot $root -ModeInfo $mode -ComposeArgs $composeArgs
 $ui = "http://127.0.0.1:$wantPort"
 $healthUrl = "$ui/api/health"
-$ready = Wait-HttpOk -Url $healthUrl -TimeoutSec 240
+Write-Host "Ожидание nginx+api healthy (ретраи на 502)…"
+$ready = Wait-RagHealthy -UiBase $ui -TimeoutSec 300
 Add-Check "api_health" $ready $healthUrl
 if (-not $ready) { throw "API не стал ready: $healthUrl" }
 try {
