@@ -1,3 +1,10 @@
+## 2026-12-02 — L1i Setup.exe (Inno) + GitHub Releases
+
+- Artifacts `artifacts/20261202-1321-l1i/` (`REPORT.md`, `fastagg-installer-notes.md`).
+- `packaging/rag5060.iss` + `build-installer.ps1`; workflow `rag-windows-installer.yml`; `VERSION=0.2.0`.
+- `update.ps1`; health `version`; catalog/prompt human titles (Чехов / Дама с собачкой).
+- Tag `v0.2.0` triggers Release with Setup.exe + SHA256SUMS.
+
 ## 2026-12-02 — L1h Windows installer (root layout + inbox watcher)
 
 - Artifacts `artifacts/20261202-1010-l1h/REPORT.md` (+ tree of `D:\RAG5060-test`).

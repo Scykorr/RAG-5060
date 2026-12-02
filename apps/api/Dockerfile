@@ -23,7 +23,7 @@ RUN pip install --upgrade pip \
          pip install -r requirements.txt; \
        fi
 
-COPY pyproject.toml README.md ./
+COPY pyproject.toml README.md VERSION ./
 COPY apps ./apps
 COPY modules ./modules
 COPY rag ./rag

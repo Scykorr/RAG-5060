@@ -68,20 +68,37 @@ def pack_sources_for_budget(
         if filenames and getattr(ch, "version_id", None) in filenames:
             name = filenames[ch.version_id]
         pref = None
+        disp_title = None
         md = getattr(ch, "metadata_json", None)
         if isinstance(md, dict):
             pref = md.get("preferred_author_key")
-        label = source_label_from_filename(name, preferred_author=pref) if name else ""
+            disp_title = md.get("title") or md.get("work_title") or md.get("display_title")
         body = (getattr(ch, "text", None) or str(ch)).strip()
         if is_boilerplate_text(body):
             continue
         lines = [ln for ln in body.splitlines() if ln.strip() and not _BOILERPLATE_LINE.search(ln)]
+        # Capture first markdown/heading title before stripping meta banners
+        heading = None
+        for ln in lines[:5]:
+            m = re.match(r"^#\s*(.+)$", ln.strip())
+            if m and not re.search(r"автор:|источник:|wikisource|жанр:", m.group(1), flags=re.I):
+                heading = m.group(1).strip()
+                break
         while lines and (
             lines[0].lstrip().startswith("#")
             or re.search(r"автор:|источник:|wikisource|произведение|жанр:", lines[0], flags=re.I)
         ):
             lines.pop(0)
         body = "\n".join(lines).strip()[:1100]
+        label = (
+            source_label_from_filename(
+                name,
+                preferred_author=pref,
+                display_title=disp_title or heading,
+            )
+            if name
+            else ""
+        )
         if len(body) < 40:
             continue
         n += 1

@@ -1,0 +1,103 @@
+name: RAG5060 Windows installer
+
+on:
+  pull_request:
+  push:
+    branches: [main, master, feature/document-graph]
+    tags: ["v*"]
+
+jobs:
+  package:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Stamp version
+        shell: pwsh
+        run: |
+          $ver = (Get-Content VERSION -Raw).Trim()
+          $run = "${{ github.run_number }}"
+          $file = "$ver+$run"
+          $parts = @($ver -split '[^0-9]' | Where-Object { $_ -ne '' })
+          while ($parts.Count -lt 4) { $parts += '0' }
+          $quad = ($parts[0..3] -join '.')
+          "RAG_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "RAG_VERSION_FULL=$file" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "RAG_VERSION_QUAD=$quad" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "RAG_SETUP_NAME=RAG5060-Setup-$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "ver=$ver full=$file quad=$quad"
+
+      - name: PowerShell script lint (parse)
+        shell: pwsh
+        run: |
+          $files = @(
+            "scripts\start.ps1",
+            "scripts\update.ps1",
+            "scripts\uninstall.ps1",
+            "scripts\_rag5060-common.ps1",
+            "packaging\build-installer.ps1",
+            "packaging\stage-app.ps1",
+            "packaging\install-from-setup.ps1"
+          )
+          foreach ($f in $files) {
+            $errs = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errs)
+            if ($errs) { $errs | ForEach-Object { Write-Error $_ }; throw "Parse failed: $f" }
+            Write-Host "OK $f"
+          }
+
+      - name: Docker compose config
+        shell: pwsh
+        run: |
+          if (Get-Command docker -ErrorAction SilentlyContinue) {
+            docker compose -f docker-compose.yml -f docker-compose.fastagg.yml -f docker-compose.bind.yml config | Out-Null
+            Write-Host "compose config OK"
+          } else {
+            Write-Host "docker not on runner PATH — skip compose config"
+          }
+
+      - name: Build API image (no push)
+        shell: pwsh
+        run: |
+          if (Get-Command docker -ErrorAction SilentlyContinue) {
+            docker build -f apps/api/Dockerfile -t rag5060-api:ci .
+          } else {
+            Write-Host "skip docker build"
+          }
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y
+
+      - name: Build Setup.exe
+        shell: pwsh
+        run: |
+          pwsh -ExecutionPolicy Bypass -File packaging/build-installer.ps1 -Version $env:RAG_VERSION -RunNumber "${{ github.run_number }}"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rag5060-windows-${{ env.RAG_VERSION }}
+          path: |
+            dist/installer/RAG5060-Setup-*.exe
+            dist/installer/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Release notes from CHANGELOG
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $notes = Get-Content CHANGELOG.md -Raw
+          $notes | Out-File -FilePath release-notes.md -Encoding utf8
+
+      - name: Attach to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/installer/RAG5060-Setup-*.exe
+            dist/installer/SHA256SUMS.txt
+          body_path: release-notes.md
+          draft: false
+          generate_release_notes: true

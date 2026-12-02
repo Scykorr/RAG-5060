@@ -1,51 +1,68 @@
-﻿# Обновление RAG-5060: git pull + rebuild + smoke. Volumes/данные не трогаем.
+﻿# Проверить GitHub Releases / локальный Setup.exe и запустить апгрейд (без -v).
 param(
-    [string]$RagPath = "",
-    [ValidateSet("", "docker", "wsl")]
-    [string]$ComposeMode = "",
-    [string]$Distro = "Ubuntu-24.04",
-    [string]$FastaggUrl = "",
-    [switch]$WithOllama,
-    [switch]$Force,
-    [switch]$SkipGitPull,
-    [switch]$SkipSmoke,
-    [switch]$RunMigrations
+    [string]$InstallRoot = "",
+    [string]$LocalSetup = "",
+    [string]$Repo = "Scykorr/RAG-5060",
+    [switch]$Offline
 )
 
+$ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "_rag5060-common.ps1")
-$root = Get-RagRoot -Hint $RagPath
-$mode = Resolve-ComposeMode -ComposeMode $ComposeMode -Distro $Distro
 
-Write-Host "=== RAG-5060 update ===" -ForegroundColor Cyan
-Write-Host "Данные volumes сохраняются. Wipe/удаление коллекций НЕ выполняется."
-
-if (-not $SkipGitPull) {
-    Push-Location $root
+if (-not $InstallRoot) {
     try {
-        git pull --ff-only
-        if ($LASTEXITCODE -ne 0) { throw "git pull --ff-only не удался (есть локальные коммиты/конфликт?)" }
-    } finally { Pop-Location }
-} else {
-    Write-Host "git pull пропущен"
+        $InstallRoot = (Get-ItemProperty -Path "HKLM:\Software\RAG5060" -ErrorAction Stop).InstallDir
+    } catch {
+        $InstallRoot = "D:\RAG5060"
+    }
+}
+$app = Join-Path $InstallRoot "app"
+if (-not (Test-Path (Join-Path $app "docker-compose.yml"))) {
+    throw "Не найден установленный app в $app"
 }
 
-if ($RunMigrations) {
-    Write-Host "Миграции: в этом репозитории схема поднимается через init_db при старте API."
-    Write-Host "Отдельный migrate-runner не вызывается. Если нужны ручные SQL — согласуйте отдельно."
+$setup = $LocalSetup
+if (-not $setup -and -not $Offline) {
+    Write-Host "Запрос последнего релиза $Repo…"
+    try {
+        $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers @{ "User-Agent" = "RAG5060-update" }
+        $asset = $rel.assets | Where-Object { $_.name -like "RAG5060-Setup-*.exe" } | Select-Object -First 1
+        if (-not $asset) { throw "В релизе нет RAG5060-Setup-*.exe" }
+        $tmp = Join-Path $env:TEMP $asset.name
+        Write-Host "Скачиваю $($asset.browser_download_url)"
+        Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $tmp -UseBasicParsing
+        $sumsAsset = $rel.assets | Where-Object { $_.name -eq "SHA256SUMS.txt" } | Select-Object -First 1
+        if ($sumsAsset) {
+            $sumFile = Join-Path $env:TEMP "SHA256SUMS.txt"
+            Invoke-WebRequest -Uri $sumsAsset.browser_download_url -OutFile $sumFile -UseBasicParsing
+            $line = Get-Content $sumFile | Where-Object { $_ -match [regex]::Escape($asset.name) } | Select-Object -First 1
+            if ($line) {
+                $expect = ($line -split "\s+")[0].ToLower()
+                $got = (Get-FileHash -Algorithm SHA256 $tmp).Hash.ToLower()
+                if ($expect -ne $got) { throw "SHA256 mismatch: expect $expect got $got" }
+                Write-Host "SHA256 OK"
+            }
+        }
+        $setup = $tmp
+    } catch {
+        Write-Host "Онлайн-обновление недоступно: $($_.Exception.Message)" -ForegroundColor Yellow
+        Write-Host "Укажите -LocalSetup path\to\RAG5060-Setup-*.exe или -Offline с локальным файлом."
+        throw
+    }
 }
 
-$fa = Find-FastaggUrl -Explicit $FastaggUrl
-$profiles = Resolve-RagComposeProfileArgs -WithOllama:$WithOllama -Force:$Force -FastaggHit $fa
-$composeArgs = @($profiles.Args) + @("up", "-d", "--build")
-Invoke-RagCompose -RagRoot $root -ModeInfo $mode -ComposeArgs $composeArgs
-$ui = Get-UiBase -RagRoot $root
-if (-not (Wait-HttpOk -Url "$ui/api/health" -TimeoutSec 240)) {
-    throw "API не ready после update: $ui/api/health"
+if (-not $setup -or -not (Test-Path $setup)) {
+    throw "Нет файла установщика. Передайте -LocalSetup."
 }
 
-if (-not $SkipSmoke) {
-    & (Join-Path $PSScriptRoot "install.ps1") -RagPath $root -ComposeMode $mode.Mode -Distro $mode.Distro `
-        -FastaggUrl $FastaggUrl -WithOllama:$WithOllama -Force:$Force -SkipBootstrap -SkipSmoke:$false
-} else {
-    Write-Host "OK: стек обновлён → $ui (llm mode=$($profiles.Mode))"
+Write-Host "Бэкап перед апгрейдом (без docker compose -v)…"
+try {
+    $mode = Resolve-ComposeMode
+    Backup-ExistingRagInstall -RagRoot $app -ModeInfo $mode | Out-Host
+} catch {
+    Write-Host "WARN backup: $($_.Exception.Message)" -ForegroundColor Yellow
 }
+
+Write-Host "Запуск Setup (апгрейд поверх AppId)…"
+Start-Process -FilePath $setup -ArgumentList "/SILENT", "/SUPPRESSMSGBOXES", "/DIR=$InstallRoot" -Wait
+Write-Host "Готово. Проверьте doctor / UI."

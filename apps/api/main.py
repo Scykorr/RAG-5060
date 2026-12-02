@@ -156,9 +156,23 @@ def health():
     emb_device = getattr(settings, "embedding_device", None) or (
         "aggregator" if emb_status.get("available") else "none"
     )
+    version = (getattr(settings, "rag_version", None) or "").strip()
+    if not version:
+        try:
+            from pathlib import Path
+
+            for cand in (Path("/app/VERSION"), Path("VERSION")):
+                if cand.is_file():
+                    version = cand.read_text(encoding="utf-8").strip()
+                    break
+        except Exception:  # noqa: BLE001
+            version = ""
+    version = version or "0.0.0-dev"
+
     return {
         "status": overall,
         "ready": True,
+        "version": version,
         "llm_backend": backend.get("llm_backend"),
         "llm_backend_reason": backend.get("reason"),
         "hints": backend.get("hints") or [],

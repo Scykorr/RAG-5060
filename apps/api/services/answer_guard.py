@@ -784,19 +784,25 @@ def honest_extractive(
     return f"не удалось сформулировать; фрагмент источника: {snippet} [1]"
 
 
-def source_label_from_filename(name: str, *, preferred_author: str | None = None) -> str:
-    """Human label: author / title from classic_* filename when possible."""
+def source_label_from_filename(
+    name: str,
+    *,
+    preferred_author: str | None = None,
+    display_title: str | None = None,
+) -> str:
+    """Human label for prompts/UI: Russian title — author (no Latin filename stems when avoidable)."""
+
+    from apps.api.services.query_intent import author_display_ru, display_title_for_document
 
     raw = (name or "").replace("\\", "/").split("/")[-1]
-    base = re.sub(r"\.(txt|pdf|docx)$", "", raw, flags=re.I)
-    base = re.sub(r"^classic_", "", base, flags=re.I)
-    parts = base.split("_")
-    if len(parts) >= 2:
-        author = preferred_author or parts[0]
-        title = " ".join(parts[1:]).replace("-", " ")
-        if preferred_author and parts[0].lower() != preferred_author.lower():
-            # Drop wrong author token from title path classic_tolstoy_<work>
-            if parts[0].lower() in {"tolstoy", "pushkin", "lermontov", "gogol", "chekhov"}:
-                title = " ".join(parts[1:]).replace("-", " ")
+    title = display_title_for_document(filename=raw, work_title=display_title)
+    author = author_display_ru(preferred_author)
+    if not author:
+        base = re.sub(r"\.(txt|pdf|docx)$", "", raw, flags=re.I)
+        base = re.sub(r"^classic_", "", base, flags=re.I)
+        parts = base.split("_")
+        if parts:
+            author = author_display_ru(parts[0]) or parts[0]
+    if author:
         return f"{title} — {author}"
-    return base or raw
+    return title or raw

@@ -8,6 +8,16 @@
 
 Нужны: Docker + Compose, запущенный **fast_aggregation** (health на `:11435`), диск D: для тяжёлых данных.
 
+### Setup.exe (рекомендуется)
+
+Скачайте `RAG5060-Setup-<версия>.exe` из [GitHub Releases](https://github.com/Scykorr/RAG-5060/releases). Сборка **не подписана** — SmartScreen: «Подробнее» → «Выполнить в любом случае».
+
+Мастер спросит путь (по умолчанию `D:\RAG5060`), папку данных/inbox, fastagg URL, порт UI; затем поднимет Docker core (без Ollama).
+
+Сборка установщика локально/в CI: `packaging/build-installer.ps1` (Inno Setup 6).
+
+### PowerShell (разработка)
+
 ```powershell
 # 1) поднимите fastagg (координатор / dashboard)
 # 2) в корне RAG-5060:
@@ -15,6 +25,7 @@
 # UI по умолчанию http://127.0.0.1:28080 (если 18080 занят llama-server)
 .\scripts\doctor.ps1          # zip-диагностика
 .\scripts\start.ps1           # повторный старт без переустановки
+.\scripts\update.ps1          # апгрейд из GitHub Release / локального Setup.exe
 ```
 
 Linux:

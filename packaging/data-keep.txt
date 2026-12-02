@@ -1,0 +1,1 @@
+# Marker: this directory is preserved on uninstall unless the "remove data" task is selected.

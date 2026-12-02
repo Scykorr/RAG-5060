@@ -193,6 +193,27 @@ def detect_author(question: str) -> tuple[str | None, str | None]:
     return None, None
 
 
+_AUTHOR_DISPLAY_RU: dict[str, str] = {
+    "pushkin": "Пушкин",
+    "lermontov": "Лермонтов",
+    "tolstoy": "Толстой",
+    "gogol": "Гоголь",
+    "chekhov": "Чехов",
+    "chehov": "Чехов",
+    "dostoevsky": "Достоевский",
+    "turgenev": "Тургенев",
+    "fet": "Фет",
+    "tyutchev": "Тютчев",
+    "nekrasov": "Некрасов",
+}
+
+
+def author_display_ru(author_key: str | None) -> str:
+    if not author_key:
+        return ""
+    return _AUTHOR_DISPLAY_RU.get(author_key.lower(), author_key)
+
+
 def parse_title_from_filename(name: str) -> str:
     """classic_0004_Pushkin_Евгений_Онегин_hash.txt → Евгений Онегин"""
     base = (name or "").rsplit(".", 1)[0]
@@ -212,6 +233,24 @@ def parse_title_from_filename(name: str) -> str:
     if len(parts) >= 3:
         return " ".join(parts[2:]).replace("  ", " ").strip(" _")
     return base.replace("_", " ")
+
+
+def display_title_for_document(
+    *,
+    filename: str,
+    meta_title: str | None = None,
+    first_heading: str | None = None,
+    work_title: str | None = None,
+) -> str:
+    """Prefer corpus/meta title; never leak raw translit stems into UI/prompts when better exists."""
+    for cand in (work_title, meta_title, first_heading):
+        t = (cand or "").strip()
+        if t and not re.fullmatch(r"[a-z0-9_\s\-]+", t, flags=re.I):
+            return t
+        if t and re.search(r"[А-Яа-яЁё]", t):
+            return t
+    # Filename stem → spaced tokens (last resort)
+    return parse_title_from_filename(filename) or filename
 
 
 def detect_work(question: str) -> tuple[str | None, str | None, str | None]:

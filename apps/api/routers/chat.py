@@ -546,10 +546,24 @@ def _list_author_works(
     elif len(prefixes) > 1:
         q = q.filter(or_(*[DocumentVersion.original_name.startswith(p) for p in prefixes]))
     rows = q.order_by(DocumentVersion.original_name.asc()).all()
+    # Prefer live work_catalog titles (meta / heading) over translit filenames.
+    title_by_file: dict[str, str] = {}
+    try:
+        from apps.api.services.work_catalog import get_work_index
+
+        for entry in get_work_index(db, tenant_id).values():
+            for fn in entry.filenames or []:
+                title_by_file[fn] = entry.title or title_by_file.get(fn, "")
+    except Exception:  # noqa: BLE001
+        pass
     seen: set[str] = set()
     out: list[dict[str, str]] = []
     for ver in rows:
-        title = qi.parse_title_from_filename(ver.original_name)
+        meta_title = title_by_file.get(ver.original_name or "")
+        title = qi.display_title_for_document(
+            filename=ver.original_name or "",
+            work_title=meta_title,
+        )
         key = _norm_ru(title)
         if not key or key in seen:
             continue
