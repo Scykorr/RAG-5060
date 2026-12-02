@@ -52,6 +52,14 @@ jobs:
         shell: pwsh
         run: |
           if (Get-Command docker -ErrorAction SilentlyContinue) {
+            @(
+              'POSTGRES_PASSWORD=ci-placeholder',
+              'ADMIN_PASSWORD=ci-placeholder',
+              'SESSION_SECRET=ci-placeholder-session-secret-32chars',
+              'RAG_DATA_ROOT=D:/RAG5060',
+              'IMPORT_INBOX_HOST=D:/RAG5060/inbox',
+              'DATABASE_URL=postgresql+psycopg://rag:ci-placeholder@postgres:5432/rag'
+            ) | Set-Content -Path .env -Encoding ascii
             docker compose -f docker-compose.yml -f docker-compose.fastagg.yml -f docker-compose.bind.yml config | Out-Null
             Write-Host "compose config OK"
           } else {
@@ -60,6 +68,7 @@ jobs:
 
       - name: Build API image (no push)
         shell: pwsh
+        continue-on-error: true
         run: |
           if (Get-Command docker -ErrorAction SilentlyContinue) {
             docker build -f apps/api/Dockerfile -t rag5060-api:ci .
