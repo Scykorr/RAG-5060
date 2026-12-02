@@ -1,23 +1,22 @@
-; RAG5060 Windows Setup — Inno Setup 6 (как fastagg.iss, без PyInstaller).
-; Сборка: ISCC /DMyAppVersion=… /DMyAppVersionFull=… /DMyAppVersionQuad=… packaging\rag5060.iss
+; RAG5060 Windows Setup — Inno Setup 6 (zero-touch L1j).
+; Сборка: ISCC /DMyAppVersion=… packaging\rag5060.iss
 ; Перед ISCC: packaging\stage-app.ps1 → dist\stage\app
 
 #define MyAppName "RAG5060"
 #ifndef MyAppVersion
-  #define MyAppVersion "0.2.0"
+  #define MyAppVersion "0.3.0-dev"
 #endif
 #ifndef MyAppVersionFull
-  #define MyAppVersionFull "0.2.0"
+  #define MyAppVersionFull "0.3.0-dev"
 #endif
 #ifndef MyAppVersionQuad
-  #define MyAppVersionQuad "0.2.0.0"
+  #define MyAppVersionQuad "0.3.0.0"
 #endif
 #ifndef SetupBaseName
-  #define SetupBaseName "RAG5060-Setup-0.2.0"
+  #define SetupBaseName "RAG5060-Setup-0.3.0-dev"
 #endif
 
 [Setup]
-; Постоянный AppId — апгрейд поверх той же установки
 AppId={{B7E2A91F-4C38-4D6A-9E1B-8F0C2A5D7E33}}
 AppName={#MyAppName}
 AppVersion={#MyAppVersionFull}
@@ -36,13 +35,14 @@ PrivilegesRequired=admin
 WizardStyle=modern
 UninstallDisplayName=RAG5060
 InfoBeforeFile=README-SMARTSCREEN.txt
+CloseApplications=no
 
 [Languages]
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Tasks]
-Name: "autostart"; Description: "Автозапуск RAG при входе (после fastagg)"; GroupDescription: "Дополнительно:"; Flags: unchecked
-Name: "desktopicon"; Description: "Ярлыки на рабочем столе"; GroupDescription: "Дополнительно:"; Flags: checkedonce
+Name: "autostart"; Description: "Автозапуск RAG при входе в Windows"; GroupDescription: "Дополнительно:"; Flags: unchecked
+Name: "desktopicon"; Description: "Ярлык «RAG-5060» на рабочем столе (открыть UI одним кликом)"; GroupDescription: "Дополнительно:"; Flags: checkedonce
 Name: "firewalllan"; Description: "Открыть порт UI в брандмауэре (доступ из LAN)"; GroupDescription: "Дополнительно:"; Flags: unchecked
 Name: "removedata"; Description: "При удалении также стереть data\, inbox\, backups\ (опасно)"; GroupDescription: "Удаление:"; Flags: unchecked
 
@@ -60,34 +60,40 @@ Name: "{app}\offline"; Flags: uninsneveruninstall
 Name: "{app}\config"; Flags: uninsneveruninstall
 
 [Files]
-; Код/compose в app\ — обновляется при апгрейде
 Source: "..\dist\stage\app\*"; DestDir: "{app}\app"; Flags: ignoreversion recursesubdirs createallsubdirs
-; Пустые маркеры данных — не удалять при uninstall без галочки (см. [Code])
 Source: "data-keep.txt"; DestDir: "{app}\data"; Flags: ignoreversion uninsneveruninstall
 Source: "data-keep.txt"; DestDir: "{app}\inbox"; Flags: ignoreversion uninsneveruninstall
 Source: "data-keep.txt"; DestDir: "{app}\backups"; Flags: ignoreversion uninsneveruninstall
 Source: "data-keep.txt"; DestDir: "{app}\config"; Flags: ignoreversion uninsneveruninstall
 
 [Icons]
-Name: "{group}\RAG5060 — Запуск"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\app\scripts\start.ps1"" -RagPath ""{app}\app"""; WorkingDir: "{app}\app"
-Name: "{group}\RAG5060 — Стоп"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""Set-Location '{app}\app'; docker compose -f docker-compose.yml -f docker-compose.fastagg.yml -f docker-compose.bind.yml stop"""; WorkingDir: "{app}\app"
-Name: "{group}\RAG5060 — Открыть inbox"; Filename: "{win}\explorer.exe"; Parameters: """{code:GetInboxDir}"""
-Name: "{group}\RAG5060 — Doctor"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\app\scripts\doctor.ps1"" -RagPath ""{app}\app"""; WorkingDir: "{app}\app"
-Name: "{group}\RAG5060 — Обновить"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\app\scripts\update.ps1"" -InstallRoot ""{app}"""; WorkingDir: "{app}\app"
+; Пуск — без видимой консоли (Hidden + Open/Stop/Doctor wrappers)
+Name: "{group}\RAG-5060 — Открыть"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\app\scripts\windows\Open-Rag.ps1"" -InstallRoot ""{app}"""; WorkingDir: "{app}\app"; IconFilename: "{sys}\shell32.dll"; IconIndex: 13
+Name: "{group}\RAG5060 — Запустить"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\app\scripts\windows\Open-Rag.ps1"" -InstallRoot ""{app}"" -NoBrowser"; WorkingDir: "{app}\app"
+Name: "{group}\RAG5060 — Остановить"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\app\scripts\windows\Stop-Rag.ps1"" -InstallRoot ""{app}"""; WorkingDir: "{app}\app"
+Name: "{group}\RAG5060 — Папка inbox"; Filename: "{win}\explorer.exe"; Parameters: """{code:GetInboxDir}"""
+Name: "{group}\RAG5060 — Диагностика"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\app\scripts\windows\Show-DoctorReport.ps1"" -InstallRoot ""{app}"""; WorkingDir: "{app}\app"
+Name: "{group}\RAG5060 — Проверить обновления"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\app\scripts\update.ps1"" -InstallRoot ""{app}"""; WorkingDir: "{app}\app"
 Name: "{group}\Удалить RAG5060"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\RAG5060 — Запуск"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\app\scripts\start.ps1"" -RagPath ""{app}\app"""; Tasks: desktopicon
+; Рабочий стол — один клик «RAG-5060»
+Name: "{autodesktop}\RAG-5060"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\app\scripts\windows\Open-Rag.ps1"" -InstallRoot ""{app}"""; WorkingDir: "{app}\app"; Tasks: desktopicon; IconFilename: "{sys}\shell32.dll"; IconIndex: 13
 Name: "{autodesktop}\RAG5060 — inbox"; Filename: "{win}\explorer.exe"; Parameters: """{code:GetInboxDir}"""; Tasks: desktopicon
 
 [Registry]
 Root: HKLM; Subkey: "Software\RAG5060"; ValueType: string; ValueName: "InstallDir"; ValueData: "{app}"; Flags: uninsdeletekey
 Root: HKLM; Subkey: "Software\RAG5060"; ValueType: string; ValueName: "AppPath"; ValueData: "{app}\app"
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "RAG5060"; ValueData: "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ""{app}\app\scripts\start.ps1"" -RagPath ""{app}\app"""; Tasks: autostart; Flags: uninsdeletevalue
+Root: HKLM; Subkey: "Software\RAG5060"; ValueType: string; ValueName: "DataRoot"; ValueData: "{code:GetDataRoot}"
+Root: HKLM; Subkey: "Software\RAG5060"; ValueType: string; ValueName: "UiPort"; ValueData: "{code:GetUiPort}"
+Root: HKLM; Subkey: "Software\RAG5060"; ValueType: string; ValueName: "Version"; ValueData: "{#MyAppVersion}"
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "RAG5060"; ValueData: "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\app\scripts\windows\Autostart-Rag.ps1"" -InstallRoot ""{app}"""; Tasks: autostart; Flags: uninsdeletevalue
 
 [Run]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; \
-  Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\app\packaging\install-from-setup.ps1"" -InstallRoot ""{app}"" -DataRoot ""{code:GetDataRoot}"" -InboxPath ""{code:GetInboxDir}"" -FastaggUrl ""{code:GetFastaggUrl}"" -DatabaseUrl ""{code:GetDatabaseUrl}"" -QdrantUrl ""{code:GetQdrantUrl}"" -UiPort {code:GetUiPort} {code:GetFirewallSwitch}"; \
-  WorkingDir: "{app}\app"; Flags: waituntilterminated; StatusMsg: "Настройка Docker / compose / smoke…"
-Filename: "{sys}\cmd.exe"; Parameters: "/C start http://127.0.0.1:{code:GetUiPort}/"; Description: "Открыть RAG в браузере"; Flags: nowait postinstall skipifsilent
+  Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\app\packaging\install-from-setup.ps1"" -InstallRoot ""{app}"" -DataRoot ""{code:GetDataRoot}"" -InboxPath ""{code:GetInboxDir}"" -FastaggUrl ""{code:GetFastaggUrl}"" -DatabaseUrl ""{code:GetDatabaseUrl}"" -QdrantUrl ""{code:GetQdrantUrl}"" -UiPort {code:GetUiPort} {code:GetFirewallSwitch} {code:GetSilentSwitch}"; \
+  WorkingDir: "{app}\app"; Flags: waituntilterminated; StatusMsg: "Проверка системы / Docker / образы / smoke…"
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; \
+  Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\app\scripts\windows\Open-Rag.ps1"" -InstallRoot ""{app}"""; \
+  Description: "Открыть RAG в браузере"; Flags: nowait postinstall skipifsilent
 
 [Code]
 var
@@ -133,19 +139,49 @@ begin
   if WizardIsTaskSelected('firewalllan') then Result := '-OpenFirewallLan' else Result := '';
 end;
 
+function GetSilentSwitch(Param: String): String;
+begin
+  if WizardSilent then
+    Result := '-Silent -SkipPrereqGui'
+  else
+    Result := '';
+end;
+
+function LoadPreviousSettings: Boolean;
+var
+  PrevDir, PrevPort, PrevData, PrevInbox: String;
+begin
+  Result := False;
+  if RegQueryStringValue(HKLM, 'Software\RAG5060', 'InstallDir', PrevDir) then
+  begin
+    Result := True;
+    if RegQueryStringValue(HKLM, 'Software\RAG5060', 'UiPort', PrevPort) and (PrevPort <> '') then
+      UiPortValue := PrevPort;
+    if RegQueryStringValue(HKLM, 'Software\RAG5060', 'DataRoot', PrevData) and (PrevData <> '') then
+      DataRootValue := PrevData;
+  end;
+  PrevInbox := '';
+end;
+
 procedure InitializeWizard;
 begin
+  LoadPreviousSettings;
+
   DataPage := CreateInputDirPage(wpSelectDir,
     'Папка данных', 'Где хранить postgres / qdrant / backups (можно другой диск)',
     'Выберите корень данных (по умолчанию = папка установки):', False, '');
   DataPage.Add('');
-  DataPage.Values[0] := ExpandConstant('{app}');
+  { Do not ExpandConstant app here — not initialized yet }
+  if DataRootValue <> '' then
+    DataPage.Values[0] := DataRootValue
+  else
+    DataPage.Values[0] := 'D:\RAG5060';
 
   InboxPage := CreateInputDirPage(DataPage.ID,
     'Папка inbox', 'Куда класть документы для автозагрузки',
     'Выберите папку inbox:', False, '');
   InboxPage.Add('');
-  InboxPage.Values[0] := ExpandConstant('{app}') + '\inbox';
+  InboxPage.Values[0] := 'D:\RAG5060' + '\inbox';
 
   OptsPage := CreateInputQueryPage(InboxPage.ID,
     'Fastagg и порт UI', 'Адрес агрегатора и порт веб-интерфейса',
@@ -153,7 +189,10 @@ begin
   OptsPage.Add('URL fastagg (пусто = авто):', False);
   OptsPage.Add('Порт UI:', False);
   OptsPage.Values[0] := '';
-  OptsPage.Values[1] := '28080';
+  if UiPortValue <> '' then
+    OptsPage.Values[1] := UiPortValue
+  else
+    OptsPage.Values[1] := '28080';
 
   DbPage := CreateInputQueryPage(OptsPage.ID,
     'База данных и Qdrant', 'Встроенные сервисы или внешние URL',
@@ -165,9 +204,30 @@ begin
   DbPage.Values[1] := '';
 end;
 
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if CurPageID = DataPage.ID then
+  begin
+    if (DataRootValue = '') or (Pos('RAG5060', DataPage.Values[0]) > 0) then
+      DataPage.Values[0] := WizardDirValue;
+  end;
+  if CurPageID = InboxPage.ID then
+  begin
+    if InboxValue = '' then
+      InboxPage.Values[0] := WizardDirValue + '\inbox';
+  end;
+end;
+
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
+  if CurPageID = wpSelectDir then
+  begin
+    if DataPage.Values[0] = 'D:\RAG5060' then
+      DataPage.Values[0] := WizardDirValue;
+    if InboxPage.Values[0] = ('D:\RAG5060' + '\inbox') then
+      InboxPage.Values[0] := WizardDirValue + '\inbox';
+  end;
   if CurPageID = DataPage.ID then
   begin
     if Trim(DataPage.Values[0]) = '' then
@@ -226,7 +286,19 @@ end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Root: String;
+  ResultCode: Integer;
 begin
+  if CurUninstallStep = usUninstall then
+  begin
+    { Stop stack quietly; never remove data unless task selected later }
+    Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + ExpandConstant('{app}\app\scripts\windows\Stop-Rag.ps1') + '" -InstallRoot "' + ExpandConstant('{app}') + '"',
+      '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    try
+      Exec('schtasks.exe', '/Delete /TN "RAG5060-UpdateWatch" /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    except
+    end;
+  end;
   if CurUninstallStep = usPostUninstall then
   begin
     if not WizardIsTaskSelected('removedata') then

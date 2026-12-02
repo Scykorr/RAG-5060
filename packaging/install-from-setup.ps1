@@ -10,7 +10,11 @@ param(
     [int]$UiPort = 28080,
     [string]$ComposeProjectName = "rag5060",
     [switch]$SkipSmoke,
-    [switch]$OpenFirewallLan
+    [switch]$OpenFirewallLan,
+    [switch]$Silent,
+    [switch]$SkipPrereqGui,
+    [switch]$PreferBuild,
+    [switch]$SkipStack
 )
 
 $ErrorActionPreference = "Stop"
@@ -20,13 +24,24 @@ if (-not $InboxPath) { $InboxPath = Join-Path $DataRoot "inbox" }
 
 $app = Join-Path $InstallRoot "app"
 $scripts = Join-Path $app "scripts"
+$winScripts = Join-Path $scripts "windows"
+$logDir = Join-Path $DataRoot "logs"
+New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+$installLog = Join-Path $logDir ("install-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".log")
+
+function Write-InstallLog([string]$m) {
+    $line = "$(Get-Date -Format o) $m"
+    Add-Content $installLog $line -Encoding utf8
+    Write-Host $line
+}
+
 if (-not (Test-Path (Join-Path $app "docker-compose.yml"))) {
     throw "Не найден docker-compose.yml в $app"
 }
 
-# Layout under DataRoot
 foreach ($d in @(
         "data\postgres", "data\qdrant", "data\valkey", "data\rag",
+        "data\rag\host-control",
         "inbox\processed", "inbox\failed", "models", "backups", "logs", "offline", "config"
     )) {
     New-Item -ItemType Directory -Force -Path (Join-Path $DataRoot $d) | Out-Null
@@ -38,15 +53,30 @@ if ($InboxPath -and ($InboxPath -ne (Join-Path $DataRoot "inbox"))) {
 
 . (Join-Path $scripts "_rag5060-common.ps1")
 
-if (-not (Test-DockerComposeAvailable)) {
-    Write-Host @"
+if ($env:RAG5060_SKIP_STACK -eq "1") { $SkipStack = $true }
 
-Docker Compose не найден.
-Нужны Windows 10/11, WSL2 и Docker Desktop:
-  https://docs.docker.com/desktop/setup/install/windows-install/
-Тихая установка Docker этим скриптом не выполняется.
-"@ -ForegroundColor Yellow
-    throw "docker compose unavailable"
+# Optional interactive system check (wizard UX)
+if (-not $Silent -and -not $SkipPrereqGui -and -not $SkipStack -and (Test-Path (Join-Path $winScripts "SystemCheck-Gui.ps1"))) {
+    Write-InstallLog "SystemCheck-Gui…"
+    $p = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" `
+        -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $winScripts "SystemCheck-Gui.ps1"), "-LogDir", $logDir) `
+        -Wait -PassThru -WindowStyle Normal
+    if ($p.ExitCode -ne 0) { throw "Проверка системы отменена или не пройдена (exit $($p.ExitCode))" }
+}
+
+if (-not (Test-DockerComposeAvailable)) {
+    $ensure = Join-Path $winScripts "Ensure-Prerequisites.ps1"
+    if (Test-Path $ensure) {
+        Write-InstallLog "Docker недоступен — Ensure-Prerequisites StartDocker/InstallDocker"
+        $p = Start-Process powershell -ArgumentList @(
+            "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
+            "-File", $ensure, "-Action", "All", "-LogPath", $installLog, "-Quiet"
+        ) -Wait -PassThru -WindowStyle Hidden
+        Write-InstallLog "Ensure-Prerequisites exit=$($p.ExitCode)"
+    }
+}
+if (-not (Test-DockerComposeAvailable)) {
+    throw "Docker Compose недоступен. Установите Docker Desktop и повторите."
 }
 
 function New-Secret([int]$Len = 32) {
@@ -56,7 +86,12 @@ function New-Secret([int]$Len = 32) {
 }
 
 $faHit = Find-FastaggUrl -Explicit $FastaggUrl
+$faDegraded = -not [bool]$faHit
 $faUrl = if ($faHit) { $faHit.Url } else { "http://host.docker.internal:11435" }
+if ($faDegraded) {
+    Write-InstallLog "WARN: fastagg не найден — degraded mode. Установите агрегатор: https://github.com/Scykorr/fast_aggregation/releases"
+}
+
 $pgPass = New-Secret 24
 $adminPass = New-Secret 16
 $session = New-Secret 40
@@ -68,14 +103,21 @@ if (Test-Path $existingEnv) {
     if ($existingMap["ADMIN_PASSWORD"]) { $adminPass = $existingMap["ADMIN_PASSWORD"] }
     if ($existingMap["SESSION_SECRET"]) { $session = $existingMap["SESSION_SECRET"] }
     if ($existingMap["POSTGRES_PASSWORD"]) { $pgPass = $existingMap["POSTGRES_PASSWORD"] }
+    if ($existingMap["COMPOSE_PROJECT_NAME"]) { $ComposeProjectName = $existingMap["COMPOSE_PROJECT_NAME"] }
+    if ($existingMap["RAG_UI_PORT"] -and -not $PSBoundParameters.ContainsKey("UiPort")) {
+        $UiPort = [int]$existingMap["RAG_UI_PORT"]
+    }
 }
 
+$ver = ""
+try { $ver = (Get-Content (Join-Path $app "VERSION") -Raw).Trim() } catch {}
 $dataRootSlash = ($DataRoot -replace "\\", "/")
 $inboxSlash = ($InboxPath -replace "\\", "/")
 $lines = @(
     "COMPOSE_PROJECT_NAME=$ComposeProjectName",
     "RAG_DATA_ROOT=$dataRootSlash",
     "RAG_UI_PORT=$UiPort",
+    "RAG_IMAGE_TAG=$ver",
     "IMPORT_INBOX_HOST=$inboxSlash",
     "IMPORT_INBOX_HOST_HINT=$inboxSlash",
     "IMPORT_INBOX=/var/lib/rag/inbox",
@@ -89,7 +131,7 @@ $lines = @(
     "FASTAGG_URL=$faUrl",
     "OLLAMA_NO_CLOUD=1",
     "RAG_COMPOSE_BIND=1",
-    "RAG_VERSION=$(Get-Content (Join-Path $app 'VERSION') -ErrorAction SilentlyContinue)"
+    "RAG_VERSION=$ver"
 )
 $composeExtra = @()
 if ($DatabaseUrl) {
@@ -109,23 +151,43 @@ $ragEnv = Join-Path $DataRoot "config\rag.env"
 Set-Content -Path $ragEnv -Value ($lines -join "`n") -Encoding UTF8
 Copy-Item $ragEnv $existingEnv -Force
 
-# Registry for fastagg start-stack integration
+# Copy release.json into config if present
+$relSrc = Join-Path $app "packaging\release.json"
+if (Test-Path $relSrc) {
+    Copy-Item $relSrc (Join-Path $DataRoot "config\release.json") -Force
+}
+
 try {
     New-Item -Path "HKLM:\Software\RAG5060" -Force | Out-Null
     Set-ItemProperty -Path "HKLM:\Software\RAG5060" -Name "InstallDir" -Value $InstallRoot
     Set-ItemProperty -Path "HKLM:\Software\RAG5060" -Name "DataRoot" -Value $DataRoot
     Set-ItemProperty -Path "HKLM:\Software\RAG5060" -Name "UiPort" -Value $UiPort
     Set-ItemProperty -Path "HKLM:\Software\RAG5060" -Name "AppPath" -Value $app
+    Set-ItemProperty -Path "HKLM:\Software\RAG5060" -Name "Version" -Value $ver
+    Set-ItemProperty -Path "HKLM:\Software\RAG5060" -Name "ComposeProjectName" -Value $ComposeProjectName
 } catch {
-    Write-Host "WARN: не удалось записать HKLM\Software\RAG5060 (нужны права admin): $($_.Exception.Message)" -ForegroundColor Yellow
+    Write-InstallLog "WARN: HKLM\Software\RAG5060: $($_.Exception.Message)"
 }
 
-# Offline images
+# Scheduled task: update watcher (zero-touch apply from UI)
+try {
+    $watch = Join-Path $winScripts "Watch-UpdateRequest.ps1"
+    if (Test-Path $watch) {
+        $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$watch`" -InstallRoot `"$InstallRoot`""
+        $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration ([TimeSpan]::MaxValue)
+        $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Highest
+        Register-ScheduledTask -TaskName "RAG5060-UpdateWatch" -Action $action -Trigger $trigger -Principal $principal -Force | Out-Null
+        Write-InstallLog "ScheduledTask RAG5060-UpdateWatch registered"
+    }
+} catch {
+    Write-InstallLog "WARN schedule: $($_.Exception.Message)"
+}
+
 $offline = Join-Path $DataRoot "offline"
 if (Test-Path $offline) {
     Get-ChildItem $offline -Filter "*.tar" -ErrorAction SilentlyContinue | ForEach-Object {
-        Write-Host "docker load $($_.Name)"
-        docker load -i $_.FullName | Out-Host
+        Write-InstallLog "docker load $($_.Name)"
+        docker load -i $_.FullName | Out-Null
     }
 }
 
@@ -136,34 +198,97 @@ if ($OpenFirewallLan) {
 }
 
 $env:COMPOSE_PROJECT_NAME = $ComposeProjectName
-Push-Location $app
-try {
-    $argv = @("compose", "-f", "docker-compose.yml", "-f", "docker-compose.fastagg.yml", "-f", "docker-compose.bind.yml") + $composeExtra + @("up", "-d", "--build")
-    Write-Host ("docker " + ($argv -join " "))
-    $prev = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
-    & docker @argv 2>&1 | ForEach-Object { Write-Host $_ }
-    $code = $LASTEXITCODE
-    $ErrorActionPreference = $prev
-    if ($code -ne 0) { throw "compose up failed: $code" }
-} finally { Pop-Location }
+$env:RAG_IMAGE_TAG = $ver
+
+if ($SkipStack) {
+    Write-InstallLog "SkipStack=1 — layout/registry only (CI install-test)"
+    Write-Host "SkipStack: files and registry written; Docker not started."
+    exit 0
+}
+
+$stackScript = Join-Path $winScripts "Install-Stack.ps1"
+$stackOk = $false
+if ((-not $Silent) -and (Test-Path (Join-Path $winScripts "Install-Progress-Gui.ps1"))) {
+    Write-InstallLog "Install-Progress-Gui…"
+    $guiArgs = @(
+        "-NoProfile", "-ExecutionPolicy", "Bypass",
+        "-File", (Join-Path $winScripts "Install-Progress-Gui.ps1"),
+        "-AppPath", $app, "-LogDir", $logDir, "-ImageTag", $ver
+    )
+    $p = Start-Process powershell -ArgumentList $guiArgs -Wait -PassThru -WindowStyle Normal
+    $stackOk = ($p.ExitCode -eq 0)
+    Write-InstallLog "Install-Progress-Gui exit=$($p.ExitCode)"
+} elseif (Test-Path $stackScript) {
+    $extra = @()
+    if ($PreferBuild) { $extra += "-PreferBuild" }
+    $p = Start-Process powershell -ArgumentList (@(
+            "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
+            "-File", $stackScript, "-AppPath", $app, "-LogPath", $installLog, "-ImageTag", $ver
+        ) + $extra) -Wait -PassThru -WindowStyle Hidden
+    $stackOk = ($p.ExitCode -eq 0)
+    Write-InstallLog "Install-Stack exit=$($p.ExitCode)"
+} else {
+    # Legacy fallback
+    Push-Location $app
+    try {
+        $argv = @("compose", "-f", "docker-compose.yml", "-f", "docker-compose.fastagg.yml", "-f", "docker-compose.bind.yml") + $composeExtra + @("up", "-d", "--build")
+        & docker @argv 2>&1 | ForEach-Object { Write-InstallLog "$_" }
+        $stackOk = ($LASTEXITCODE -eq 0)
+    } finally { Pop-Location }
+}
+
+if (-not $stackOk) { throw "Не удалось поднять стек. Лог: $installLog" }
 
 $ui = "http://127.0.0.1:$UiPort"
 $ok = Wait-HttpOk -Url "$ui/api/health" -TimeoutSec 240
 if (-not $ok) { throw "API не стал healthy: $ui/api/health" }
 
+$health = $null
+try { $health = Invoke-RestMethod -Uri "$ui/api/health" -TimeoutSec 10 } catch {}
+$embedWarn = $false
+if ($health -and $health.PSObject.Properties.Name -contains "embedder") {
+    $emb = "$($health.embedder)"
+    if ($emb -match "cpu|fallback") { $embedWarn = $true }
+}
+
+$checks = [ordered]@{
+    health = $true
+    fastagg = -not $faDegraded
+    embedder_gpu = -not $embedWarn
+    smoke = $false
+}
 if (-not $SkipSmoke) {
     try {
         $sess = New-Object Microsoft.PowerShell.Commands.WebRequestSession
         Invoke-RestMethod -Uri "$ui/api/auth/login" -Method POST -ContentType "application/json" `
             -Body (@{ login = "admin"; password = $adminPass } | ConvertTo-Json) -WebSession $sess | Out-Null
-        Write-Host "Smoke OK" -ForegroundColor Green
+        $checks.smoke = $true
+        Write-InstallLog "Smoke OK"
     } catch {
-        Write-Host "Smoke login FAIL: $($_.Exception.Message)" -ForegroundColor Yellow
+        Write-InstallLog "Smoke login FAIL: $($_.Exception.Message)"
     }
 }
 
-Write-Host ""
+$summary = Join-Path $logDir "install-summary.json"
+($checks | ConvertTo-Json) | Set-Content $summary -Encoding utf8
+
+if (-not $Silent) {
+    $msg = "Готово.`nUI: $ui`nInbox: $InboxPath`n"
+    if ($faDegraded) {
+        $msg += "`n⚠ Fastagg не найден — RAG в degraded mode. Установите/запустите агрегатор и нажмите «Проверить снова» в UI.`nhttps://github.com/Scykorr/fast_aggregation/releases`n"
+    }
+    if ($embedWarn) {
+        $msg += "`n⚠ Embedder на CPU/fallback — в UI агрегатора выберите GPU-модель.`n"
+    }
+    $msg += "`nЛог: $installLog"
+    try {
+        Add-Type -AssemblyName System.Windows.Forms
+        [System.Windows.Forms.MessageBox]::Show($msg, "RAG5060 — установка") | Out-Null
+    } catch {
+        Write-Host $msg
+    }
+    try { Start-Process $ui } catch {}
+}
+
+Write-InstallLog "Done UI=$ui"
 Write-Host "Готово. UI: $ui  login=admin  (пароль в $ragEnv)" -ForegroundColor Cyan
-Write-Host "Inbox: $InboxPath"
-try { Start-Process $ui } catch {}

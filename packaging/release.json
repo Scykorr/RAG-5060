@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "product": "RAG5060",
+  "version": "0.3.0-dev",
+  "min_upgrade_from": "0.2.0",
+  "migrations": false,
+  "reprocess": false,
+  "images": {
+    "api": "ghcr.io/scykorr/rag-5060-api:0.3.0-dev"
+  },
+  "notes_ru": "Zero-touch online install/update (L1j)."
+}

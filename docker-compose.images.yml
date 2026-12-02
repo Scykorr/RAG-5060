@@ -1,0 +1,8 @@
+# Prebuilt images from GHCR (online install/update). Pair with docker-compose.yml.
+# install-from-setup: compose pull → up -d; on pull failure → up -d --build.
+services:
+  api:
+    image: ghcr.io/scykorr/rag-5060-api:${RAG_IMAGE_TAG:-0.3.0-dev}
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
