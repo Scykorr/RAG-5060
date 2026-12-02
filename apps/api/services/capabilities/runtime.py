@@ -236,10 +236,61 @@ def _missing_roles(profile: dict[str, Any]) -> list[dict[str, str]]:
     return missing
 
 
+def _index_freshness(profile: dict[str, Any]) -> dict[str, Any]:
+    """Compare live embedding role dim/model vs active Qdrant collection — never delete."""
+
+    out: dict[str, Any] = {
+        "state": "unknown",
+        "hint": None,
+        "collection": None,
+        "collection_dim": None,
+        "role_dim": profile.get("embedding_dim"),
+        "role_model": profile.get("embedding_model_ref"),
+    }
+    try:
+        from apps.api.db import SessionLocal
+        from apps.api.services.qdrant_active import active_collection
+
+        db = SessionLocal()
+        try:
+            coll = active_collection(db)
+        finally:
+            db.close()
+        out["collection"] = coll
+        # Infer dim from collection name chunks_*_<dim> when present
+        import re
+
+        m = re.search(r"_(\d{3,4})$", coll or "")
+        if m:
+            out["collection_dim"] = int(m.group(1))
+        role_dim = profile.get("embedding_dim")
+        if role_dim and out["collection_dim"] and int(role_dim) != int(out["collection_dim"]):
+            out["state"] = "stale"
+            out["hint"] = (
+                f"Индекс {coll} dim={out['collection_dim']}, роль embedding dim={role_dim}. "
+                "Предложите POST /api/reprocess (embeddings) — коллекции не удаляем."
+            )
+        elif profile.get("embedding_available"):
+            out["state"] = "fresh"
+        elif not profile.get("embedding_available"):
+            out["state"] = "lexical_only"
+            out["hint"] = "Роль embedding недоступна — поиск лексический."
+        else:
+            out["state"] = "fresh"
+    except Exception as exc:  # noqa: BLE001
+        out["state"] = "unknown"
+        out["hint"] = f"index check failed: {type(exc).__name__}"
+    return out
+
+
 def snapshot_for_api() -> dict[str, Any]:
     snap = get_capabilities_snapshot()
     policy = snap.get("policy") or {}
     profile = snap.get("profile") or {}
+    index = _index_freshness(profile)
+    degradation = list(policy.get("degradation") or [])
+    if index.get("state") == "stale" and "index_stale_dim_mismatch" not in degradation:
+        degradation.append("index_stale_dim_mismatch")
     return {
         "fingerprint": snap.get("fingerprint"),
         "updated_at": snap.get("updated_at"),
@@ -277,9 +328,10 @@ def snapshot_for_api() -> dict[str, Any]:
                 "model_ref": profile.get("reranker_model_ref"),
             },
         },
+        "index": index,
         "policy": policy,
         "reasons": policy.get("reasons") or [],
-        "degradation": policy.get("degradation") or [],
+        "degradation": degradation,
         "missing": _missing_roles(profile),
         "halt_on_role_failure": bool(snap.get("halt_on_role_failure")),
         "role_errors": snap.get("role_errors") or [],

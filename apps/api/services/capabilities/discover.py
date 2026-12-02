@@ -27,15 +27,26 @@ _HINT_VRAM = (
 )
 
 
+def _rewrite_loopback_for_container(url: str) -> str:
+    """Inside Docker, 127.0.0.1 is the container — map host aggregator to host.docker.internal."""
+    u = (url or "").strip().rstrip("/")
+    if not u:
+        return u
+    low = u.lower()
+    if "127.0.0.1:11435" in low or "localhost:11435" in low:
+        return u.replace("127.0.0.1", "host.docker.internal").replace("localhost", "host.docker.internal")
+    return u
+
+
 def fastagg_base_url() -> str:
-    """Best LLM HTTP base: reachable FASTAGG_URL, else OLLAMA_HOST, else compose ollama."""
+    """Best LLM/embed HTTP base: reachable FASTAGG_URL, else OLLAMA_HOST, else compose ollama."""
     settings = get_settings()
-    fa = (getattr(settings, "fastagg_url", None) or "").rstrip("/")
-    oh = (settings.ollama_host or "").rstrip("/")
-    for candidate in (fa, oh, _COMPOSE_OLLAMA_URL):
+    fa = _rewrite_loopback_for_container(getattr(settings, "fastagg_url", None) or "")
+    oh = _rewrite_loopback_for_container(settings.ollama_host or "")
+    # Prefer fastagg URL; do not treat compose ollama as default when FASTAGG_URL is set.
+    for candidate in (fa, oh, _COMPOSE_OLLAMA_URL if not fa else ""):
         if not candidate:
             continue
-        # Single cheap probe — avoid stacking timeouts on /api/health.
         if _http_ok(f"{candidate}/api/tags", timeout=0.4):
             return candidate
     return fa or oh or ""

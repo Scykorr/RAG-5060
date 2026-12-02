@@ -12,10 +12,9 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
-      # Default host points at fastagg on the Windows/WSL host. For --profile ollama
-      # without aggregator set OLLAMA_HOST=http://ollama:11434 and leave FASTAGG_URL empty.
-      OLLAMA_HOST: ${OLLAMA_HOST:-http://host.docker.internal:11435}
-      FASTAGG_URL: ${FASTAGG_URL:-}
+      # Prefer FASTAGG_URL from .env. OLLAMA_HOST only for --profile ollama.
+      FASTAGG_URL: ${FASTAGG_URL:-http://host.docker.internal:11435}
+      OLLAMA_HOST: ${OLLAMA_HOST:-}
       EMBEDDING_URL: ${EMBEDDING_URL:-}
       RERANK_URL: ${RERANK_URL:-}
       FASTAGG_TOKEN: ${FASTAGG_TOKEN:-}

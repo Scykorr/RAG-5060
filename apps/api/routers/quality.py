@@ -112,11 +112,11 @@ def synthesize(
 ):
     # Local Ollama only — never pull / never cloud
     settings = get_settings()
-    host = settings.ollama_host.rstrip("/")
+    host = (settings.ollama_host or settings.fastagg_url or "").rstrip("/")
     if host.startswith("https://") and "localhost" not in host and "127.0.0.1" not in host:
         # allow docker service name http://ollama:11434
-        if "ollama" not in host:
-            raise HTTPException(status_code=400, detail="Synth only allowed against local Ollama")
+        if "ollama" not in host and "fastagg" not in host and "11435" not in host:
+            raise HTTPException(status_code=400, detail="Synth only allowed against local LLM endpoint")
     return synth.synthesize_for_new_docs(db, user.tenant_id, limit=body.limit)
 
 

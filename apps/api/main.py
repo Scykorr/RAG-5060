@@ -135,6 +135,15 @@ def health():
     if backend.get("llm_backend") == "none" or "aggregator_unreachable" in degradation:
         overall = "degraded"
 
+    ollama_active = bool(backend.get("ollama_profile_active"))
+    fa_url = backend.get("fastagg_url") or getattr(settings, "fastagg_url", None)
+    # ollama_host only when compose Ollama profile is up — never mirror fastagg port here.
+    ollama_host_out = None
+    if ollama_active:
+        ollama_host_out = settings.ollama_host or "http://ollama:11434"
+    emb_device = getattr(settings, "embedding_device", None) or (
+        "aggregator" if emb_status.get("available") else "none"
+    )
     return {
         "status": overall,
         "ready": True,
@@ -142,12 +151,10 @@ def health():
         "llm_backend_reason": backend.get("reason"),
         "hints": backend.get("hints") or [],
         "warnings": backend.get("warnings") or [],
-        "ollama_profile_active": bool(backend.get("ollama_profile_active")),
-        "ollama_host": settings.ollama_host,
-        "fastagg_url": backend.get("fastagg_url")
-        or getattr(settings, "fastagg_url", None)
-        or settings.ollama_host,
-        "ollama_model": settings.ollama_model,
+        "ollama_profile_active": ollama_active,
+        "ollama_host": ollama_host_out,
+        "fastagg_url": fa_url,
+        "ollama_model": settings.ollama_model if ollama_active else None,
         "llm": llm_status,
         "embeddings": emb_status,
         "degradation": degradation,
@@ -159,7 +166,7 @@ def health():
             "policy_version": policy.get("policy_version"),
         },
         "embedding_model_id": (emb_status.get("model_ref") or getattr(settings, "embedding_model", None) or "unset"),
-        "embedding_device": "aggregator" if emb_status.get("available") else "none",
+        "embedding_device": emb_device,
         "qdrant_collection": _active_collection_name(),
         "embedding_dim": emb_status.get("dim") or settings.embedding_dim,
     }
@@ -179,7 +186,11 @@ async def ready() -> JSONResponse:
     settings = get_settings()
     checks: dict[str, Any] = {}
     checks["qdrant"] = await _check_http(f"{settings.qdrant_url.rstrip('/')}/readyz")
-    checks["ollama"] = await _check_http(f"{settings.ollama_host.rstrip('/')}/api/tags")
+    llm_base = (getattr(settings, "fastagg_url", None) or settings.ollama_host or "").rstrip("/")
+    if llm_base:
+        checks["llm_endpoint"] = await _check_http(f"{llm_base}/api/tags")
+    else:
+        checks["llm_endpoint"] = {"ok": False, "error": "no FASTAGG_URL/OLLAMA_HOST"}
 
     try:
         import psycopg

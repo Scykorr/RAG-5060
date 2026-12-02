@@ -14,8 +14,8 @@ class Settings(BaseSettings):
     valkey_url: str = Field(default="redis://valkey:6379/0", validation_alias="VALKEY_URL")
     qdrant_url: str = Field(default="http://qdrant:6333", validation_alias="QDRANT_URL")
     qdrant_collection: str = Field(default="chunks_v1", validation_alias="QDRANT_COLLECTION")
-    ollama_host: str = Field(default="http://ollama:11434", validation_alias="OLLAMA_HOST")
-    # Sole required aggregator endpoint for L1b discovery (optional override of OLLAMA_HOST).
+    # LLM: prefer FASTAGG_URL. OLLAMA_HOST is only for --profile ollama (compose service).
+    ollama_host: str | None = Field(default=None, validation_alias="OLLAMA_HOST")
     fastagg_url: str | None = Field(default=None, validation_alias="FASTAGG_URL")
     ollama_model: str = Field(default="qwen3:8b", validation_alias="OLLAMA_MODEL")
     capabilities_watch_sec: float = Field(default=20.0, validation_alias="CAPABILITIES_WATCH_SEC")
@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     upload_max_mb: int = Field(default=25, validation_alias="UPLOAD_MAX_MB")
     model_import_max_gb: float = Field(default=20.0, validation_alias="MODEL_IMPORT_MAX_GB")
     embedding_dim: int = Field(default=1024, validation_alias="EMBEDDING_DIM")
+    # Explicit overrides only — empty means discover from fastagg roles.
+    embedding_url: str | None = Field(default=None, validation_alias="EMBEDDING_URL")
+    embedding_device: str | None = Field(default=None, validation_alias="EMBEDDING_DEVICE")
     ollama_context_length: int = Field(default=4096, validation_alias="OLLAMA_CONTEXT_LENGTH")
     compose_profile: str = Field(default="core", validation_alias="COMPOSE_PROFILE")
     offline_mode: bool = Field(default=True, validation_alias="OFFLINE_MODE")

@@ -11,8 +11,18 @@ import structlog
 from apps.api.services.capabilities.discover import fastagg_base_url
 from apps.api.services.capabilities.runtime import get_capabilities_snapshot
 from apps.api.services.embed_quality import validate_embedding_batch
+from apps.api.settings import get_settings
 
 log = structlog.get_logger()
+
+
+def _embedding_http_base() -> str:
+    """EMBEDDING_URL is an explicit override; otherwise discover via fastagg."""
+    settings = get_settings()
+    override = (getattr(settings, "embedding_url", None) or "").strip().rstrip("/")
+    if override:
+        return override
+    return fastagg_base_url()
 
 # Fallback only when role health omits n_ctx / max_input_tokens (common until re-assign).
 _DEFAULT_MAX_INPUT_TOKENS = 512
@@ -89,7 +99,7 @@ def embed_texts(texts: list[str], *, model_ref: str | None = None, timeout: floa
             "pending": True,
         }
     model = model_ref or st.get("model_ref")
-    base = fastagg_base_url()
+    base = _embedding_http_base()
     if not base or not model or not texts:
         return {
             "ok": False,
