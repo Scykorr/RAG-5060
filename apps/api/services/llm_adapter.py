@@ -163,13 +163,26 @@ def generate_rag(
     """Chat-format generation driven by capability probe (system + excerpts + question last)."""
 
     settings = get_settings()
-    base = fastagg_base_url() or settings.ollama_host.rstrip("/")
+    base = fastagg_base_url() or (settings.ollama_host or "").rstrip("/")
     probe = _probe_llm()
+    pol = _policy()
     model_ref = model or probe.get("model_ref") or settings.ollama_model
     prefer_chat = bool(probe.get("prefer_chat_messages", True)) and probe.get("supports_chat_messages") is not False
     stops = list(probe.get("stop_sequences") or [])
-    ctx = int(probe.get("effective_ctx") or _policy().get("context_budget_tokens") or settings.ollama_context_length)
+    for s in pol.get("generation_stop_sequences") or []:
+        if s and s not in stops:
+            stops.append(s)
+    ctx = int(probe.get("effective_ctx") or pol.get("context_budget_tokens") or settings.ollama_context_length)
     think_flag = False if not think else bool(probe.get("supports_think_flag"))
+    max_predict = max(64, int(pol.get("answer_reserve_tokens") or 256))
+    # Capability-gated sampling knobs (never assume; only when probe advertises).
+    supported_opts = set(probe.get("supported_options") or [])
+    if not supported_opts:
+        # Conservative defaults for llama.cpp / Ollama-style backends that accepted /api/chat.
+        if probe.get("supports_chat_messages") or probe.get("supports_generate"):
+            supported_opts = {"num_predict", "repeat_penalty", "stop", "temperature", "num_ctx"}
+        if probe.get("supports_openai_chat"):
+            supported_opts |= {"max_tokens", "frequency_penalty", "stop", "temperature"}
 
     system = _system_prompt(strict=strict)
     if legacy_user_blob is not None and not numbered_sources:
@@ -204,15 +217,24 @@ def generate_rag(
             with httpx.Client(timeout=300.0) as client:
                 text = ""
                 endpoint = None
+                opts: dict[str, Any] = {"temperature": 0.2}
+                if "num_ctx" in supported_opts:
+                    opts["num_ctx"] = ctx
+                if "stop" in supported_opts and stops:
+                    opts["stop"] = stops[:8]
+                if "num_predict" in supported_opts:
+                    opts["num_predict"] = max_predict
+                if "repeat_penalty" in supported_opts and pol.get("repeat_penalty") is not None:
+                    opts["repeat_penalty"] = float(pol["repeat_penalty"])
+
                 if prefer_chat:
                     payload: dict[str, Any] = {
                         "model": model_ref,
                         "messages": messages,
                         "stream": False,
                         "think": think_flag,
-                        "options": {"num_ctx": ctx, "stop": stops[:8], "temperature": 0.2},
+                        "options": opts,
                     }
-                    # Optional OpenAI-style kwargs when the probe advertises think support
                     if probe.get("supports_think_flag") and not think_flag:
                         payload["chat_template_kwargs"] = {"enable_thinking": False}
                     r = client.post(f"{base}/api/chat", json=payload)
@@ -226,14 +248,18 @@ def generate_rag(
                         text = msg.get("content") if isinstance(msg, dict) else ""
                         out["request"] = payload
                 if not prefer_chat or not text and endpoint is None:
-                    # Fallback: try /v1/chat/completions then /api/generate
-                    payload_v1 = {
+                    payload_v1: dict[str, Any] = {
                         "model": model_ref,
                         "messages": messages,
                         "stream": False,
-                        "max_tokens": min(512, max(64, ctx // 8)),
                         "temperature": 0.2,
                     }
+                    if "max_tokens" in supported_opts or "num_predict" in supported_opts:
+                        payload_v1["max_tokens"] = min(max_predict, max(64, ctx // 8))
+                    if "frequency_penalty" in supported_opts and pol.get("frequency_penalty") is not None:
+                        payload_v1["frequency_penalty"] = float(pol["frequency_penalty"])
+                    if "stop" in supported_opts and stops:
+                        payload_v1["stop"] = stops[:8]
                     if probe.get("supports_think_flag") and not think_flag:
                         payload_v1["chat_template_kwargs"] = {"enable_thinking": False}
                     r = client.post(f"{base}/v1/chat/completions", json=payload_v1)
@@ -245,13 +271,14 @@ def generate_rag(
                             msg = choices[0].get("message") or {}
                             text = (msg.get("content") if isinstance(msg, dict) else "") or ""
                         out["request"] = payload_v1
+                        probe["supports_openai_chat"] = True
                     else:
                         payload_g = {
                             "model": model_ref,
                             "prompt": f"System: {system}\n\nUser: {user_blob}\n\nAssistant:",
                             "stream": False,
                             "think": think_flag,
-                            "options": {"num_ctx": ctx, "stop": stops[:8], "temperature": 0.2},
+                            "options": opts,
                         }
                         r = client.post(f"{base}/api/generate", json=payload_g)
                         r.raise_for_status()

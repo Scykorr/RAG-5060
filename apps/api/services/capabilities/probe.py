@@ -52,6 +52,7 @@ def probe_llm(profile: dict[str, Any], *, timeout: float = 60.0) -> dict[str, An
         "chars_per_token_est": float(adapter.get("chars_per_token_est") or 4.0),
         "tokens_per_sec": None,
         "prefer_chat_messages": bool(adapter.get("prefer_chat_messages", True)),
+        "supported_options": [],
         "errors": [],
     }
     if not out["available"] or not base:
@@ -68,10 +69,18 @@ def probe_llm(profile: dict[str, Any], *, timeout: float = 60.0) -> dict[str, An
                 "messages": [{"role": "user", "content": "ping"}],
                 "stream": False,
                 "think": False,
-                "options": {"num_predict": 8},
+                "options": {"num_predict": 8, "repeat_penalty": 1.05},
             },
         )
         out["supports_chat_messages"] = code == 200 and isinstance(body, dict)
+        if out["supports_chat_messages"]:
+            out["supported_options"] = [
+                "num_predict",
+                "repeat_penalty",
+                "stop",
+                "temperature",
+                "num_ctx",
+            ]
         if out["supports_chat_messages"] and body:
             ctx = body.get("effective_ctx") or body.get("context_length")
             if isinstance(ctx, (int, float)) and ctx > 0:
@@ -94,6 +103,14 @@ def probe_llm(profile: dict[str, Any], *, timeout: float = 60.0) -> dict[str, An
             },
         )
         out["supports_generate"] = code_g == 200 and isinstance(body_g, dict)
+        if out["supports_generate"] and not out["supported_options"]:
+            out["supported_options"] = [
+                "num_predict",
+                "repeat_penalty",
+                "stop",
+                "temperature",
+                "num_ctx",
+            ]
         if out["supports_generate"] and body_g:
             ctx = body_g.get("effective_ctx") or body_g.get("context_length")
             if isinstance(ctx, (int, float)) and ctx > 0:

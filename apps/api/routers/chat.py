@@ -918,8 +918,19 @@ def chat(
                     copy_r = float(pol.get("copy_overlap_ratio") or 0.35)
                     min_sup = pol.get("min_support_ratio")
                     min_sup_f = float(min_sup) if min_sup is not None else None
+                    dedup_ov = float(pol.get("sentence_dedup_overlap") or 0.72)
+                    dedup_n = int(pol.get("sentence_dedup_ngram") or 4)
+                    max_cites = int(pol.get("max_citations_per_sentence") or 2)
+                    cite_ov = float(pol.get("citation_token_overlap_min") or 0.12)
                 except Exception:  # noqa: BLE001
                     copy_n, copy_r, min_sup_f = 8, 0.35, 0.3
+                    dedup_ov, dedup_n, max_cites, cite_ov = 0.72, 4, 2, 0.12
+                polish_kw = dict(
+                    dedup_overlap=dedup_ov,
+                    dedup_ngram=dedup_n,
+                    max_citations_per_sentence=max_cites,
+                    citation_token_overlap_min=cite_ov,
+                )
                 try:
                     gen = generate_rag(
                         question=qtext,
@@ -939,11 +950,14 @@ def chat(
                     min_support=min_sup_f,
                     copy_ngram=copy_n,
                     copy_overlap=copy_r,
+                    **polish_kw,
                 )
                 quality_meta["support_ratio"] = gate.get("support")
                 quality_meta["copy_overlap"] = gate.get("copy_overlap")
+                quality_meta["polish"] = gate.get("polish")
+                quality_meta["citation_labels"] = gate.get("citation_labels")
                 if gate.get("refuse"):
-                    if packed_chunks:
+                    if packed_chunks and "honest_not_found" not in (gate.get("reasons") or []):
                         return _extractive_fallback()
                     quality_meta["generation_path"] = "honest_not_found"
                     return "не найдено в документах"
@@ -971,9 +985,12 @@ def chat(
                     min_support=min_sup_f,
                     copy_ngram=copy_n,
                     copy_overlap=copy_r,
+                    **polish_kw,
                 )
                 quality_meta["support_ratio"] = gate2.get("support")
                 quality_meta["copy_overlap"] = gate2.get("copy_overlap")
+                quality_meta["polish"] = gate2.get("polish")
+                quality_meta["citation_labels"] = gate2.get("citation_labels")
                 if gate2.get("ok") and not gate2.get("refuse"):
                     quality_meta["generation_path"] = "llm_strict_retry"
                     return gate2.get("answer") or raw2 or ""
@@ -1084,13 +1101,19 @@ def chat(
                 prompt = _prompt_for_mode(mode, body.question, numbered, candidates=None)
                 answer = _gen_checked(prompt)
 
-            referenced = False
+            # Only return citations that appear in the polished answer — never dump the whole pack.
+            labels_from_meta = set()
+            if isinstance(quality_meta.get("citation_labels"), list):
+                labels_from_meta = {int(x) for x in quality_meta["citation_labels"] if str(x).isdigit() or isinstance(x, int)}
             for c in citations:
-                if f"[{c['label']}]" in (answer or ""):
-                    referenced = True
+                lab = c.get("label")
+                in_text = f"[{lab}]" in (answer or "")
+                if in_text or (labels_from_meta and lab in labels_from_meta):
                     used.append({k: v for k, v in c.items() if k != "label"})
-            if not referenced:
-                used = [{k: v for k, v in c.items() if k != "label"} for c in citations]
+            if not used and answer and "не найдено" not in (answer or "").lower():
+                # Keep at most top-2 packed sources when model omitted markers but answer is grounded.
+                for c in citations[:2]:
+                    used.append({k: v for k, v in c.items() if k != "label"})
             low = (answer or "").lower()
             refuse = any(
                 x in low

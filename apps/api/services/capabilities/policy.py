@@ -22,18 +22,28 @@ class PolicyDecision:
     index_parallelism: int
     slice4_depth: str  # off | light | full
     allow_dense_index: bool
-    # Generation quality thresholds (L1d) — not model-name branches
+    # Generation quality thresholds — not model-name branches
     copy_ngram_size: int = 10
     copy_overlap_ratio: float = 0.55
     min_support_ratio: float = 0.3
+    # L1f: anti-repeat + citation hygiene (applied when backend advertises support)
+    sentence_dedup_overlap: float = 0.72
+    sentence_dedup_ngram: int = 4
+    max_citations_per_sentence: int = 2
+    citation_token_overlap_min: float = 0.12
+    repeat_penalty: float = 1.15
+    frequency_penalty: float = 0.35
+    generation_stop_sequences: list[str] = field(
+        default_factory=lambda: ["\n\nВопрос:", "\nUser:", "\nAssistant:", "<|im_start|>"]
+    )
     rag_system_prompt: str = (
-        "Отвечай по-русски своими словами по выдержкам; ссылки [n]; "
-        "без копирования и без продолжения текста источников. "
+        "Отвечай по-русски своими словами по выдержкам; ссылки [n] только к опоре; "
+        "без повторов одной мысли; без копирования и без продолжения текста источников. "
         "Если факта нет — «не найдено в документах»."
     )
     degradation: list[str] = field(default_factory=list)
     reasons: list[str] = field(default_factory=list)
-    policy_version: str = "l1d-policy-v1"
+    policy_version: str = "l1f-policy-v1"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -174,6 +184,10 @@ def choose_policy(profile: dict[str, Any]) -> PolicyDecision:
         reasons.append("slice4 off (small ctx)")
 
     reasons.append("generation copy_ngram/overlap + min_support from policy thresholds")
+    reasons.append(
+        "l1f anti-repeat: sentence_dedup + citation align; "
+        f"repeat_penalty/frequency_penalty when probe supports; num_predict≤{answer_r}"
+    )
     return PolicyDecision(
         embedding_mode=embedding_mode,
         vector_rrf_weight=vector_w,

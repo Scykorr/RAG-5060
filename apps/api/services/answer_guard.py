@@ -275,6 +275,137 @@ def mostly_non_russian(answer: str) -> bool:
     return (latin / len(letters)) > 0.55
 
 
+def split_sentences(text: str) -> list[str]:
+    parts = re.split(r"(?<=[.!?…])\s+", (text or "").strip())
+    return [p.strip() for p in parts if p and p.strip()]
+
+
+def _token_set(s: str) -> set[str]:
+    return set(re.findall(r"[\wа-яё]{3,}", _norm(s), flags=re.UNICODE))
+
+
+def _ngram_set(s: str, n: int) -> set[str]:
+    words = re.findall(r"[\wа-яё]{3,}", _norm(s), flags=re.UNICODE)
+    if len(words) < n:
+        return {" ".join(words)} if words else set()
+    return {" ".join(words[i : i + n]) for i in range(len(words) - n + 1)}
+
+
+def sentence_overlap_ratio(a: str, b: str, *, n: int = 4) -> float:
+    """Normalized n-gram overlap between two sentences (Jaccard on n-grams)."""
+
+    sa, sb = _ngram_set(a, n), _ngram_set(b, n)
+    if not sa or not sb:
+        return 0.0
+    inter = len(sa & sb)
+    union = len(sa | sb)
+    return inter / max(1, union)
+
+
+def dedupe_near_duplicate_sentences(
+    answer: str,
+    *,
+    overlap_threshold: float = 0.72,
+    ngram_n: int = 4,
+) -> tuple[str, dict[str, Any]]:
+    """Drop sentences that nearly repeat an earlier one; keep first occurrence."""
+
+    sents = split_sentences(answer)
+    kept: list[str] = []
+    dropped = 0
+    for s in sents:
+        if any(sentence_overlap_ratio(s, prev, n=ngram_n) >= overlap_threshold for prev in kept):
+            dropped += 1
+            continue
+        kept.append(s)
+    return " ".join(kept).strip(), {"sentences_in": len(sents), "sentences_out": len(kept), "dropped": dropped}
+
+
+def _source_body(src: str) -> str:
+    return re.sub(r"^\[\d+\].*?\n", "", src or "", count=1).strip()
+
+
+def _token_overlap(a: str, b: str) -> float:
+    sa, sb = _token_set(a), _token_set(b)
+    if not sa or not sb:
+        return 0.0
+    return len(sa & sb) / max(1, min(len(sa), len(sb)))
+
+
+def polish_answer_citations(
+    answer: str,
+    sources: list[str],
+    *,
+    max_per_sentence: int = 2,
+    token_overlap_min: float = 0.12,
+    dedup_overlap: float = 0.72,
+    dedup_ngram: int = 4,
+    min_support: float | None = 0.3,
+) -> dict[str, Any]:
+    """
+    Remove near-duplicate sentences; keep at most max_per_sentence citations that
+    lexically overlap the sentence+source. Ban citation piles. Low support → not found.
+    """
+
+    cleaned = post_filter_answer(answer or "")
+    # Strip trailing citation piles first so dedupe compares content
+    cleaned = re.sub(r"(?:\s*\[\d+\]){3,}", "", cleaned)
+    deduped, dedup_meta = dedupe_near_duplicate_sentences(
+        cleaned, overlap_threshold=dedup_overlap, ngram_n=dedup_ngram
+    )
+    bodies = [_source_body(s) for s in sources]
+    out_sents: list[str] = []
+    used_labels: set[int] = set()
+    pile_blocked = 0
+    for sent in split_sentences(deduped):
+        # Existing markers in the sentence
+        marked = [int(x) for x in re.findall(r"\[(\d+)\]", sent)]
+        body_only = re.sub(r"\s*\[\d+\]", "", sent).strip()
+        if not body_only:
+            continue
+        # Rank sources by lexical overlap with sentence body
+        scored: list[tuple[float, int]] = []
+        for i, src in enumerate(bodies, start=1):
+            ov = _token_overlap(body_only, src)
+            if ov >= token_overlap_min:
+                scored.append((ov, i))
+        scored.sort(key=lambda t: (-t[0], t[1]))
+        # Prefer intersection with model-chosen markers when they also score
+        chosen: list[int] = []
+        for _ov, i in scored:
+            if marked and i not in marked and len(chosen) >= max_per_sentence:
+                break
+            if i not in chosen:
+                chosen.append(i)
+            if len(chosen) >= max_per_sentence:
+                break
+        if not chosen and marked:
+            # Model cited without lexical support — drop markers, keep text
+            pile_blocked += 1
+        if len(marked) > max_per_sentence:
+            pile_blocked += 1
+        used_labels.update(chosen)
+        cite = "".join(f" [{i}]" for i in chosen)
+        out_sents.append(body_only + cite)
+    polished = " ".join(out_sents).strip()
+    support = citation_support_ratio(polished, sources) if sources else 0.0
+    refuse = False
+    if min_support is not None and sources and support < float(min_support) and len(polished) > 40:
+        # Soft: if no citation survived and support low — honest not found
+        if not used_labels and support < float(min_support):
+            refuse = True
+            polished = "не найдено в документах"
+    metrics = {
+        **dedup_meta,
+        "citation_labels": sorted(used_labels),
+        "avg_cites_per_sentence": (len(used_labels) / max(1, len(out_sents))) if out_sents else 0.0,
+        "pile_blocked": pile_blocked,
+        "support_after": support,
+        "dup_sentence_ratio": (dedup_meta["dropped"] / max(1, dedup_meta["sentences_in"])),
+    }
+    return {"answer": polished, "labels": used_labels, "refuse": refuse, "metrics": metrics}
+
+
 def citation_support_ratio(answer: str, sources: list[str]) -> float:
     """Fraction of contentful sentences that share a 4+ gram with some source."""
 
@@ -304,10 +435,40 @@ def validate_answer(
     min_support: float | None = None,
     copy_ngram: int = 8,
     copy_overlap: float = 0.35,
+    polish: bool = True,
+    dedup_overlap: float = 0.72,
+    dedup_ngram: int = 4,
+    max_citations_per_sentence: int = 2,
+    citation_token_overlap_min: float = 0.12,
 ) -> dict[str, Any]:
-    """Hard refuse on fragment/copy/reasoning/continuation."""
+    """Hard refuse on fragment/copy/reasoning/continuation; optional L1f polish."""
 
     answer = post_filter_answer(answer)
+    polish_meta: dict[str, Any] = {}
+    citation_labels: set[int] = set()
+    if polish and (answer or "").strip():
+        polished = polish_answer_citations(
+            answer,
+            sources,
+            max_per_sentence=max_citations_per_sentence,
+            token_overlap_min=citation_token_overlap_min,
+            dedup_overlap=dedup_overlap,
+            dedup_ngram=dedup_ngram,
+            min_support=min_support,
+        )
+        answer = polished.get("answer") or answer
+        polish_meta = polished.get("metrics") or {}
+        citation_labels = set(polished.get("labels") or [])
+        if polished.get("refuse"):
+            return {
+                "ok": True,
+                "refuse": True,
+                "reasons": ["honest_not_found"],
+                "support": 0.0,
+                "answer": answer,
+                "citation_labels": [],
+                "polish": polish_meta,
+            }
     reasons: list[str] = []
     if not (answer or "").strip():
         reasons.append("empty")
@@ -329,11 +490,17 @@ def validate_answer(
         reasons.append("meta_banner")
     low = (answer or "").lower()
     if any(x in low for x in ("не найдено", "not found", "нет в источниках")):
-        return {"ok": True, "refuse": True, "reasons": ["honest_not_found"], "support": 0.0, "answer": answer}
+        return {
+            "ok": True,
+            "refuse": True,
+            "reasons": ["honest_not_found"],
+            "support": 0.0,
+            "answer": answer,
+            "citation_labels": sorted(citation_labels),
+            "polish": polish_meta,
+        }
     support = citation_support_ratio(answer, sources)
     overlap = ngram_overlap_ratio(answer, sources, n=copy_ngram)
-    # low_support is reported for metrics but does not hard-refuse paraphrases;
-    # copy/continuation/leaks remain hard fails. Soft flag when far below threshold.
     soft: list[str] = []
     if min_support is not None and sources and support < min_support and len(answer or "") > 80:
         soft.append(f"low_support:{support:.2f}")
@@ -345,6 +512,8 @@ def validate_answer(
         "support": support,
         "copy_overlap": overlap,
         "answer": answer,
+        "citation_labels": sorted(citation_labels),
+        "polish": polish_meta,
     }
 
 
