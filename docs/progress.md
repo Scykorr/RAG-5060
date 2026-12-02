@@ -1,3 +1,12 @@
+## 2026-12-02 — L1j zero-touch online install/update
+
+- Artifacts `artifacts/20261202-1515-l1j/REPORT.md` (Setup 0.3.0-dev, layout+uninstall PASS; full stack smoke not_run).
+- `scripts/windows/*`: SystemCheck GUI, Ensure WSL/Docker, Open/Stop/Doctor/Autostart, Install-Stack + Progress GUI, UpdateWatch.
+- `docker-compose.images.yml` (ghcr pull → build fallback); `packaging/release.json`; Inno shortcuts + desktop «RAG-5060»; silent upgrade flags.
+- API/UI: `/api/admin/updates/check|apply|history`; System tab «Обновления».
+- CI: GHCR images on tags; install-test layout-only (Docker E2E not on windows-latest).
+- VERSION `0.3.0-dev`. No push/tag from agent.
+
 ## 2026-12-02 — L1i Setup.exe (Inno) + GitHub Releases
 
 - Artifacts `artifacts/20261202-1321-l1i/` (`REPORT.md`, `fastagg-installer-notes.md`).
