@@ -1,0 +1,18 @@
+# L1h: skip embedded Postgres — set DATABASE_URL to an external server.
+# Compose still defines the service but profile "embedded-db" is omitted so it does not start.
+# API depends_on postgres with required:false (compose ≥2.20).
+
+services:
+  postgres:
+    profiles: ["embedded-db"]
+
+  api:
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false
+      valkey:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+        required: false

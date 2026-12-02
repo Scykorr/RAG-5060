@@ -1,0 +1,11 @@
+# L1h: skip embedded Qdrant — set QDRANT_URL to an external endpoint.
+
+services:
+  qdrant:
+    profiles: ["embedded-qdrant"]
+
+  api:
+    depends_on:
+      qdrant:
+        condition: service_healthy
+        required: false

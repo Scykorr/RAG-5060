@@ -1,3 +1,10 @@
+## 2026-12-02 — L1h Windows installer (root layout + inbox watcher)
+
+- Artifacts `artifacts/20261202-1010-l1h/REPORT.md` (+ tree of `D:\RAG5060-test`).
+- `New-RagRoot.ps1`, `install-root.ps1`, `RAG5060-Setup.cmd`, `move-data.ps1`, `uninstall.ps1`.
+- Compose overlays: `bind.yml`, `external-db.yml`, `external-qdrant.yml`; start waits for fastagg.
+- API `inbox_watcher` → processed/failed; admin exposes watcher state. Full second-stack smoke not_run (parallel compose).
+
 ## 2026-12-02 — L1g quality gate (placeholders, support, catalog, gold)
 
 - Artifacts `artifacts/20261202-1225-l1g/` (`REPORT.md`, `matrix-10q-after.json`, `accuracy.json`).

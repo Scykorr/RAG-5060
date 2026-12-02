@@ -15,14 +15,24 @@ param(
 $root = Get-RagRoot -Hint $RagPath
 $mode = Resolve-ComposeMode -ComposeMode $ComposeMode -Distro $Distro
 
-$fa = Find-FastaggUrl -Explicit $FastaggUrl
+Write-Host "Ожидание fastagg (до ${TimeoutSec}s)…"
+$deadline = (Get-Date).AddSeconds([Math]::Min(60, $TimeoutSec))
+$fa = $null
+while ((Get-Date) -lt $deadline) {
+    $fa = Find-FastaggUrl -Explicit $FastaggUrl
+    if ($fa) { break }
+    Start-Sleep -Seconds 2
+}
+if (-not $fa) {
+    $fa = Find-FastaggUrl -Explicit $FastaggUrl
+}
 $profiles = Resolve-RagComposeProfileArgs -WithOllama:$WithOllama -Force:$Force -FastaggHit $fa
 if ($profiles.Fastagg) {
     Write-Host "fastagg: $($profiles.Fastagg.Url)"
 } elseif ($profiles.UseOllama) {
     Write-Host "Режим Ollama (--profile ollama), fastagg не найден."
 } else {
-    Write-Host "ПРЕДУПРЕЖДЕНИЕ: fastagg не отвечает — API поднимется без LLM (поиск/extractive). Используйте fastagg или -WithOllama." -ForegroundColor Yellow
+    Write-Host "ПРЕДУПРЕЖДЕНИЕ: fastagg не отвечает за отведённое время — degraded-режим (поиск/extractive без генерации). Ollama не поднимаем. Запустите fastagg или повторите с -WithOllama." -ForegroundColor Yellow
 }
 
 $composeArgs = @($profiles.Args) + @("up", "-d")

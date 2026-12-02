@@ -41,8 +41,20 @@ async def lifespan(_app: FastAPI):
             db.close()
     except Exception as exc:  # noqa: BLE001
         log.warning("work_catalog_boot_failed", error=type(exc).__name__)
+    try:
+        from apps.api.services.inbox_watcher import start_inbox_watcher
+
+        start_inbox_watcher(interval_sec=15.0)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("inbox_watcher_boot_failed", error=type(exc).__name__)
     log.info("api_start")
     yield
+    try:
+        from apps.api.services.inbox_watcher import stop_inbox_watcher
+
+        stop_inbox_watcher()
+    except Exception:  # noqa: BLE001
+        pass
     log.info("api_stop")
 
 

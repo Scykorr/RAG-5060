@@ -37,13 +37,39 @@ function ConvertTo-WslPath([string]$Path) {
     return ($Path -replace '\\', '/')
 }
 
+function Get-RagComposeFileArgs {
+    param([string]$RagRoot)
+    $files = @("-f", "docker-compose.yml", "-f", "docker-compose.fastagg.yml")
+    $envMap = @{}
+    $envPath = Join-Path $RagRoot ".env"
+    if (Test-Path $envPath) {
+        try { $envMap = Read-DotEnv $envPath } catch {}
+    }
+    if ($envMap["RAG_DATA_ROOT"] -or $envMap["RAG_COMPOSE_BIND"] -eq "1") {
+        if (Test-Path (Join-Path $RagRoot "docker-compose.bind.yml")) {
+            $files += @("-f", "docker-compose.bind.yml")
+        }
+    }
+    if ($envMap["DATABASE_URL"] -and ($envMap["DATABASE_URL"] -notmatch "@postgres:")) {
+        if (Test-Path (Join-Path $RagRoot "docker-compose.external-db.yml")) {
+            $files += @("-f", "docker-compose.external-db.yml")
+        }
+    }
+    if ($envMap["QDRANT_URL"] -and ($envMap["QDRANT_URL"] -notmatch "://qdrant")) {
+        if (Test-Path (Join-Path $RagRoot "docker-compose.external-qdrant.yml")) {
+            $files += @("-f", "docker-compose.external-qdrant.yml")
+        }
+    }
+    return $files
+}
+
 function Invoke-RagCompose {
     param(
         [string]$RagRoot,
         [hashtable]$ModeInfo,
         [string[]]$ComposeArgs
     )
-    $files = @("-f", "docker-compose.yml", "-f", "docker-compose.fastagg.yml")
+    $files = Get-RagComposeFileArgs -RagRoot $RagRoot
     if ($ModeInfo.Mode -eq "docker") {
         Push-Location $RagRoot
         try {
@@ -58,10 +84,11 @@ function Invoke-RagCompose {
         } finally { Pop-Location }
     } else {
         $wsl = ConvertTo-WslPath $RagRoot
+        $fileJoined = ($files | ForEach-Object { if ($_ -match '\s') { "'$_'" } else { $_ } }) -join " "
         $joined = ($ComposeArgs | ForEach-Object {
             if ($_ -match '\s') { "'$_'" } else { $_ }
         }) -join " "
-        $cmd = "cd `"$wsl`" && docker compose -f docker-compose.yml -f docker-compose.fastagg.yml $joined"
+        $cmd = "cd `"$wsl`" && docker compose $fileJoined $joined"
         Write-Host "WSL $($ModeInfo.Distro): $cmd"
         wsl -d $ModeInfo.Distro -- bash -lc $cmd
         if ($LASTEXITCODE -ne 0) { throw "docker compose (WSL) завершился с кодом $LASTEXITCODE" }

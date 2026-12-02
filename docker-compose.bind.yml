@@ -1,0 +1,24 @@
+# L1h: bind-mount data under host RAG_DATA_ROOT (no hardcoded D:\).
+# Enabled when install writes RAG_DATA_ROOT into .env / config/rag.env.
+# Usage: docker compose -f docker-compose.yml -f docker-compose.fastagg.yml -f docker-compose.bind.yml up -d
+
+services:
+  postgres:
+    volumes:
+      - ${RAG_DATA_ROOT}/data/postgres:/var/lib/postgresql/data
+
+  valkey:
+    volumes:
+      - ${RAG_DATA_ROOT}/data/valkey:/data
+
+  qdrant:
+    volumes:
+      - ${RAG_DATA_ROOT}/data/qdrant:/qdrant/storage
+
+  api:
+    volumes:
+      - ${RAG_DATA_ROOT}/data/rag:/var/lib/rag
+      - ${IMPORT_INBOX_HOST}:${IMPORT_INBOX:-/var/lib/rag/inbox}
+    environment:
+      IMPORT_INBOX_HOST_HINT: ${IMPORT_INBOX_HOST_HINT}
+      INBOX_WATCH: ${INBOX_WATCH:-1}

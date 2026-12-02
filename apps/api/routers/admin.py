@@ -29,6 +29,15 @@ from apps.api.settings import get_settings
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 
+def _inbox_watcher_state() -> dict[str, Any]:
+    try:
+        from apps.api.services.inbox_watcher import watcher_state
+
+        return watcher_state()
+    except Exception as exc:  # noqa: BLE001
+        return {"enabled": False, "error": type(exc).__name__}
+
+
 def _http_ok(url: str) -> dict[str, Any]:
     try:
         with httpx.Client(timeout=3.0) as client:
@@ -316,6 +325,7 @@ def dispatcher(
         "inbox": {
             "path": str(folder_svc.inbox_root()),
             "host_hint": settings.import_inbox_host_hint,
+            "watcher": _inbox_watcher_state(),
         },
     }
 
