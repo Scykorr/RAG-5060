@@ -1,3 +1,10 @@
+## 2026-12-02 — L1f answer polish + fastagg embeddings + deploy path
+
+- Artifacts `artifacts/20261202-1211-l1f/` (REPORT, smoke/matrix metrics, doctor zip).
+- Anti-repeat + citation align (`l1f-policy-v1`); smoke/10q: dup=0, piles=0, avg cites≤2.
+- FASTAGG_URL-first; embedding from aggregator; health `ollama_host=null` in core; index freshness.
+- install: existing-detect + backup; `Wait-RagHealthy`; `doctor.sh`; volumes not wiped.
+
 ## 2026-12-01 — Ollama opt-in (не по умолчанию)
 
 - Compose: `ollama` только в `profiles: ["ollama"]`; core без profiles; `api` без `depends_on: ollama`.
