@@ -236,6 +236,15 @@
 
         <section id="panel-system" class="panel hidden">
           <div class="grid metrics" id="system-metrics"></div>
+          <div class="card" style="margin-top:1rem" id="updates-card">
+            <strong>Обновления</strong>
+            <p class="muted" id="updates-line">Версия —</p>
+            <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-top:0.5rem">
+              <button class="btn" type="button" id="btn-updates-check">Проверить обновления</button>
+              <button class="btn primary" type="button" id="btn-updates-apply" disabled>Обновить</button>
+            </div>
+            <pre class="sys" id="updates-history" style="margin-top:0.75rem;max-height:12rem;overflow:auto">История обновлений: —</pre>
+          </div>
           <div class="grid two" style="margin-top:1rem">
             <div class="card">
               <strong>Launcher / Compose</strong>

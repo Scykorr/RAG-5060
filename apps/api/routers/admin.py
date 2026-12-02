@@ -555,3 +555,166 @@ def reset_rag(
         out["graph_index_invalidate_error"] = type(exc).__name__
 
     return out
+
+
+class UpdateApplyIn(BaseModel):
+    confirm: bool = False
+    local_setup: str | None = None
+
+
+def _version_tuple(v: str) -> tuple[int, ...]:
+    parts: list[int] = []
+    for p in (v or "").replace("-dev", "").replace("v", "").split("."):
+        try:
+            parts.append(int("".join(ch for ch in p if ch.isdigit()) or "0"))
+        except ValueError:
+            parts.append(0)
+    while len(parts) < 3:
+        parts.append(0)
+    return tuple(parts[:4])
+
+
+def _read_installed_version() -> str:
+    from pathlib import Path
+
+    settings = get_settings()
+    for cand in (
+        Path("/app/VERSION"),
+        Path(settings.data_root) / ".." / "VERSION",
+        Path("VERSION"),
+    ):
+        try:
+            if cand.is_file():
+                return cand.read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+    return getattr(settings, "rag_version", None) or "0.0.0"
+
+
+@router.get("/updates/check")
+def updates_check(
+    _: Annotated[AuthUser, Depends(require_admin)],
+    force: bool = False,
+):
+    """Compare installed VERSION with GitHub Releases latest (cached 24h)."""
+    from datetime import datetime, timezone
+    from pathlib import Path
+
+    settings = get_settings()
+    current = _read_installed_version()
+    cache = Path(settings.data_root) / "host-control" / "updates-cache.json"
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    now = datetime.now(timezone.utc)
+    cached: dict[str, Any] | None = None
+    if cache.is_file() and not force:
+        try:
+            import json
+
+            cached = json.loads(cache.read_text(encoding="utf-8"))
+            checked = datetime.fromisoformat(str(cached.get("checked_at")))
+            if (now - checked).total_seconds() < 86400:
+                return {**cached, "current": current, "from_cache": True}
+        except Exception:  # noqa: BLE001
+            cached = None
+
+    repo = "Scykorr/RAG-5060"
+    latest = current
+    tag = ""
+    setup_url = ""
+    notes = ""
+    err = None
+    try:
+        with httpx.Client(timeout=12.0, headers={"User-Agent": "RAG5060-api"}) as client:
+            r = client.get(f"https://api.github.com/repos/{repo}/releases/latest")
+            r.raise_for_status()
+            data = r.json()
+            tag = str(data.get("tag_name") or "")
+            latest = tag.lstrip("v")
+            notes = str(data.get("body") or "")[:2000]
+            for a in data.get("assets") or []:
+                name = str(a.get("name") or "")
+                if name.startswith("RAG5060-Setup-") and name.endswith(".exe"):
+                    setup_url = str(a.get("browser_download_url") or "")
+                    break
+    except Exception as exc:  # noqa: BLE001
+        err = type(exc).__name__
+
+    newer = _version_tuple(latest) > _version_tuple(current) if not err else False
+    out = {
+        "current": current,
+        "latest": latest,
+        "tag": tag,
+        "newer": newer,
+        "setup_url": setup_url,
+        "notes": notes,
+        "checked_at": now.isoformat(),
+        "error": err,
+        "from_cache": False,
+        "repo": repo,
+    }
+    try:
+        import json
+
+        cache.write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+    return out
+
+
+@router.get("/updates/history")
+def updates_history(
+    _: Annotated[AuthUser, Depends(require_admin)],
+):
+    """Read host logs/update-history.jsonl if bind-mounted under data_root/../logs."""
+    from pathlib import Path
+
+    settings = get_settings()
+    candidates = [
+        Path(settings.data_root) / "host-control" / "update-history.jsonl",
+        Path(settings.data_root) / "logs" / "update-history.jsonl",
+        Path(settings.data_root).parent / "logs" / "update-history.jsonl",
+    ]
+    path = next((p for p in candidates if p.is_file()), None)
+    items: list[Any] = []
+    if path:
+        import json
+
+        for line in path.read_text(encoding="utf-8").splitlines()[-50:]:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                items.append(json.loads(line))
+            except json.JSONDecodeError:
+                items.append({"raw": line})
+    return {"items": items, "path": str(path) if path else None}
+
+
+@router.post("/updates/apply")
+def updates_apply(
+    body: UpdateApplyIn,
+    _: Annotated[AuthUser, Depends(require_admin)],
+):
+    """Queue silent host update via bind-mounted host-control (Watch-UpdateRequest.ps1)."""
+    from datetime import datetime, timezone
+    from pathlib import Path
+    import json
+
+    if not body.confirm:
+        return {"status": "noop", "message": "Set confirm=true to queue update"}
+
+    settings = get_settings()
+    hc = Path(settings.data_root) / "host-control"
+    hc.mkdir(parents=True, exist_ok=True)
+    pending = hc / "pending-update.json"
+    payload = {
+        "at": datetime.now(timezone.utc).isoformat(),
+        "source": "ui",
+        "local_setup": body.local_setup,
+    }
+    pending.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    return {
+        "status": "queued",
+        "message": "Обновление поставлено в очередь. Watcher на хосте запустит Setup за ~1 мин.",
+        "pending": str(pending),
+    }

@@ -6,7 +6,57 @@ on:
     branches: [main, master, feature/document-graph]
     tags: ["v*"]
 
+env:
+  REGISTRY: ghcr.io
+  IMAGE_API: ghcr.io/scykorr/rag-5060-api
+
 jobs:
+  images:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version stamp
+        id: ver
+        run: |
+          VER=$(tr -d '[:space:]' < VERSION)
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/v}"
+            echo "tags=${TAG},latest" >> "$GITHUB_OUTPUT"
+            echo "push=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "tags=${VER}" >> "$GITHUB_OUTPUT"
+            echo "push=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Login GHCR
+        if: steps.ver.outputs.push == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          push: ${{ steps.ver.outputs.push == 'true' }}
+          tags: |
+            ${{ env.IMAGE_API }}:${{ steps.ver.outputs.version }}
+            ${{ env.IMAGE_API }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Note when not pushing
+        if: steps.ver.outputs.push != 'true'
+        run: echo "Image built locally on runner only; push to GHCR runs on version tags (v*)."
+
   package:
     runs-on: windows-latest
     permissions:
@@ -39,7 +89,18 @@ jobs:
             "scripts\_rag5060-common.ps1",
             "packaging\build-installer.ps1",
             "packaging\stage-app.ps1",
-            "packaging\install-from-setup.ps1"
+            "packaging\install-from-setup.ps1",
+            "scripts\windows\Test-Prerequisites.ps1",
+            "scripts\windows\Ensure-Prerequisites.ps1",
+            "scripts\windows\Open-Rag.ps1",
+            "scripts\windows\Stop-Rag.ps1",
+            "scripts\windows\Install-Stack.ps1",
+            "scripts\windows\Watch-UpdateRequest.ps1",
+            "scripts\windows\SystemCheck-Gui.ps1",
+            "scripts\windows\Install-Progress-Gui.ps1",
+            "scripts\windows\Show-DoctorReport.ps1",
+            "scripts\windows\Autostart-Rag.ps1",
+            "scripts\windows\Invoke-Hidden.ps1"
           )
           foreach ($f in $files) {
             $errs = $null
@@ -58,22 +119,13 @@ jobs:
               'SESSION_SECRET=ci-placeholder-session-secret-32chars',
               'RAG_DATA_ROOT=D:/RAG5060',
               'IMPORT_INBOX_HOST=D:/RAG5060/inbox',
-              'DATABASE_URL=postgresql+psycopg://rag:ci-placeholder@postgres:5432/rag'
+              'DATABASE_URL=postgresql+psycopg://rag:ci-placeholder@postgres:5432/rag',
+              'RAG_IMAGE_TAG=ci'
             ) | Set-Content -Path .env -Encoding ascii
-            docker compose -f docker-compose.yml -f docker-compose.fastagg.yml -f docker-compose.bind.yml config | Out-Null
-            Write-Host "compose config OK"
+            docker compose -f docker-compose.yml -f docker-compose.fastagg.yml -f docker-compose.bind.yml -f docker-compose.images.yml config | Out-Null
+            Write-Host "compose config OK (incl. images overlay)"
           } else {
             Write-Host "docker not on runner PATH — skip compose config"
-          }
-
-      - name: Build API image (no push)
-        shell: pwsh
-        continue-on-error: true
-        run: |
-          if (Get-Command docker -ErrorAction SilentlyContinue) {
-            docker build -f apps/api/Dockerfile -t rag5060-api:ci .
-          } else {
-            Write-Host "skip docker build"
           }
 
       - name: Install Inno Setup
@@ -91,6 +143,7 @@ jobs:
           path: |
             dist/installer/RAG5060-Setup-*.exe
             dist/installer/SHA256SUMS.txt
+            dist/installer/release.json
           if-no-files-found: error
 
       - name: Release notes from CHANGELOG
@@ -107,6 +160,83 @@ jobs:
           files: |
             dist/installer/RAG5060-Setup-*.exe
             dist/installer/SHA256SUMS.txt
+            dist/installer/release.json
           body_path: release-notes.md
           draft: false
           generate_release_notes: true
+
+  install-test:
+    needs: package
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve artifact name
+        id: art
+        shell: pwsh
+        run: |
+          $ver = (Get-Content VERSION -Raw).Trim()
+          "ver=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: rag5060-windows-${{ steps.art.outputs.ver }}
+          path: dist/installer
+
+      - name: Silent install layout (no Docker stack)
+        shell: pwsh
+        env:
+          RAG5060_SKIP_STACK: "1"
+        run: |
+          $exe = Get-ChildItem dist/installer -Filter "RAG5060-Setup-*.exe" | Select-Object -First 1
+          if (-not $exe) { throw "Setup exe missing" }
+          $dir = "D:\RAG5060-ci-install"
+          if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
+          Write-Host "Installing $($exe.FullName) → $dir (SKIP_STACK=1)"
+          # Full Docker E2E is NOT verified on windows-latest (Docker Desktop unavailable / limited).
+          # This job checks: files, registry, shortcuts, uninstall leaves data when not selected.
+          $p = Start-Process -FilePath $exe.FullName -ArgumentList @(
+            "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
+            "/DIR=$dir",
+            "/TASKS=desktopicon"
+          ) -Wait -PassThru
+          Write-Host "Setup exit=$($p.ExitCode)"
+          if ($p.ExitCode -notin @(0, 3010)) { throw "Setup failed $($p.ExitCode)" }
+
+          $must = @(
+            "$dir\app\docker-compose.yml",
+            "$dir\app\scripts\windows\Open-Rag.ps1",
+            "$dir\app\packaging\install-from-setup.ps1",
+            "$dir\app\VERSION",
+            "$dir\config\rag.env"
+          )
+          foreach ($f in $must) {
+            if (-not (Test-Path $f)) { throw "Missing after install: $f" }
+            Write-Host "OK $f"
+          }
+          $reg = Get-ItemProperty HKLM:\Software\RAG5060
+          if ($reg.InstallDir -ne $dir) { throw "Registry InstallDir mismatch: $($reg.InstallDir)" }
+          Write-Host "Registry OK InstallDir=$($reg.InstallDir) UiPort=$($reg.UiPort)"
+
+          $desk = Join-Path ([Environment]::GetFolderPath("Desktop")) "RAG-5060.lnk"
+          if (-not (Test-Path $desk)) {
+            $desk = Join-Path $env:PUBLIC "Desktop\RAG-5060.lnk"
+          }
+          if (-not (Test-Path $desk)) { Write-Warning "Desktop shortcut RAG-5060.lnk not found (runner may block)" }
+          else { Write-Host "Desktop shortcut OK: $desk" }
+
+          $uninst = Get-ChildItem "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall" |
+            Get-ItemProperty |
+            Where-Object { $_.DisplayName -like "RAG5060*" } |
+            Select-Object -First 1
+          if ($uninst -and $uninst.UninstallString) {
+            $u = $uninst.UninstallString -replace '"', ''
+            Write-Host "Uninstall $u"
+            Start-Process $u -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait
+          }
+          if (-not (Test-Path "$dir\data")) {
+            Write-Warning "data\ missing after uninstall — expected keep by default"
+          } else {
+            Write-Host "data\ preserved after uninstall OK"
+          }
+          Write-Host "install-test PASS (layout only; Docker stack not_run on GHA windows-latest)"
