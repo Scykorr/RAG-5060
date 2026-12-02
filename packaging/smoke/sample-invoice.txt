@@ -1,0 +1,7 @@
+Invoice #INV-1001
+Seller: Acme LLC
+Buyer: Contoso Ltd
+Amount: 12500 RUB
+VAT: 20%
+Date: 2026-01-15
+Notes: Local RAG smoke document for inbox watcher.

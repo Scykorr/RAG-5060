@@ -1,0 +1,37 @@
+# Paths allowed under dist/stage/app (relative, forward or backslash).
+# Directories end with /. Anything else in the staged tree → CI FAIL.
+apps/
+modules/
+rag/
+configs/
+alembic/
+scripts/
+packaging/
+smoke/
+docker-compose.yml
+docker-compose.bind.yml
+docker-compose.fastagg.yml
+docker-compose.images.yml
+docker-compose.external-db.yml
+docker-compose.external-qdrant.yml
+docker-compose.override.yml
+.env.example
+VERSION
+CHANGELOG.md
+README.md
+requirements.txt
+pyproject.toml
+models.lock.json
+alembic.ini
+THIRD_PARTY.md
+start.ps1
+start.bat
+stop.ps1
+stop.bat
+status.ps1
+status.bat
+stop-fastagg.ps1
+stop-fastagg.bat
+start-fastagg.ps1
+RAG5060-Setup.cmd
+# packaging/ and smoke/ covered by directory rules above

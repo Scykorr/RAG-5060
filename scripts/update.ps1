@@ -152,16 +152,30 @@ try {
     ULog "WARN backup: $($_.Exception.Message)"
 }
 
-# Preserve prior UI port / dir from registry for silent setup
+# Preserve prior UI port / compose project for silent setup (CLI params beat wizard defaults)
 $dirArg = "/DIR=$InstallRoot"
 $uiPort = 28080
+$composeProject = "rag5060"
 try {
-    $uiPort = [int](Get-ItemProperty "HKLM:\Software\RAG5060").UiPort
+    $reg = Get-ItemProperty "HKLM:\Software\RAG5060"
+    if ($reg.UiPort) { $uiPort = [int]$reg.UiPort }
+    if ($reg.ComposeProjectName) { $composeProject = [string]$reg.ComposeProjectName }
 } catch {}
+$cfg = Join-Path $dataRoot "config\rag.env"
+if (Test-Path $cfg) {
+    try {
+        $em = Read-DotEnv $cfg
+        if ($em["RAG_UI_PORT"]) { $uiPort = [int]$em["RAG_UI_PORT"] }
+        if ($em["COMPOSE_PROJECT_NAME"]) { $composeProject = $em["COMPOSE_PROJECT_NAME"] }
+    } catch {}
+}
+ULog "silent params UIPORT=$uiPort COMPOSEPROJECT=$composeProject"
 
 ULog "Запуск Setup /SILENT → $setup"
 $p = Start-Process -FilePath $setup -ArgumentList @(
     "/SILENT", "/SUPPRESSMSGBOXES", $dirArg,
+    "/UIPORT=$uiPort",
+    "/COMPOSEPROJECT=$composeProject",
     "/TASKS=!desktopicon,!autostart,!firewalllan"
 ) -Wait -PassThru -WindowStyle Hidden
 ULog "Setup exit=$($p.ExitCode)"
@@ -169,9 +183,8 @@ if ($p.ExitCode -notin @(0, 3010)) {
     throw "Setup failed: $($p.ExitCode)"
 }
 
-# Post-install health + smoke
+# Post-install health + smoke — use preserved port (do not trust reset defaults)
 $port = $uiPort
-try { $port = [int](Get-ItemProperty "HKLM:\Software\RAG5060").UiPort } catch {}
 $ui = "http://127.0.0.1:$port"
 $healthy = $false
 $deadline = (Get-Date).AddMinutes(4)
@@ -227,8 +240,9 @@ if (-not $healthy -or -not $smokeOk) {
     $entry.rollback = $true
     $snap = Join-Path $rollbackDir "app-snapshot"
     if (Test-Path $snap) {
-        # restore app files only (never touch data\, inbox\, config\, backups\)
-        robocopy $snap $app /E /NFL /NDL /NJH /NJS /nc /ns /np | Out-Null
+        # Mirror app\ from snapshot (purge failed-upgrade extras like FORCE_FAIL_HEALTH).
+        # Never touch install-root data\, inbox\, config\, backups\ (outside app\).
+        robocopy $snap $app /E /MIR /NFL /NDL /NJH /NJS /nc /ns /np | Out-Null
     }
     try {
         Push-Location $app

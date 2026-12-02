@@ -85,11 +85,13 @@ function New-Secret([int]$Len = 32) {
     return ([Convert]::ToBase64String($bytes) -replace "[^a-zA-Z0-9]", "x").Substring(0, [Math]::Min(40, $Len))
 }
 
-$faHit = Find-FastaggUrl -Explicit $FastaggUrl
+$faHit = Find-FastaggUrl -Explicit $FastaggUrl -ForDocker
 $faDegraded = -not [bool]$faHit
-$faUrl = if ($faHit) { $faHit.Url } else { "http://host.docker.internal:11435" }
+$faUrl = if ($faHit) { ConvertTo-DockerHostUrl $faHit.Url } else { "http://host.docker.internal:11435" }
 if ($faDegraded) {
     Write-InstallLog "WARN: fastagg не найден — degraded mode. Установите агрегатор: https://github.com/Scykorr/fast_aggregation/releases"
+} else {
+    Write-InstallLog "fastagg probed=$($faHit.Probed) compose_url=$faUrl"
 }
 
 $pgPass = New-Secret 24
@@ -98,15 +100,22 @@ $session = New-Secret 40
 
 $existingEnv = Join-Path $app ".env"
 $existingMap = @{}
-if (Test-Path $existingEnv) {
-    try { $existingMap = Read-DotEnv $existingEnv } catch {}
-    if ($existingMap["ADMIN_PASSWORD"]) { $adminPass = $existingMap["ADMIN_PASSWORD"] }
-    if ($existingMap["SESSION_SECRET"]) { $session = $existingMap["SESSION_SECRET"] }
-    if ($existingMap["POSTGRES_PASSWORD"]) { $pgPass = $existingMap["POSTGRES_PASSWORD"] }
-    if ($existingMap["COMPOSE_PROJECT_NAME"]) { $ComposeProjectName = $existingMap["COMPOSE_PROJECT_NAME"] }
-    if ($existingMap["RAG_UI_PORT"] -and -not $PSBoundParameters.ContainsKey("UiPort")) {
-        $UiPort = [int]$existingMap["RAG_UI_PORT"]
-    }
+foreach ($cand in @((Join-Path $DataRoot "config\rag.env"), $existingEnv)) {
+    if (-not (Test-Path $cand)) { continue }
+    try {
+        $m = Read-DotEnv $cand
+        foreach ($k in $m.Keys) { $existingMap[$k] = $m[$k] }
+    } catch {}
+}
+if ($existingMap["ADMIN_PASSWORD"]) { $adminPass = $existingMap["ADMIN_PASSWORD"] }
+if ($existingMap["SESSION_SECRET"]) { $session = $existingMap["SESSION_SECRET"] }
+if ($existingMap["POSTGRES_PASSWORD"]) { $pgPass = $existingMap["POSTGRES_PASSWORD"] }
+# Explicit -ComposeProjectName / -UiPort from Setup win over old env
+if (-not $PSBoundParameters.ContainsKey("ComposeProjectName") -and $existingMap["COMPOSE_PROJECT_NAME"]) {
+    $ComposeProjectName = $existingMap["COMPOSE_PROJECT_NAME"]
+}
+if (-not $PSBoundParameters.ContainsKey("UiPort") -and $existingMap["RAG_UI_PORT"]) {
+    $UiPort = [int]$existingMap["RAG_UI_PORT"]
 }
 
 $ver = ""
@@ -239,6 +248,25 @@ if ((-not $Silent) -and (Test-Path (Join-Path $winScripts "Install-Progress-Gui.
 
 if (-not $stackOk) { throw "Не удалось поднять стек. Лог: $installLog" }
 
+# L1k rollback drill: packaging/FORCE_FAIL_HEALTH → stop stack so updater health fails
+# (Inno Setup still exits 0 if [Run] fails — updater must see unhealthy UI.)
+if (Test-Path (Join-Path $app "packaging\FORCE_FAIL_HEALTH")) {
+    Write-InstallLog "FORCE_FAIL_HEALTH present — stopping stack to simulate post-up failure"
+    try {
+        Push-Location $app
+        $env:COMPOSE_PROJECT_NAME = $ComposeProjectName
+        & docker compose -f docker-compose.yml -f docker-compose.fastagg.yml -f docker-compose.bind.yml stop 2>&1 |
+            ForEach-Object { Write-InstallLog "$_" }
+    } catch {
+        Write-InstallLog "FORCE_FAIL stop warn: $($_.Exception.Message)"
+    } finally { Pop-Location }
+    $statusPath = Join-Path $DataRoot "data\rag\host-control\last-install-status.json"
+    New-Item -ItemType Directory -Force -Path (Split-Path $statusPath) | Out-Null
+    (@{ ok = $false; reason = "FORCE_FAIL_HEALTH"; at = (Get-Date).ToString("o") } | ConvertTo-Json) |
+        Set-Content $statusPath -Encoding utf8
+    throw "forced health failure (FORCE_FAIL_HEALTH)"
+}
+
 $ui = "http://127.0.0.1:$UiPort"
 $ok = Wait-HttpOk -Url "$ui/api/health" -TimeoutSec 240
 if (-not $ok) { throw "API не стал healthy: $ui/api/health" }
@@ -263,7 +291,17 @@ if (-not $SkipSmoke) {
         Invoke-RestMethod -Uri "$ui/api/auth/login" -Method POST -ContentType "application/json" `
             -Body (@{ login = "admin"; password = $adminPass } | ConvertTo-Json) -WebSession $sess | Out-Null
         $checks.smoke = $true
-        Write-InstallLog "Smoke OK"
+        Write-InstallLog "Smoke login OK"
+        try {
+            $chat = Invoke-RestMethod -Uri "$ui/api/chat" -Method POST -ContentType "application/json" -WebSession $sess `
+                -Body (@{ question = "ping smoke install"; session_id = $null } | ConvertTo-Json)
+            $ans = if ($chat.answer) { $chat.answer } elseif ($chat.message) { $chat.message } else { ($chat | ConvertTo-Json -Compress) }
+            Write-InstallLog ("Smoke chat: " + (($ans + "")).Substring(0, [Math]::Min(240, (($ans + "").Length))))
+            $checks.smoke_chat = $true
+        } catch {
+            Write-InstallLog "Smoke chat WARN: $($_.Exception.Message)"
+            $checks.smoke_chat = $false
+        }
     } catch {
         Write-InstallLog "Smoke login FAIL: $($_.Exception.Message)"
     }
@@ -289,6 +327,26 @@ if (-not $Silent) {
     }
     try { Start-Process $ui } catch {}
 }
+
+$statusPath = Join-Path $DataRoot "data\rag\host-control\last-install-status.json"
+New-Item -ItemType Directory -Force -Path (Split-Path $statusPath) | Out-Null
+(@{
+    ok = $true
+    ui = $ui
+    version = $ver
+    checks = $checks
+    at = (Get-Date).ToString("o")
+} | ConvertTo-Json -Depth 5) | Set-Content $statusPath -Encoding utf8
+
+$statusPath = Join-Path $DataRoot "data\rag\host-control\last-install-status.json"
+New-Item -ItemType Directory -Force -Path (Split-Path $statusPath) | Out-Null
+(@{
+    ok = $true
+    ui = $ui
+    version = $ver
+    checks = $checks
+    at = (Get-Date).ToString("o")
+} | ConvertTo-Json -Depth 5) | Set-Content $statusPath -Encoding utf8
 
 Write-InstallLog "Done UI=$ui"
 Write-Host "Готово. UI: $ui  login=admin  (пароль в $ragEnv)" -ForegroundColor Cyan

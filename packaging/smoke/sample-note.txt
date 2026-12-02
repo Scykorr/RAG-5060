@@ -1,0 +1,4 @@
+Title: Local smoke note
+The quick brown fox jumps over the lazy dog.
+Keyword: rag5060-smoke-token-alpha
+Date: 2026-12-02

@@ -17,6 +17,7 @@
 #endif
 
 [Setup]
+; AppId fixed since v0.2.0 — do not change (same upgrade identity)
 AppId={{B7E2A91F-4C38-4D6A-9E1B-8F0C2A5D7E33}}
 AppName={#MyAppName}
 AppVersion={#MyAppVersionFull}
@@ -85,12 +86,17 @@ Root: HKLM; Subkey: "Software\RAG5060"; ValueType: string; ValueName: "AppPath";
 Root: HKLM; Subkey: "Software\RAG5060"; ValueType: string; ValueName: "DataRoot"; ValueData: "{code:GetDataRoot}"
 Root: HKLM; Subkey: "Software\RAG5060"; ValueType: string; ValueName: "UiPort"; ValueData: "{code:GetUiPort}"
 Root: HKLM; Subkey: "Software\RAG5060"; ValueType: string; ValueName: "Version"; ValueData: "{#MyAppVersion}"
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "RAG5060"; ValueData: "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\app\scripts\windows\Autostart-Rag.ps1"" -InstallRoot ""{app}"""; Tasks: autostart; Flags: uninsdeletevalue
+Root: HKLM; Subkey: "Software\RAG5060"; ValueType: string; ValueName: "ComposeProjectName"; ValueData: "{code:GetComposeProject}"
+; Autostart is NOT written here under elevated admin HKCU (wrong user under UAC).
+; See [Run] Register-Autostart.ps1 with runasoriginaluser → interactive user who launched Setup.
 
 [Run]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; \
-  Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\app\packaging\install-from-setup.ps1"" -InstallRoot ""{app}"" -DataRoot ""{code:GetDataRoot}"" -InboxPath ""{code:GetInboxDir}"" -FastaggUrl ""{code:GetFastaggUrl}"" -DatabaseUrl ""{code:GetDatabaseUrl}"" -QdrantUrl ""{code:GetQdrantUrl}"" -UiPort {code:GetUiPort} {code:GetFirewallSwitch} {code:GetSilentSwitch}"; \
+  Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\app\packaging\install-from-setup.ps1"" -InstallRoot ""{app}"" -DataRoot ""{code:GetDataRoot}"" -InboxPath ""{code:GetInboxDir}"" -FastaggUrl ""{code:GetFastaggUrl}"" -DatabaseUrl ""{code:GetDatabaseUrl}"" -QdrantUrl ""{code:GetQdrantUrl}"" -UiPort {code:GetUiPort} -ComposeProjectName ""{code:GetComposeProject}"" {code:GetFirewallSwitch} {code:GetSilentSwitch}"; \
   WorkingDir: "{app}\app"; Flags: waituntilterminated; StatusMsg: "Проверка системы / Docker / образы / smoke…"
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; \
+  Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\app\packaging\Register-Autostart.ps1"" -InstallRoot ""{app}"""; \
+  WorkingDir: "{app}\app"; Flags: runasoriginaluser waituntilterminated; Tasks: autostart; StatusMsg: "Автозапуск для текущего пользователя…"
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; \
   Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\app\scripts\windows\Open-Rag.ps1"" -InstallRoot ""{app}"""; \
   Description: "Открыть RAG в браузере"; Flags: nowait postinstall skipifsilent
@@ -101,7 +107,7 @@ var
   InboxPage: TInputDirWizardPage;
   OptsPage: TInputQueryWizardPage;
   DbPage: TInputQueryWizardPage;
-  DataRootValue, InboxValue, FastaggValue, DbUrlValue, QdrantUrlValue, UiPortValue: String;
+  DataRootValue, InboxValue, FastaggValue, DbUrlValue, QdrantUrlValue, UiPortValue, ComposeProjectValue: String;
   UseExternalDb, UseExternalQdrant: Boolean;
 
 function GetDataRoot(Param: String): String;
@@ -134,6 +140,11 @@ begin
   if UiPortValue <> '' then Result := UiPortValue else Result := '28080';
 end;
 
+function GetComposeProject(Param: String): String;
+begin
+  if ComposeProjectValue <> '' then Result := ComposeProjectValue else Result := 'rag5060';
+end;
+
 function GetFirewallSwitch(Param: String): String;
 begin
   if WizardIsTaskSelected('firewalllan') then Result := '-OpenFirewallLan' else Result := '';
@@ -149,7 +160,7 @@ end;
 
 function LoadPreviousSettings: Boolean;
 var
-  PrevDir, PrevPort, PrevData, PrevInbox: String;
+  PrevDir, PrevPort, PrevData, PrevProject: String;
 begin
   Result := False;
   if RegQueryStringValue(HKLM, 'Software\RAG5060', 'InstallDir', PrevDir) then
@@ -159,13 +170,21 @@ begin
       UiPortValue := PrevPort;
     if RegQueryStringValue(HKLM, 'Software\RAG5060', 'DataRoot', PrevData) and (PrevData <> '') then
       DataRootValue := PrevData;
+    if RegQueryStringValue(HKLM, 'Software\RAG5060', 'ComposeProjectName', PrevProject) and (PrevProject <> '') then
+      ComposeProjectValue := PrevProject;
   end;
-  PrevInbox := '';
 end;
 
 procedure InitializeWizard;
+var
+  ParamPort, ParamProject: String;
 begin
   LoadPreviousSettings;
+  { Silent/CLI: Setup.exe /UIPORT=28081 /COMPOSEPROJECT=rag5060test }
+  ParamPort := ExpandConstant('{param:UIPORT|}');
+  if ParamPort <> '' then UiPortValue := ParamPort;
+  ParamProject := ExpandConstant('{param:COMPOSEPROJECT|}');
+  if ParamProject <> '' then ComposeProjectValue := ParamProject;
 
   DataPage := CreateInputDirPage(wpSelectDir,
     'Папка данных', 'Где хранить postgres / qdrant / backups (можно другой диск)',
@@ -184,15 +203,20 @@ begin
   InboxPage.Values[0] := 'D:\RAG5060' + '\inbox';
 
   OptsPage := CreateInputQueryPage(InboxPage.ID,
-    'Fastagg и порт UI', 'Адрес агрегатора и порт веб-интерфейса',
-    'Оставьте fastagg пустым для автопоиска (localhost / host.docker.internal / LAN).');
+    'Fastagg, порт UI, compose project', 'Агрегатор / порт / имя проекта Docker',
+    'Оставьте fastagg пустым для автопоиска. Compose project отделяет тестовый стек от боевого.');
   OptsPage.Add('URL fastagg (пусто = авто):', False);
   OptsPage.Add('Порт UI:', False);
+  OptsPage.Add('COMPOSE_PROJECT_NAME:', False);
   OptsPage.Values[0] := '';
   if UiPortValue <> '' then
     OptsPage.Values[1] := UiPortValue
   else
     OptsPage.Values[1] := '28080';
+  if ComposeProjectValue <> '' then
+    OptsPage.Values[2] := ComposeProjectValue
+  else
+    OptsPage.Values[2] := 'rag5060';
 
   DbPage := CreateInputQueryPage(OptsPage.ID,
     'База данных и Qdrant', 'Встроенные сервисы или внешние URL',
@@ -252,7 +276,9 @@ begin
   begin
     FastaggValue := Trim(OptsPage.Values[0]);
     UiPortValue := Trim(OptsPage.Values[1]);
+    ComposeProjectValue := Trim(OptsPage.Values[2]);
     if UiPortValue = '' then UiPortValue := '28080';
+    if ComposeProjectValue = '' then ComposeProjectValue := 'rag5060';
   end;
   if CurPageID = DbPage.ID then
   begin
@@ -270,6 +296,7 @@ begin
     if DataRootValue = '' then DataRootValue := ExpandConstant('{app}');
     if InboxValue = '' then InboxValue := ExpandConstant('{app}') + '\inbox';
     if UiPortValue = '' then UiPortValue := '28080';
+    if ComposeProjectValue = '' then ComposeProjectValue := 'rag5060';
     ForceDirectories(DataRootValue + '\data\postgres');
     ForceDirectories(DataRootValue + '\data\qdrant');
     ForceDirectories(DataRootValue + '\data\valkey');

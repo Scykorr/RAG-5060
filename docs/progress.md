@@ -1,3 +1,9 @@
+## 2026-12-02 — L1k E2E install (real stack)
+
+- Artifacts `artifacts/20261202-1530-l1k/REPORT.md` — slim payload allowlist; fail=5 root-caused; full install on `D:\RAG5060-test` `:28081` / `rag5060test` beside live `:28080`.
+- Fixes: FASTAGG → `host.docker.internal`; silent upgrade keeps `/UIPORT`+`/COMPOSEPROJECT`; FORCE_FAIL_HEALTH stops stack → updater rollback; autostart via `runasoriginaluser`.
+- Evidence: docker ps before/after, health, smoke-chat, inbox processed, UI System «Версия 0.3.1-dev» + rollback history. No push/tag. Ask before wiping test app (data keep).
+
 ## 2026-12-02 — L1j zero-touch online install/update
 
 - Artifacts `artifacts/20261202-1515-l1j/REPORT.md` (Setup 0.3.0-dev, layout+uninstall PASS; full stack smoke not_run).

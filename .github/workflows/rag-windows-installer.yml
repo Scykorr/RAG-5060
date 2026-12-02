@@ -131,6 +131,19 @@ jobs:
       - name: Install Inno Setup
         run: choco install innosetup -y
 
+      - name: Stage slim payload + allowlist
+        shell: pwsh
+        run: |
+          pwsh -ExecutionPolicy Bypass -File packaging/stage-app.ps1
+          pwsh -ExecutionPolicy Bypass -File packaging/test-payload.ps1
+          # Corpus / training trees must never ship
+          $bad = @("data","tests","fixtures","samples","Обучение",".cursor","docs","artifacts")
+          foreach ($b in $bad) {
+            if (Test-Path "dist\stage\app\$b") { throw "forbidden staged path: $b" }
+          }
+          Get-ChildItem dist\stage\app -Name | Out-File -FilePath payload-top.txt -Encoding utf8
+          Get-Content payload-top.txt
+
       - name: Build Setup.exe
         shell: pwsh
         run: |

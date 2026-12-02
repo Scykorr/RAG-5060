@@ -176,15 +176,33 @@ function Write-DotEnvMerge {
     [System.IO.File]::WriteAllLines($TargetPath, $out, $utf8)
 }
 
+function ConvertTo-DockerHostUrl([string]$Url) {
+    # Host-loopback is reachable from the installer, not from containers.
+    if (-not $Url) { return $Url }
+    return ($Url -replace "://(127\.0\.0\.1|localhost)(?=[:/]|$)", "://host.docker.internal")
+}
+
 function Find-FastaggUrl {
-    param([string]$Explicit = "")
+    param(
+        [string]$Explicit = "",
+        [switch]$ForDocker
+    )
     $candidates = @()
     if ($Explicit) { $candidates += $Explicit.TrimEnd("/") }
-    $candidates += @(
-        "http://127.0.0.1:11435",
-        "http://localhost:11435",
-        "http://host.docker.internal:11435"
-    )
+    # Prefer host.docker.internal first when writing compose env
+    if ($ForDocker) {
+        $candidates += @(
+            "http://host.docker.internal:11435",
+            "http://127.0.0.1:11435",
+            "http://localhost:11435"
+        )
+    } else {
+        $candidates += @(
+            "http://127.0.0.1:11435",
+            "http://localhost:11435",
+            "http://host.docker.internal:11435"
+        )
+    }
     # Best-effort LAN: same /24 as first IPv4
     try {
         $ip = Get-NetIPAddress -AddressFamily IPv4 |
@@ -202,7 +220,12 @@ function Find-FastaggUrl {
         try {
             $r = Invoke-WebRequest -Uri "$u/fastagg/health" -UseBasicParsing -TimeoutSec 3
             if ($r.StatusCode -ge 200 -and $r.StatusCode -lt 300) {
-                return @{ Url = $u; Body = ($r.Content | ConvertFrom-Json) }
+                $outUrl = if ($ForDocker) { ConvertTo-DockerHostUrl $u } else { $u }
+                # host.docker.internal may not answer from Windows host probe — keep rewritten URL
+                if ($ForDocker -and ($u -match '127\.0\.0\.1|localhost')) {
+                    $outUrl = ConvertTo-DockerHostUrl $u
+                }
+                return @{ Url = $outUrl; Body = ($r.Content | ConvertFrom-Json); Probed = $u }
             }
         } catch { continue }
     }
