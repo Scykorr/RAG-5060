@@ -23,15 +23,14 @@
 
 Предложение: `integrations/rag5060/start-stack.ps1` читать `HKLM\Software\RAG5060\InstallDir` / `AppPath` и вызывать `{InstallDir}\app\scripts\start.ps1` вместо собственного compose. Изменения — на стороне fastagg, отдельным PR.
 
-## Команды (уже выполняются агентом: commit + push + tag)
+## Push / tag / Release (выполнено)
 
-```powershell
-git push -u origin feature/document-graph
-git tag -a v0.2.0 -m "RAG5060 Setup.exe 0.2.0 (L1i)"
-git push origin v0.2.0
-```
-
-После tag workflow `RAG5060 Windows installer` соберёт `RAG5060-Setup-0.2.0.exe` + `SHA256SUMS.txt` в Release.
+- Commits: `eec7309` (L1i), `facd804` (CI .env fix)
+- Tag: `v0.2.0`
+- CI success: https://github.com/Scykorr/RAG-5060/actions/runs/46861288969
+- Release: https://github.com/Scykorr/RAG-5060/releases/tag/v0.2.0
+  - https://github.com/Scykorr/RAG-5060/releases/download/v0.2.0/RAG5060-Setup-0.2.0.exe
+  - https://github.com/Scykorr/RAG-5060/releases/download/v0.2.0/SHA256SUMS.txt
 
 ## Установка на 5060 Ti
 
