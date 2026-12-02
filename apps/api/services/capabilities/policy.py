@@ -34,16 +34,28 @@ class PolicyDecision:
     repeat_penalty: float = 1.15
     frequency_penalty: float = 0.35
     generation_stop_sequences: list[str] = field(
-        default_factory=lambda: ["\n\nВопрос:", "\nUser:", "\nAssistant:", "<|im_start|>"]
+        default_factory=lambda: [
+            "\n\nВопрос:",
+            "\nUser:",
+            "\nAssistant:",
+            "<|im_start|>",
+            "[n]",
+            "[N]",
+            " Ссылка.",
+        ]
     )
     rag_system_prompt: str = (
-        "Отвечай по-русски своими словами по выдержкам; ссылки [n] только к опоре; "
-        "без повторов одной мысли; без копирования и без продолжения текста источников. "
-        "Если факта нет — «не найдено в документах»."
+        "Отвечай по-русски своими словами по нумерованным выдержкам. "
+        "В конце предложения ставь номер выдержки в квадратных скобках (например 1). "
+        "Без повторов, без копирования и без продолжения текста источников. "
+        "Если факта нет — напиши: не найдено в документах."
     )
+    # Min fraction of sentences that must be grounded; below → refuse / extractive.
+    min_grounded_sentence_ratio: float = 0.5
+    sentence_support_token_min: float = 0.15
     degradation: list[str] = field(default_factory=list)
     reasons: list[str] = field(default_factory=list)
-    policy_version: str = "l1f-policy-v1"
+    policy_version: str = "l1g-policy-v1"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

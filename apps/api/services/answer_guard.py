@@ -7,7 +7,10 @@ from typing import Any
 
 
 def _norm(s: str) -> str:
-    return re.sub(r"\s+", " ", (s or "").strip().lower().replace("ё", "е"))
+    t = (s or "").strip().lower().replace("ё", "е")
+    # Treat dashes/quotes as separators so n-grams match across «—» / "-"
+    t = re.sub(r"[—–\-«»\"“”„‚'’]", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
 
 
 def clean_answer_text(answer: str) -> str:
@@ -322,7 +325,11 @@ def dedupe_near_duplicate_sentences(
 
 
 def _source_body(src: str) -> str:
-    return re.sub(r"^\[\d+\].*?\n", "", src or "", count=1).strip()
+    # Numbered pack lines are "[k] label\\nbody" or "[k] body" on one line.
+    s = src or ""
+    s = re.sub(r"^\[\d+\][^\n]*\n", "", s, count=1)
+    s = re.sub(r"^\[\d+\]\s*", "", s, count=1)
+    return s.strip()
 
 
 def _token_overlap(a: str, b: str) -> float:
@@ -330,6 +337,79 @@ def _token_overlap(a: str, b: str) -> float:
     if not sa or not sb:
         return 0.0
     return len(sa & sb) / max(1, min(len(sa), len(sb)))
+
+
+def scrub_invalid_citation_tokens(text: str, *, max_label: int) -> tuple[str, dict[str, Any]]:
+    """Remove [n]/[N]/[0]/out-of-range and collapse repeated valid markers."""
+
+    invalid = 0
+    valid_hits = 0
+
+    def _repl(m: re.Match[str]) -> str:
+        nonlocal invalid, valid_hits
+        raw = m.group(1)
+        if not raw.isdigit():
+            invalid += 1
+            return ""
+        n = int(raw)
+        if n < 1 or n > max_label:
+            invalid += 1
+            return ""
+        valid_hits += 1
+        return f"[{n}]"
+
+    out = re.sub(r"\[([^\]]+)\]", _repl, text or "")
+    # Drop literal leftover placeholders the model copied from prompts
+    for ph in ("[n]", "[N]", "[x]", "[X]"):
+        if ph in out:
+            invalid += out.count(ph)
+            out = out.replace(ph, "")
+    # Collapse "Ссылка." noise and repeated adjacent same cite
+    out = re.sub(r"(?i)\bссылка\.?\b", "", out)
+    out = re.sub(r"(\[\d+\])(?:\s*\1)+", r"\1", out)
+    out = re.sub(r"(?:\s*\[\d+\]){3,}", lambda m: " " + " ".join(dict.fromkeys(re.findall(r"\[\d+\]", m.group(0)))), out)
+    out = re.sub(r"\s{2,}", " ", out).strip()
+    return out, {"invalid_citations": invalid, "valid_citation_tokens": valid_hits}
+
+
+def sentence_is_grounded(sent: str, sources: list[str], *, token_min: float) -> tuple[bool, float, list[int]]:
+    """Return (grounded?, best_overlap, supporting_source_indices 1-based).
+
+    Token overlap alone is too weak (shared names → hallucinations). Require a
+    4-gram of content words in some source; years/numbers must appear in sources.
+    """
+
+    body = re.sub(r"\s*\[\d+\]", "", sent).strip()
+    if len(body) < 12:
+        return False, 0.0, []
+    src_blob = _norm(" ".join(_source_body(s) for s in sources))
+    # Numeric/year claims must be attested
+    nums = re.findall(r"\b(?:1[5-9]\d{2}|20\d{2}|\d{4,})\b", body)
+    for num in nums:
+        if num not in src_blob and _norm(num) not in src_blob:
+            return False, 0.0, []
+    words = re.findall(r"[\wа-яё]{4,}", _norm(body), flags=re.UNICODE)
+    has_4gram = False
+    if len(words) >= 4:
+        for i in range(len(words) - 3):
+            if " ".join(words[i : i + 4]) in src_blob:
+                has_4gram = True
+                break
+    elif len(words) >= 2:
+        # Short sentence: require full token span in a source
+        has_4gram = " ".join(words) in src_blob
+    # Cross-lang paraphrase: shared long digit anchors (invoice 12500) ground the claim
+    strong_digits = [n for n in nums if len(n) >= 4 and n in src_blob]
+    digit_grounded = len(strong_digits) >= 1 and _token_overlap(body, src_blob) >= max(0.08, token_min * 0.5)
+    scored: list[tuple[float, int]] = []
+    for i, src in enumerate(sources, start=1):
+        ov = _token_overlap(body, _source_body(src))
+        if ov >= token_min or (digit_grounded and ov >= token_min * 0.4):
+            scored.append((ov, i))
+    scored.sort(key=lambda t: (-t[0], t[1]))
+    if not scored or not (has_4gram or digit_grounded):
+        return False, (scored[0][0] if scored else 0.0), []
+    return True, scored[0][0], [i for _ov, i in scored]
 
 
 def polish_answer_citations(
@@ -341,80 +421,111 @@ def polish_answer_citations(
     dedup_overlap: float = 0.72,
     dedup_ngram: int = 4,
     min_support: float | None = 0.3,
+    min_grounded_ratio: float = 0.5,
+    sentence_support_token_min: float | None = None,
 ) -> dict[str, Any]:
     """
-    Remove near-duplicate sentences; keep at most max_per_sentence citations that
-    lexically overlap the sentence+source. Ban citation piles. Low support → not found.
+    Scrub invalid cites; drop ungrounded sentences; keep ≤max_per_sentence valid cites.
+    If grounded ratio < min_grounded_ratio or support < min_support → refuse.
     """
 
+    max_label = max(1, len(sources))
+    tok_min = float(sentence_support_token_min if sentence_support_token_min is not None else token_overlap_min)
     cleaned = post_filter_answer(answer or "")
-    # Strip trailing citation piles first so dedupe compares content
+    cleaned, scrub_meta = scrub_invalid_citation_tokens(cleaned, max_label=max_label)
     cleaned = re.sub(r"(?:\s*\[\d+\]){3,}", "", cleaned)
     deduped, dedup_meta = dedupe_near_duplicate_sentences(
         cleaned, overlap_threshold=dedup_overlap, ngram_n=dedup_ngram
     )
-    bodies = [_source_body(s) for s in sources]
+    bodies = sources
     out_sents: list[str] = []
+    dropped_ungrounded = 0
     used_labels: set[int] = set()
     pile_blocked = 0
     for sent in split_sentences(deduped):
-        # Existing markers in the sentence
-        marked = [int(x) for x in re.findall(r"\[(\d+)\]", sent)]
+        marked = [int(x) for x in re.findall(r"\[(\d+)\]", sent) if x.isdigit()]
+        marked = [m for m in marked if 1 <= m <= max_label]
         body_only = re.sub(r"\s*\[\d+\]", "", sent).strip()
-        if not body_only:
+        body_only = re.sub(r"(?i)\bссылка\.?\b", "", body_only).strip(" .;")
+        if not body_only or len(body_only) < 8:
             continue
-        # Rank sources by lexical overlap with sentence body
-        scored: list[tuple[float, int]] = []
-        for i, src in enumerate(bodies, start=1):
-            ov = _token_overlap(body_only, src)
-            if ov >= token_overlap_min:
-                scored.append((ov, i))
-        scored.sort(key=lambda t: (-t[0], t[1]))
-        # Prefer intersection with model-chosen markers when they also score
+        grounded, _best, support_ids = sentence_is_grounded(body_only, bodies, token_min=tok_min)
+        if not grounded:
+            dropped_ungrounded += 1
+            continue
         chosen: list[int] = []
-        for _ov, i in scored:
-            if marked and i not in marked and len(chosen) >= max_per_sentence:
+        # Prefer model markers that are also supported
+        for i in marked:
+            if i in support_ids and i not in chosen:
+                chosen.append(i)
+            if len(chosen) >= max_per_sentence:
                 break
+        for i in support_ids:
             if i not in chosen:
                 chosen.append(i)
             if len(chosen) >= max_per_sentence:
                 break
-        if not chosen and marked:
-            # Model cited without lexical support — drop markers, keep text
-            pile_blocked += 1
         if len(marked) > max_per_sentence:
             pile_blocked += 1
         used_labels.update(chosen)
         cite = "".join(f" [{i}]" for i in chosen)
         out_sents.append(body_only + cite)
+
     polished = " ".join(out_sents).strip()
-    support = citation_support_ratio(polished, sources) if sources else 0.0
+    total_considered = len(out_sents) + dropped_ungrounded
+    grounded_ratio = (len(out_sents) / total_considered) if total_considered else 0.0
+    support = citation_support_ratio(polished, sources) if sources and polished else 0.0
     refuse = False
-    if min_support is not None and sources and support < float(min_support) and len(polished) > 40:
-        # Soft: if no citation survived and support low — honest not found
-        if not used_labels and support < float(min_support):
-            refuse = True
-            polished = "не найдено в документах"
+    refuse_reason = None
+    if not polished:
+        refuse = True
+        refuse_reason = "no_grounded_sentences"
+        polished = "не найдено в документах"
+    elif min_grounded_ratio is not None and grounded_ratio < float(min_grounded_ratio):
+        refuse = True
+        refuse_reason = f"grounded_ratio:{grounded_ratio:.2f}"
+        polished = "не найдено в документах"
+    elif min_support is not None and support < float(min_support):
+        refuse = True
+        refuse_reason = f"support_after:{support:.2f}"
+        polished = "не найдено в документах"
+
+    cites_per = []
+    for s in out_sents:
+        cites_per.append(len(re.findall(r"\[\d+\]", s)))
+    avg_cites = (sum(cites_per) / len(cites_per)) if cites_per else 0.0
     metrics = {
         **dedup_meta,
+        **scrub_meta,
         "citation_labels": sorted(used_labels),
-        "avg_cites_per_sentence": (len(used_labels) / max(1, len(out_sents))) if out_sents else 0.0,
+        "avg_cites_per_sentence": avg_cites,
         "pile_blocked": pile_blocked,
-        "support_after": support,
+        "support_after": 0.0 if refuse else support,
+        "grounded_ratio": grounded_ratio,
+        "dropped_ungrounded": dropped_ungrounded,
         "dup_sentence_ratio": (dedup_meta["dropped"] / max(1, dedup_meta["sentences_in"])),
+        "refuse_reason": refuse_reason,
+        "invalid_citation_ratio": (
+            scrub_meta["invalid_citations"]
+            / max(1, scrub_meta["invalid_citations"] + scrub_meta["valid_citation_tokens"])
+        ),
     }
     return {"answer": polished, "labels": used_labels, "refuse": refuse, "metrics": metrics}
 
 
-def citation_support_ratio(answer: str, sources: list[str]) -> float:
-    """Fraction of contentful sentences that share a 4+ gram with some source."""
+def citation_support_ratio(answer: str, sources: list[str], *, token_min: float = 0.12) -> float:
+    """Fraction of contentful sentences grounded in sources (token overlap or 4-gram)."""
 
-    sents = [s.strip() for s in re.split(r"[.!?]\s+", answer or "") if len(s.strip()) >= 20]
+    sents = [s.strip() for s in split_sentences(answer or "") if len(s.strip()) >= 16]
     if not sents:
         return 1.0 if (answer or "").strip() else 0.0
     src_blob = _norm(" ".join(sources))
     ok = 0
     for s in sents:
+        grounded, _, _ = sentence_is_grounded(s, sources, token_min=token_min)
+        if grounded:
+            ok += 1
+            continue
         words = re.findall(r"[\wа-яё]{4,}", _norm(s), flags=re.UNICODE)
         hit = False
         for i in range(len(words) - 3):
@@ -440,8 +551,10 @@ def validate_answer(
     dedup_ngram: int = 4,
     max_citations_per_sentence: int = 2,
     citation_token_overlap_min: float = 0.12,
+    min_grounded_ratio: float = 0.5,
+    sentence_support_token_min: float | None = None,
 ) -> dict[str, Any]:
-    """Hard refuse on fragment/copy/reasoning/continuation; optional L1f polish."""
+    """Hard refuse on fragment/copy/reasoning/continuation; blocking support gate."""
 
     answer = post_filter_answer(answer)
     polish_meta: dict[str, Any] = {}
@@ -455,6 +568,8 @@ def validate_answer(
             dedup_overlap=dedup_overlap,
             dedup_ngram=dedup_ngram,
             min_support=min_support,
+            min_grounded_ratio=min_grounded_ratio,
+            sentence_support_token_min=sentence_support_token_min,
         )
         answer = polished.get("answer") or answer
         polish_meta = polished.get("metrics") or {}
@@ -463,7 +578,7 @@ def validate_answer(
             return {
                 "ok": True,
                 "refuse": True,
-                "reasons": ["honest_not_found"],
+                "reasons": ["honest_not_found", polished.get("metrics", {}).get("refuse_reason") or "low_support"],
                 "support": 0.0,
                 "answer": answer,
                 "citation_labels": [],
@@ -501,14 +616,22 @@ def validate_answer(
         }
     support = citation_support_ratio(answer, sources)
     overlap = ngram_overlap_ratio(answer, sources, n=copy_ngram)
-    soft: list[str] = []
-    if min_support is not None and sources and support < min_support and len(answer or "") > 80:
-        soft.append(f"low_support:{support:.2f}")
+    # Blocking: low support after polish must refuse (no soft pass-through).
+    if min_support is not None and sources and support < float(min_support) and len(answer or "") > 40:
+        return {
+            "ok": True,
+            "refuse": True,
+            "reasons": [f"low_support:{support:.2f}"],
+            "support": support,
+            "answer": "не найдено в документах",
+            "citation_labels": [],
+            "polish": polish_meta,
+        }
     return {
         "ok": not reasons,
         "refuse": False,
         "reasons": reasons,
-        "soft_reasons": soft,
+        "soft_reasons": [],
         "support": support,
         "copy_overlap": overlap,
         "answer": answer,
@@ -517,35 +640,147 @@ def validate_answer(
     }
 
 
-def honest_extractive(sources: list[str], *, chunks: list[Any] | None = None) -> str:
-    """Labelled fallback when the model cannot formulate — short grounded snippet."""
+_BOILERPLATE_LINE = re.compile(
+    r"(?i)^\s*("
+    r"том\s+\d+\s*→|дата создания|источник\s*:|оглавление|содержание|"
+    r"wikisource|навигаци|категори[яи]|автор\s*:|жанр\s*:|опубл\.|"
+    r"см\.\s*также|copyright|лицензи|creative commons|"
+    r"\[\s*H\s*\]|#\s*автор|#\s*источник"
+    r")",
+)
+
+
+def is_boilerplate_text(text: str, *, ratio: float = 0.45) -> bool:
+    """Heuristic: high share of nav/meta lines → boilerplate chunk (site-agnostic)."""
+
+    lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
+    if not lines:
+        return True
+    bad = sum(1 for ln in lines if _BOILERPLATE_LINE.search(ln) or len(ln) < 8)
+    return (bad / len(lines)) >= ratio
+
+
+def honest_extractive(
+    sources: list[str],
+    *,
+    chunks: list[Any] | None = None,
+    question: str | None = None,
+) -> str:
+    """Most question-relevant non-boilerplate sentence/paragraph — not first chunk."""
+
+    q = question or ""
+    _q_stop = {
+        "такой",
+        "такая",
+        "такое",
+        "какие",
+        "какой",
+        "кто",
+        "что",
+        "этом",
+        "этого",
+        "скажи",
+        "расскажи",
+        "кратко",
+        "сравни",
+        "изложение",
+        "рассказ",
+        "роман",
+        "повесть",
+    }
+    q_tokens = [t for t in sorted(_token_set(q)) if len(t) >= 4 and t not in _q_stop]
+
+    def _keep_cand(cand: str) -> bool:
+        if len(cand) < 40 or is_boilerplate_text(cand):
+            return False
+        # Mid-canto poetry often looks like a fragment; keep if query names appear.
+        if starts_like_fragment(cand) and not any(t in _norm(cand) for t in q_tokens):
+            return False
+        return True
 
     candidates: list[str] = []
     if chunks:
         for ch in chunks:
             raw = (getattr(ch, "text", None) or "").strip()
-            lines = [ln for ln in raw.splitlines() if ln.strip()]
+            if is_boilerplate_text(raw):
+                continue
+            lines = [ln for ln in raw.splitlines() if ln.strip() and not _BOILERPLATE_LINE.search(ln)]
             while lines and (
                 lines[0].lstrip().startswith("#")
                 or re.search(r"автор:|источник:|wikisource|произведение|жанр:|^\s*\[H\]", lines[0], flags=re.I)
             ):
                 lines.pop(0)
             cand = "\n".join(lines).strip()
-            if len(cand) >= 60 and not starts_like_fragment(cand):
+            if _keep_cand(cand):
                 candidates.append(cand)
     if not candidates and sources:
         for src in sources:
             body = re.sub(r"^\[\d+\].*?\n", "", src, count=1).strip()
-            if len(body) >= 40 and not starts_like_fragment(body):
+            if _keep_cand(body):
                 candidates.append(body)
     if not candidates:
         return "не найдено в документах"
-    text = candidates[0]
-    parts = re.split(r"(?<=[.!?…])\s+", text)
-    snippet = " ".join(parts[:2]).strip()
-    if len(snippet) < 40:
-        snippet = text[:400].strip()
-    snippet = clean_answer_text(snippet[:420].rstrip())
+
+    # Pick paragraph/sentence with best lexical overlap to the question
+    best = candidates[0]
+    best_score = -1.0
+    for cand in candidates:
+        sents = split_sentences(cand) or [cand]
+        for s in sents:
+            if len(s) < 30 or _BOILERPLATE_LINE.search(s):
+                continue
+            sn = _norm(s)
+            sc = _token_overlap(q, s) if q else 0.1
+            # Boost sentences that contain distinctive query tokens (names, titles)
+            for t in q_tokens:
+                if t in sn:
+                    sc += 0.45
+            if 40 <= len(s) <= 320:
+                sc += 0.05
+            if sc > best_score:
+                best_score = sc
+                best = s
+    # If nothing lexical matched the query name, cut a window around the token
+    if q_tokens and best_score < 0.45:
+        for cand in candidates:
+            sn = _norm(cand)
+            for t in q_tokens:
+                if t not in sn:
+                    continue
+                for s in split_sentences(cand) or [cand]:
+                    if t in _norm(s) and len(s) >= 24:
+                        best = s
+                        best_score = 0.9
+                        break
+                if best_score >= 0.9:
+                    break
+            if best_score >= 0.9:
+                break
+    # Multi-name compares («Онегин и Печорин»): stitch one grounded sentence per name
+    if len(q_tokens) >= 2:
+        parts: list[str] = []
+        for t in q_tokens:
+            picked = None
+            picked_sc = -1.0
+            for cand in candidates:
+                for s in split_sentences(cand) or [cand]:
+                    if len(s) < 24 or t not in _norm(s):
+                        continue
+                    sc = _token_overlap(q, s) + 0.45
+                    if sc > picked_sc:
+                        picked_sc = sc
+                        picked = s
+            if picked:
+                frag = clean_answer_text(picked[:240].rstrip())
+                if frag and frag not in parts:
+                    parts.append(frag)
+        if len(parts) >= 2:
+            joined = " ".join(parts)[:520].rstrip()
+            return f"не удалось сформулировать; фрагмент источника: {joined} [1]"
+
+    snippet = clean_answer_text(best[:420].rstrip())
+    if len(snippet) < 30:
+        return "не найдено в документах"
     return f"не удалось сформулировать; фрагмент источника: {snippet} [1]"
 
 

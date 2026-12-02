@@ -14,6 +14,16 @@ from apps.api.services.capabilities.discover import fastagg_base_url
 from apps.api.services.capabilities.runtime import get_capabilities_snapshot
 from apps.api.settings import get_settings
 
+# re-export for callers
+__all__ = [
+    "generate",
+    "generate_rag",
+    "pack_sources_for_budget",
+    "fit_to_budget",
+    "estimate_tokens",
+    "clip_truncated_answer",
+]
+
 log = structlog.get_logger()
 
 
@@ -42,15 +52,18 @@ def pack_sources_for_budget(
     budget_tokens: int,
     chars_per_token: float = 4.0,
     filenames: dict | None = None,
-) -> list[str]:
+    return_chunks: bool = False,
+) -> list[str] | tuple[list[str], list[Any]]:
     """Fit numbered excerpts with author/title labels into the token budget."""
 
-    from apps.api.services.answer_guard import source_label_from_filename
+    from apps.api.services.answer_guard import _BOILERPLATE_LINE, is_boilerplate_text, source_label_from_filename
 
     budget_chars = max(400, int(budget_tokens * chars_per_token))
     out: list[str] = []
+    used_chunks: list[Any] = []
     used = 0
-    for i, ch in enumerate(chunks, start=1):
+    n = 0
+    for ch in chunks:
         name = ""
         if filenames and getattr(ch, "version_id", None) in filenames:
             name = filenames[ch.version_id]
@@ -59,25 +72,32 @@ def pack_sources_for_budget(
         if isinstance(md, dict):
             pref = md.get("preferred_author_key")
         label = source_label_from_filename(name, preferred_author=pref) if name else ""
-        header = f"[{i}]"
-        if label:
-            header += f" {label}"
-        elif name:
-            header += f" ({name})"
         body = (getattr(ch, "text", None) or str(ch)).strip()
-        # Drop ingest banners from the excerpt shown to the model
-        lines = [ln for ln in body.splitlines() if ln.strip()]
+        if is_boilerplate_text(body):
+            continue
+        lines = [ln for ln in body.splitlines() if ln.strip() and not _BOILERPLATE_LINE.search(ln)]
         while lines and (
             lines[0].lstrip().startswith("#")
             or re.search(r"автор:|источник:|wikisource|произведение|жанр:", lines[0], flags=re.I)
         ):
             lines.pop(0)
         body = "\n".join(lines).strip()[:1100]
+        if len(body) < 40:
+            continue
+        n += 1
+        header = f"[{n}]"
+        if label:
+            header += f" {label}"
+        elif name:
+            header += f" ({name})"
         block = f"{header}\n{body}"
         if used + len(block) > budget_chars and out:
             break
         out.append(block)
+        used_chunks.append(ch)
         used += len(block)
+    if return_chunks:
+        return out, used_chunks
     return out
 
 
@@ -100,16 +120,20 @@ def fit_to_budget(prompt: str) -> str:
 def _system_prompt(*, strict: bool = False) -> str:
     pol = _policy()
     # Keep system short: long anti-leak lines get echoed by some local GGUFs.
+    # Never put the literal token "[n]" in prompts — small models copy it endlessly.
     base = str(
         pol.get("rag_system_prompt")
-        or "Отвечай по-русски своими словами по выдержкам, ссылки [n], без копирования."
+        or (
+            "Отвечай по-русски своими словами по нумерованным выдержкам. "
+            "Ссылайся номером выдержки в квадратных скобках. Без копирования."
+        )
     )
-    if len(base) > 280:
-        base = base[:280].rstrip()
+    base = base.replace("[n]", "").replace("[N]", "")
+    if len(base) > 320:
+        base = base[:320].rstrip()
     if strict:
         base += " Только краткий ответ или «не найдено в документах»."
     probe = _probe_llm()
-    # Capability-driven thinking off (no model-name branch): append /no_think when think flag exists.
     if probe.get("supports_think_flag") and not bool(probe.get("think_default")):
         if "/no_think" not in base:
             base = base.rstrip() + "\n/no_think"
@@ -124,11 +148,41 @@ def build_excerpts_message(numbered_sources: list[str]) -> str:
 def build_question_message(question: str, *, strict: bool = False) -> str:
     tail = (
         "Ответь своими словами на русском одним-двумя абзацами. "
-        "Поставь ссылки [n]. Не копируй и не продолжай текст выдержек."
+        "После факта укажи номер выдержки в квадратных скобках. "
+        "Не копируй и не продолжай текст выдержек."
     )
     if strict:
         tail += " Если нельзя сформулировать кратко — напиши «не найдено в документах»."
     return f"Вопрос: {question}\n\n{tail}"
+
+
+def clip_truncated_answer(text: str, *, finish_reason: str | None = None) -> tuple[str, dict]:
+    """If generation hit length limit, keep only complete sentences; detect broken lists."""
+
+    meta: dict = {"truncated": False, "incomplete_list": False, "finish_reason": finish_reason}
+    a = (text or "").strip()
+    if not a:
+        return a, meta
+    fr = (finish_reason or "").lower()
+    hit_limit = fr in {"length", "max_tokens", "max_length"} or a.endswith(("…", "...", "—", "-", "ре", "и "))
+    # Numbered list stopped after first item mid-sentence
+    if re.search(r"(?m)^\s*1[\.\)]\s+\S", a) and not re.search(r"(?m)^\s*2[\.\)]\s+", a):
+        if not re.search(r"[.!?…]\s*$", a):
+            meta["incomplete_list"] = True
+            meta["truncated"] = True
+            return "", meta
+    if not hit_limit and re.search(r"[.!?…»\"]\s*$", a):
+        return a, meta
+    # Truncate to last complete sentence
+    parts = re.split(r"(?<=[.!?…])\s+", a)
+    complete = [p for p in parts[:-1] if p.strip()] if len(parts) > 1 else []
+    if complete:
+        meta["truncated"] = True
+        return " ".join(complete).strip(), meta
+    if hit_limit or meta["incomplete_list"]:
+        meta["truncated"] = True
+        return "", meta
+    return a, meta
 
 
 def build_user_message(question: str, numbered_sources: list[str]) -> str:
@@ -217,6 +271,7 @@ def generate_rag(
             with httpx.Client(timeout=300.0) as client:
                 text = ""
                 endpoint = None
+                finish_reason: str | None = None
                 opts: dict[str, Any] = {"temperature": 0.2}
                 if "num_ctx" in supported_opts:
                     opts["num_ctx"] = ctx
@@ -246,7 +301,11 @@ def generate_rag(
                         body = r.json()
                         msg = body.get("message") or {}
                         text = msg.get("content") if isinstance(msg, dict) else ""
+                        finish_reason = body.get("done_reason") or body.get("finish_reason")
+                        if body.get("done") is False:
+                            finish_reason = finish_reason or "length"
                         out["request"] = payload
+                        out["finish_reason"] = finish_reason
                 if not prefer_chat or not text and endpoint is None:
                     payload_v1: dict[str, Any] = {
                         "model": model_ref,
@@ -267,10 +326,13 @@ def generate_rag(
                         endpoint = f"{base}/v1/chat/completions"
                         body = r.json()
                         choices = body.get("choices") or []
+                        finish_reason = None
                         if choices and isinstance(choices[0], dict):
                             msg = choices[0].get("message") or {}
                             text = (msg.get("content") if isinstance(msg, dict) else "") or ""
+                            finish_reason = choices[0].get("finish_reason")
                         out["request"] = payload_v1
+                        out["finish_reason"] = finish_reason
                         probe["supports_openai_chat"] = True
                     else:
                         payload_g = {
@@ -283,13 +345,26 @@ def generate_rag(
                         r = client.post(f"{base}/api/generate", json=payload_g)
                         r.raise_for_status()
                         endpoint = f"{base}/api/generate"
-                        text = r.json().get("response", "")
+                        body_g = r.json()
+                        text = body_g.get("response", "")
+                        out["finish_reason"] = body_g.get("done_reason") or body_g.get("finish_reason")
                         out["request"] = payload_g
 
                 raw = text or ""
                 cleaned = strip_reasoning(raw, probe.get("reasoning_tag_pairs"))
                 cleaned = post_filter_answer(cleaned)
-                out.update({"ok": True, "text": cleaned, "raw": raw, "endpoint": endpoint})
+                clipped, trunc_meta = clip_truncated_answer(
+                    cleaned, finish_reason=out.get("finish_reason")
+                )
+                out.update(
+                    {
+                        "ok": True,
+                        "text": clipped,
+                        "raw": raw,
+                        "endpoint": endpoint,
+                        "truncated": trunc_meta,
+                    }
+                )
                 return out
         except httpx.HTTPStatusError as exc:
             last_err = exc
