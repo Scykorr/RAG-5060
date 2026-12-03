@@ -1,3 +1,11 @@
+## 2026-12-03 — G-fix Install-Progress-Gui hang (v0.3.1)
+
+- Bug: `Start-StackJob` kept `$p`/`$timer` local; Tick `while (-not $p.StandardOutput.EndOfStream)` → after scope exit `$p=$null` → infinite UI loop; Setup `-Wait` never reached health/final UI (~428 null errors).
+- Fix: `$script:proc`/`$script:timer`; progress = tail of Install-Stack `-LogPath`; drain stdout/stderr async; finish on `HasExited`; Retry/Close on failure.
+- SelfTest: `Install-Progress-Gui.ps1 -SelfTest` + `scripts/windows/Test-Install-Progress-Gui.ps1` → `artifacts/20261203-gui-gfix/`.
+- AppId unchanged. Real Setup.exe GUI E2E on `D:\RAG5060-test2` — follow-up after password slice.
+- VERSION **0.3.1**.
+
 ## 2026-12-03 — L1l pre-v0.3.0 polish
 
 - Artifacts `artifacts/20261203-0920-l1l/REPORT.md`.
