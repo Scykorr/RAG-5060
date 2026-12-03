@@ -265,8 +265,10 @@ if ($SkipStack) {
 
 $stackScript = Join-Path $winScripts "Install-Stack.ps1"
 $stackOk = $false
-if ((-not $Silent) -and (Test-Path (Join-Path $winScripts "Install-Progress-Gui.ps1"))) {
-    Write-InstallLog "Install-Progress-Gui…"
+# Progress GUI even under -Silent (Setup /SILENT): user sees stack progress, no hang.
+# -Silent only suppresses final MessageBox / auto-browser; -SkipStack skips Docker entirely.
+if ((-not $SkipStack) -and (Test-Path (Join-Path $winScripts "Install-Progress-Gui.ps1"))) {
+    Write-InstallLog "Install-Progress-Gui… (Silent=$Silent)"
     $guiArgs = @(
         "-NoProfile", "-ExecutionPolicy", "Bypass",
         "-File", (Join-Path $winScripts "Install-Progress-Gui.ps1"),

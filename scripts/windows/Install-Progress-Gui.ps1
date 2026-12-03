@@ -355,11 +355,12 @@ function Start-StackJob {
             if ($_ -match '\s') { "`"$_`"" } else { $_ }
         }) -join " "
     $psi.UseShellExecute = $false
-    $psi.RedirectStandardOutput = $true
-    $psi.RedirectStandardError = $true
+    # Do not redirect stdout/stderr: Install-Stack already appends to -LogPath.
+    # Redirect+Begin*ReadLine mixed with any sync peek caused "cannot mix sync/async" warnings.
+    # With CreateNoWindow and no redirect, pipe buffers are not used; child cannot block on them.
+    $psi.RedirectStandardOutput = $false
+    $psi.RedirectStandardError = $false
     $psi.CreateNoWindow = $true
-    $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
-    $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
 
     $p = New-Object System.Diagnostics.Process
     $p.StartInfo = $psi
@@ -386,36 +387,7 @@ function Start-StackJob {
     }
 
     $script:proc = $p
-
-    # Drain pipes so child cannot block on full stdout/stderr buffers.
-    # UI progress comes from -LogPath, not from these streams.
-    try {
-        if ($null -ne $p.StandardOutput) {
-            $sid = "rag5060-stdout-" + [guid]::NewGuid().ToString("N")
-            $script:stdoutHandler = $sid
-            Register-ObjectEvent -InputObject $p -EventName OutputDataReceived -SourceIdentifier $sid -Action { } | Out-Null
-            $p.BeginOutputReadLine()
-        }
-    } catch {
-        Write-GuiLog ("WARN stdout drain: " + $_.Exception.Message)
-    }
-    try {
-        if ($null -ne $p.StandardError) {
-            $sid = "rag5060-stderr-" + [guid]::NewGuid().ToString("N")
-            $script:stderrHandler = $sid
-            Register-ObjectEvent -InputObject $p -EventName ErrorDataReceived -SourceIdentifier $sid -Action {
-                if ($EventArgs.Data) {
-                    # Best-effort: also mirror stderr into the stack log file.
-                    try {
-                        Add-Content -LiteralPath $Event.MessageData -Value ("ERR " + $EventArgs.Data) -Encoding utf8
-                    } catch {}
-                }
-            } -MessageData $script:stackLog | Out-Null
-            $p.BeginErrorReadLine()
-        }
-    } catch {
-        Write-GuiLog ("WARN stderr drain: " + $_.Exception.Message)
-    }
+    # StandardOutput/StandardError are null without redirect — Tick must never touch them.
 
     $script:timer = New-Object System.Windows.Forms.Timer
     $script:timer.Interval = 500

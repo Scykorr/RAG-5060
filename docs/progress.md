@@ -1,3 +1,9 @@
+## 2026-12-03 — G-fix E2E + pipe-buffer follow-up
+
+- Setup `/SILENT` now always uses Install-Progress-Gui (not only interactive); ISCC path includes LocalAppData.
+- Second hang: redirect stdout + failed BeginOutputReadLine → child blocked on pipe after GHCR miss; **no redirect**, log-tail only.
+- E2E `artifacts/20261203-1547-gfix-setup/`: test2 `:28082` PASS (admin/admin, GUI exit 0); live `:28080` kept. GHCR `:0.3.1` unpublished → local tag from 0.3.0.
+
 ## 2026-12-03 — Zero-touch principle + admin/admin (v0.3.1)
 
 - Principle (all later releases): after install/update user never edits files or runs commands.
