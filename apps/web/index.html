@@ -249,6 +249,15 @@
             </div>
             <pre class="sys" id="updates-history" style="margin-top:0.75rem;max-height:12rem;overflow:auto">История обновлений: —</pre>
           </div>
+          <div class="card" style="margin-top:1rem" id="reprocess-card">
+            <strong>Пересчёт индекса</strong>
+            <p class="muted" style="margin:0.35rem 0 0.6rem">Без повторной загрузки файлов. Нужно, когда в агрегаторе появился/сменился embedding.</p>
+            <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center">
+              <button class="btn primary" type="button" id="btn-reprocess-embeddings" title="POST /api/reprocess?scope=embeddings&amp;where=all">Пересчитать эмбеддинги</button>
+              <button class="btn ghost" type="button" id="btn-reprocess-refresh">Статус</button>
+              <span class="muted" id="reprocess-line">—</span>
+            </div>
+          </div>
           <div class="grid two" style="margin-top:1rem">
             <div class="card">
               <strong>Launcher / Compose</strong>
