@@ -123,10 +123,15 @@ if ($faDegraded) {
     Write-InstallLog "fastagg probed=$($faHit.Probed) compose_url=$faUrl"
 }
 
+# Zero-touch secrets:
+# - ADMIN: always admin/admin on clean install; NEVER rotate on upgrade (keep rag.env value —
+#   user may already be logged in with a previously generated password from v0.3.0).
+# - POSTGRES_PASSWORD / SESSION_SECRET: RNG on first install; reuse on upgrade.
 $pgPass = New-Secret 32
-$adminPass = New-Secret 24
+$adminPass = "admin"
 $session = New-Secret 48
 $secretsFromExisting = $false
+$adminFromExisting = $false
 
 $existingEnv = Join-Path $app ".env"
 $existingMap = @{}
@@ -137,13 +142,17 @@ foreach ($cand in @((Join-Path $DataRoot "config\rag.env"), $existingEnv)) {
         foreach ($k in $m.Keys) { $existingMap[$k] = $m[$k] }
     } catch {}
 }
-if ($existingMap["ADMIN_PASSWORD"]) { $adminPass = $existingMap["ADMIN_PASSWORD"]; $secretsFromExisting = $true }
+if ($existingMap["ADMIN_PASSWORD"]) {
+    $adminPass = $existingMap["ADMIN_PASSWORD"]
+    $adminFromExisting = $true
+    $secretsFromExisting = $true
+}
 if ($existingMap["SESSION_SECRET"]) { $session = $existingMap["SESSION_SECRET"]; $secretsFromExisting = $true }
 if ($existingMap["POSTGRES_PASSWORD"]) { $pgPass = $existingMap["POSTGRES_PASSWORD"]; $secretsFromExisting = $true }
 if ($secretsFromExisting) {
-    Write-InstallLog "Secrets reused from existing config\rag.env (upgrade)"
+    Write-InstallLog "Secrets reused from existing config\rag.env (upgrade); admin_preserved=$adminFromExisting"
 } else {
-    Write-InstallLog "Secrets generated (first install)"
+    Write-InstallLog "First install: ADMIN_PASSWORD=admin (default); POSTGRES/SESSION generated"
 }
 # Explicit -ComposeProjectName / -UiPort from Setup win over old env
 if (-not $PSBoundParameters.ContainsKey("ComposeProjectName") -and $existingMap["COMPOSE_PROJECT_NAME"]) {
@@ -349,7 +358,14 @@ if (-not $SkipSmoke) {
 $summary = Join-Path $logDir "install-summary.json"
 ($checks | ConvertTo-Json) | Set-Content $summary -Encoding utf8
 
-$msg = "Готово.`nUI: $ui`nInbox: $InboxPath`n`nЛогин: admin`nПароль: $adminPass`n`nПароль также сохранён в:`n$adminFile`n"
+$msg = "Готово.`nUI: $ui`nInbox: $InboxPath`n`nЛогин: admin`n"
+if ($adminFromExisting) {
+    $msg += "Пароль: без изменений (сохранён из предыдущей установки).`nСм. также:`n$adminFile`n"
+} elseif ($adminPass -eq "admin") {
+    $msg += "Пароль: admin`n(можно сменить в UI: Профиль → Сменить пароль)`n"
+} else {
+    $msg += "Пароль: $adminPass`n`nПароль также сохранён в:`n$adminFile`n"
+}
 if ($faDegraded) {
     $msg += "`n⚠ Fastagg не найден — RAG в degraded mode. Установите/запустите агрегатор.`nhttps://github.com/Scykorr/fast_aggregation/releases`n"
 }

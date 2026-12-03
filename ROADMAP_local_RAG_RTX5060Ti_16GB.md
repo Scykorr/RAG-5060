@@ -372,6 +372,7 @@ Haystack Apache-2.0 допустим как последующая библио�
 - [x] F12.8. Login hard-fix: убрать self-wrapper `window.api` (stack overflow); publish UI-порта без `127.0.0.1`-only в WSL2; без `--force-recreate nginx` на каждый start; API `_wait_for_db`.
 - [x] F12.9. Offline runtime явный: чат/API только localhost Compose + `OLLAMA_NO_CLOUD=1`; Failed to fetch при stop ≠ «нужен интернет».
 - [ ] F12.10. Стабильность WSL VM: memory=12GB + no idle kill применены (`wsl --shutdown` один раз); smoke «start → login → chat send» без reboot 10+ мин.
+- [ ] F12.11. **Zero-touch (обязателен с v0.3.1+):** после install/update пользователь не правит файлы и не вводит команды. FASTAGG_URL авто-discovery (`host.docker.internal`, не `127.0.0.1`) + re-probe на старте; admin/admin на чистой установке (upgrade сохраняет `rag.env`); POSTGRES/SESSION RNG+reuse; миграции/reprocess/embedder в фоне с UI progress; ретраи агрегатора; UI «Состояние» + «Исправить автоматически». Допустимы только SmartScreen / WSL-reboot. G-fix GUI hang fixed in 0.3.1; remaining items open.
 
 **Приёмка:** двойной клик / `./RAG5060` поднимает UI на Win и Linux с Docker+NVIDIA.
 

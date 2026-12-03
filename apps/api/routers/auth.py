@@ -52,8 +52,20 @@ def logout(response: Response):
 
 
 @router.get("/me")
-def me(user: Annotated[AuthUser, Depends(get_current_user)]):
-    return {"id": str(user.id), "login": user.login, "role": user.role, "tenant_id": str(user.tenant_id)}
+def me(
+    user: Annotated[AuthUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    row = db.get(User, user.id)
+    # Default local password is always "admin" on clean install (zero-touch).
+    using_default = bool(row and verify_password("admin", row.password_hash))
+    return {
+        "id": str(user.id),
+        "login": user.login,
+        "role": user.role,
+        "tenant_id": str(user.tenant_id),
+        "using_default_password": using_default,
+    }
 
 
 @router.post("/change-password")

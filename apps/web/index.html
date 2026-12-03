@@ -45,7 +45,7 @@
         <button class="nav-btn" data-tab="storage">Хранилище</button>
         <button class="nav-btn" data-tab="quality">Качество</button>
         <button class="nav-btn" data-tab="models">Модели</button>
-        <button class="nav-btn" data-tab="settings">Настройки</button>
+        <button class="nav-btn" data-tab="settings">Профиль</button>
         <div class="sidebar-foot">
           <div class="muted" id="user-label">admin</div>
           <div class="pill local-pill" title="UI без CDN — всё на этом ПК">локально</div>
@@ -59,6 +59,10 @@
         <div class="topbar">
           <h2 id="page-title">Чат</h2>
           <button class="btn" id="btn-refresh">Обновить</button>
+        </div>
+        <div id="default-pw-banner" class="soft-banner hidden" role="status">
+          Пароль по умолчанию, можно сменить в профиле.
+          <button type="button" class="btn ghost soft-banner-cta" id="btn-default-pw-profile">Профиль</button>
         </div>
 
         <section id="panel-chat" class="panel chat-layout">
@@ -307,8 +311,8 @@
 
         <section id="panel-settings" class="panel hidden">
           <div class="card" style="max-width:420px">
-            <h3 style="margin-top:0">Смена пароля</h3>
-            <p class="muted">Логин по умолчанию: admin / admin. После смены хранится только локально в PostgreSQL.</p>
+            <h3 style="margin-top:0">Профиль → Сменить пароль</h3>
+            <p class="muted">Чистая установка: admin / admin. После смены хеш только в PostgreSQL — обновления его не сбрасывают.</p>
             <form id="password-form">
               <div class="form-row">
                 <label class="label">Текущий пароль</label>

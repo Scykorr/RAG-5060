@@ -180,8 +180,9 @@ def health():
     }
     weak_pg = {"rag", "password", "postgres", "rag-local-change-me"}
     if (settings.admin_password or "").strip().lower() in weak_admin:
+        # Intentional zero-touch default (admin/admin). Soft hint — change via UI Profile.
         security_warnings.append(
-            "ADMIN_PASSWORD uses a known default — change it or reinstall with generated secrets"
+            "ADMIN_PASSWORD is the default (admin) — change it in UI: Профиль → Сменить пароль"
         )
     if (settings.session_secret or "").strip().lower() in weak_session:
         security_warnings.append(

@@ -1,3 +1,10 @@
+## 2026-12-03 — Zero-touch principle + admin/admin (v0.3.1)
+
+- Principle (all later releases): after install/update user never edits files or runs commands.
+- Admin: clean install → `admin`/`admin`; upgrade keeps `ADMIN_PASSWORD` from `config\rag.env` (0.3.0 generated passwords preserved). POSTGRES/SESSION still RNG + reuse.
+- UI: nav «Профиль»; soft banner while default password; `/api/auth/me.using_default_password`.
+- Remaining zero-touch (FASTAGG rediscover, State panel auto-fix, background migrations UX) — backlog after G-fix E2E.
+
 ## 2026-12-03 — G-fix Install-Progress-Gui hang (v0.3.1)
 
 - Bug: `Start-StackJob` kept `$p`/`$timer` local; Tick `while (-not $p.StandardOutput.EndOfStream)` → after scope exit `$p=$null` → infinite UI loop; Setup `-Wait` never reached health/final UI (~428 null errors).

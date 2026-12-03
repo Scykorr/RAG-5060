@@ -70,7 +70,8 @@ $faHit = Find-FastaggUrl -Explicit $FastaggUrl
 $faUrl = if ($faHit) { $faHit.Url } else { "http://host.docker.internal:11435" }
 
 $pgPass = New-Secret 24
-$adminPass = New-Secret 16
+# Clean install default (zero-touch): admin/admin. Internal secrets stay RNG.
+$adminPass = "admin"
 $session = New-Secret 40
 $proj = if ($ComposeProjectName) { $ComposeProjectName } else { "rag5060" }
 
