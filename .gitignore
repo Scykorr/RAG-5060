@@ -34,7 +34,9 @@ data/
 .wslconfig.local
 
 # Offline wheel caches (regenerate: scripts/vendor-python-wheels.sh)
-vendor/python-wheels/
+# Keep directory present for Docker COPY; ignore actual wheels.
+vendor/python-wheels/*
+!vendor/python-wheels/.gitkeep
 vendor/python-wheels-tools/
 
 # Smoke / eval dumps (summaries live in docs/progress.md)
