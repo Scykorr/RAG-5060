@@ -318,8 +318,19 @@ if (Test-Path (Join-Path $app "packaging\FORCE_FAIL_HEALTH")) {
 }
 
 $ui = "http://127.0.0.1:$UiPort"
-$ok = Wait-HttpOk -Url "$ui/api/health" -TimeoutSec 240
-if (-not $ok) { throw "API не стал healthy: $ui/api/health" }
+Write-InstallLog "Wait healthy $ui/api/health …"
+$ok = Wait-RagHealthy -UiBase $ui -TimeoutSec 240
+if (-not $ok) {
+    # One last plain HTTP probe for diagnostics
+    try {
+        $probe = Invoke-WebRequest -Uri "$ui/api/health" -UseBasicParsing -TimeoutSec 8
+        Write-InstallLog "health probe status=$($probe.StatusCode) body=$($probe.Content.Substring(0, [Math]::Min(200, $probe.Content.Length)))"
+    } catch {
+        Write-InstallLog "health probe FAIL: $($_.Exception.Message)"
+    }
+    throw "API не стал healthy: $ui/api/health"
+}
+Write-InstallLog "health OK"
 
 $health = $null
 try { $health = Invoke-RestMethod -Uri "$ui/api/health" -TimeoutSec 10 } catch {}

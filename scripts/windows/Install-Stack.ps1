@@ -57,6 +57,26 @@ if (Test-Path $envPath) {
 Push-Location $AppPath
 try {
     $pulled = $false
+    $apiImg = "ghcr.io/scykorr/rag-5060-api:$ImageTag"
+
+    # Fast path: local tag already present (unpublished GHCR) — skip slow pull retries.
+    if (-not $PreferBuild) {
+        $localId = (& docker images -q $apiImg 2>$null | Select-Object -First 1)
+        if ($localId) {
+            Log "local image present $apiImg ($localId) — up -d without pull/build"
+            $prev = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            & docker @(@("compose") + $files + @("up", "-d", "--remove-orphans")) 2>&1 | ForEach-Object { Log "$_" }
+            $code = $LASTEXITCODE
+            $ErrorActionPreference = $prev
+            if ($code -eq 0) {
+                Log "stack up OK (local image)"
+                exit 0
+            }
+            Log "up with local image failed code=$code — continue pull/build"
+        }
+    }
+
     if (-not $PreferBuild -and (Test-Path $imgOverlay)) {
         for ($i = 1; $i -le $PullRetries; $i++) {
             Log "Этап: docker compose pull (попытка $i/$PullRetries), tag=$ImageTag"
@@ -66,8 +86,9 @@ try {
             $code = $LASTEXITCODE
             $ErrorActionPreference = $prev
             if ($code -eq 0) { $pulled = $true; Log "pull OK"; break }
-            Log "pull failed code=$code — пауза 15с"
-            Start-Sleep 15
+            # Unpublished tag: one short pause then fall through (do not burn ~45s).
+            Log "pull failed code=$code"
+            if ($i -lt $PullRetries) { Start-Sleep 3 }
         }
     }
 
@@ -86,7 +107,6 @@ try {
 
     # GHCR may deny unpublished tags; reuse a local image if present (no rebuild).
     if (-not $pulled) {
-        $apiImg = "ghcr.io/scykorr/rag-5060-api:$ImageTag"
         $localId = (& docker images -q $apiImg 2>$null | Select-Object -First 1)
         if ($localId) {
             Log "local image present $apiImg ($localId) — up -d without build"
