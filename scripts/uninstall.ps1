@@ -23,21 +23,26 @@ Get-ChildItem $desk -Filter "RAG5060*.lnk" -ErrorAction SilentlyContinue | Remov
 
 if ($RemoveData) {
     if (-not $Yes) {
-        $ans = Read-Host "УДАЛИТЬ data/ и inbox/ в $root ? Введите DELETE для подтверждения"
+        $ans = Read-Host "УДАЛИТЬ data/ и inbox/ в $root ? (backups\ сохраняются) Введите DELETE для подтверждения"
         if ($ans -ne "DELETE") {
             Write-Host "Отменено. data сохранены."
             exit 0
         }
     }
-    foreach ($d in @("data", "inbox", "logs", "backups", "config", "offline")) {
+    # Never wipe backups\ on uninstall — operator keeps pg dumps / rag.env copies.
+    foreach ($d in @("data", "inbox", "logs", "config", "offline", "models")) {
         $p = Join-Path $root $d
         if (Test-Path $p) {
             Write-Host "Removing $p"
             Remove-Item $p -Recurse -Force
         }
     }
+    $bak = Join-Path $root "backups"
+    if (Test-Path $bak) {
+        Write-Host "backups\ сохранены: $bak"
+    }
 } else {
-    Write-Host "data\ и inbox\ сохранены (без -RemoveData)."
+    Write-Host "data\, inbox\, backups\, config\ сохранены (без -RemoveData)."
 }
 
 if (Test-Path $app) {

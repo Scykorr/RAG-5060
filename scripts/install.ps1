@@ -62,7 +62,7 @@ if ($existing.exists) {
     if (-not $SkipBackup) {
         Write-Host "Обнаружена прежняя установка — бэкап .env / pg_dump / список коллекций Qdrant (без -v)…"
         try {
-            $bak = Backup-ExistingRagInstall -RagRoot $root -ModeInfo $mode
+            $bak = Backup-ExistingRagInstall -RagRoot $root -ModeInfo $mode -DataRoot $root
             Add-Check "backup" $true $bak
             $report.backup = $bak
             Write-Host "После старта: при смене embedding dim/модели — POST /api/reprocess или -ImportCorpus. Миграции схемы БД не запускаем автоматически."

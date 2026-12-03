@@ -1,3 +1,13 @@
+## 2026-12-03 — L1l pre-v0.3.0 polish
+
+- Artifacts `artifacts/20261203-0920-l1l/REPORT.md`.
+- Secrets: RNG ADMIN/POSTGRES/SESSION; reuse on upgrade; `config\admin-password.txt` ACL; health/UI weak-default warn.
+- Backups → `{Root}\backups\`; MIR only `app\`; uninstall keeps `backups\`.
+- Clean `D:\RAG5060-test2` `:28082` / `rag5060test2`: FASTAGG `host.docker.internal:11435`, health ok, masked rag.env in report.
+- `update.ps1` migrations FAIL → `Restore-RagPgDump` (function proven; full fake-migration updater not_run).
+- Chat `model` = fastagg `llm_model_ref` (was stale `qwen3:8b`).
+- VERSION `0.3.0`. No push/tag from agent — commands in REPORT. Ask before wiping test stacks (keep data).
+
 ## 2026-12-02 — L1k E2E install (real stack)
 
 - Artifacts `artifacts/20261202-1530-l1k/REPORT.md` — slim payload allowlist; fail=5 root-caused; full install on `D:\RAG5060-test` `:28081` / `rag5060test` beside live `:28080`.

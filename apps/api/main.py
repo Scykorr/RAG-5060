@@ -169,6 +169,41 @@ def health():
             version = ""
     version = version or "0.0.0-dev"
 
+    # Weak/default secrets (pre-v0.3.0 installs or hand-edited .env)
+    security_warnings: list[str] = []
+    weak_admin = {"admin", "password", "changeme", "rag", "rag-local-change-me"}
+    weak_session = {
+        "change-me-long-random",
+        "changeme",
+        "secret",
+        "dev-session-secret-change-me-32chars",
+    }
+    weak_pg = {"rag", "password", "postgres", "rag-local-change-me"}
+    if (settings.admin_password or "").strip().lower() in weak_admin:
+        security_warnings.append(
+            "ADMIN_PASSWORD uses a known default — change it or reinstall with generated secrets"
+        )
+    if (settings.session_secret or "").strip().lower() in weak_session:
+        security_warnings.append(
+            "SESSION_SECRET uses a known default — rotate via config\\rag.env"
+        )
+    try:
+        db_url = settings.database_url_sync or ""
+        # postgresql+psycopg://user:pass@host/db
+        if "://" in db_url and "@" in db_url:
+            creds = db_url.split("://", 1)[1].split("@", 1)[0]
+            if ":" in creds:
+                pg_pass = creds.split(":", 1)[1]
+                if (pg_pass or "").strip().lower() in weak_pg:
+                    security_warnings.append(
+                        "POSTGRES_PASSWORD uses a known default — rotate via config\\rag.env"
+                    )
+    except Exception:  # noqa: BLE001
+        pass
+    for w in security_warnings:
+        if w not in degradation:
+            degradation.append(f"security:{w.split(' — ', 1)[0]}")
+
     return {
         "status": overall,
         "ready": True,
@@ -176,7 +211,8 @@ def health():
         "llm_backend": backend.get("llm_backend"),
         "llm_backend_reason": backend.get("reason"),
         "hints": backend.get("hints") or [],
-        "warnings": backend.get("warnings") or [],
+        "warnings": list(backend.get("warnings") or []) + security_warnings,
+        "security_warnings": security_warnings,
         "ollama_profile_active": ollama_active,
         "ollama_host": ollama_host_out,
         "fastagg_url": fa_url,

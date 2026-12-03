@@ -103,6 +103,34 @@ def system(
             quality = qstate.get_level(db, t.id)
     except Exception as exc:  # noqa: BLE001
         quality = {"error": type(exc).__name__}
+    security_warnings: list[str] = []
+    weak_admin = {"admin", "password", "changeme", "rag", "rag-local-change-me"}
+    weak_session = {
+        "change-me-long-random",
+        "changeme",
+        "secret",
+        "dev-session-secret-change-me-32chars",
+    }
+    weak_pg = {"rag", "password", "postgres", "rag-local-change-me"}
+    if (settings.admin_password or "").strip().lower() in weak_admin:
+        security_warnings.append(
+            "ADMIN_PASSWORD uses a known default — change it or reinstall with generated secrets"
+        )
+    if (settings.session_secret or "").strip().lower() in weak_session:
+        security_warnings.append(
+            "SESSION_SECRET uses a known default — rotate via config\\rag.env"
+        )
+    try:
+        db_url = settings.database_url_sync or ""
+        if "://" in db_url and "@" in db_url:
+            creds = db_url.split("://", 1)[1].split("@", 1)[0]
+            if ":" in creds and (creds.split(":", 1)[1] or "").strip().lower() in weak_pg:
+                security_warnings.append(
+                    "POSTGRES_PASSWORD uses a known default — rotate via config\\rag.env"
+                )
+    except Exception:  # noqa: BLE001
+        pass
+
     return {
         "services": services,
         "services_ok": len(bad) == 0,
@@ -116,6 +144,7 @@ def system(
         "offline": bool(settings.offline_mode),
         "llm_slot": 1,
         "quality": quality,
+        "security_warnings": security_warnings,
         "launcher_hints": {
             "start": "RAG5060 start   # or: docker compose --profile core up -d",
             "stop": "RAG5060 stop    # compose down; volumes kept",

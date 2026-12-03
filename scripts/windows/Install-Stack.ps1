@@ -84,6 +84,25 @@ try {
         }
     }
 
+    # GHCR may deny unpublished tags; reuse a local image if present (no rebuild).
+    if (-not $pulled) {
+        $apiImg = "ghcr.io/scykorr/rag-5060-api:$ImageTag"
+        $localId = (& docker images -q $apiImg 2>$null | Select-Object -First 1)
+        if ($localId) {
+            Log "local image present $apiImg ($localId) — up -d without build"
+            $prev = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            & docker @(@("compose") + $files + @("up", "-d", "--remove-orphans")) 2>&1 | ForEach-Object { Log "$_" }
+            $code = $LASTEXITCODE
+            $ErrorActionPreference = $prev
+            if ($code -eq 0) {
+                Log "stack up OK (local image)"
+                exit 0
+            }
+            Log "up with local image failed code=$code — fallback на build"
+        }
+    }
+
     if (-not $pulled) {
         Log "Этап: docker compose up -d --build (fallback / PreferBuild)"
         $prev = $ErrorActionPreference

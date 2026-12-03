@@ -704,7 +704,19 @@ def chat(
     db: Annotated[Session, Depends(get_db)],
 ):
     active = db.get(AppSetting, "active_model")
-    model = active.value if active else "qwen3:8b"
+    # Hint only (native Ollama tag). Prefer live fastagg/ollama probe for response.model
+    # even on not_found / catalog paths that never call generate_rag.
+    model_hint = active.value if active else None
+    model = model_hint or "unknown"
+    try:
+        from apps.api.services.capabilities.runtime import get_capabilities_snapshot
+
+        snap0 = get_capabilities_snapshot(refresh_if_stale_sec=30.0)
+        pref0 = ((snap0.get("profile") or {}).get("llm_model_ref") or "").strip()
+        if pref0:
+            model = pref0
+    except Exception:  # noqa: BLE001
+        pass
     cfg = _eval_cfg(db)
     session = _session_for_user(db, user, body.session_id)
     if session.title in ("Новый чат", "New chat") or not session.title:
@@ -924,6 +936,7 @@ def chat(
                 return honest_extractive(numbered, chunks=packed_chunks, question=body.question)
 
             def _gen_checked(prompt: str, sources: list[str] | None = None, question: str | None = None) -> str:
+                nonlocal model
                 src = sources if sources is not None else numbered
                 qtext = question or body.question
                 try:
@@ -937,6 +950,9 @@ def chat(
                             "повторите вопрос, когда агрегатор снова поднимет модель. "
                             + _extractive_fallback()
                         )
+                    pref = ((snap.get("profile") or {}).get("llm_model_ref") or "").strip()
+                    if pref:
+                        model = pref
                     pol = snap.get("policy") or {}
                     copy_n = int(pol.get("copy_ngram_size") or 8)
                     copy_r = float(pol.get("copy_overlap_ratio") or 0.35)
@@ -964,13 +980,20 @@ def chat(
                     gen = generate_rag(
                         question=qtext,
                         numbered_sources=src,
-                        model=model,
+                        model=model_hint,
                         think=False,
                     )
+                    used_model = (
+                        (gen.get("model") or "").strip()
+                        or ((gen.get("request") or {}).get("model") or "").strip()
+                    )
+                    if used_model:
+                        model = used_model
                     raw = gen.get("text") or ""
                     quality_meta["endpoint"] = gen.get("endpoint")
                     quality_meta["raw_preview"] = (gen.get("raw") or "")[:600]
                     quality_meta["truncation"] = gen.get("truncated")
+                    quality_meta["model_ref"] = model
                     if (gen.get("truncated") or {}).get("truncated") and not (raw or "").strip():
                         return _extractive_fallback()
                 except Exception as exc:  # noqa: BLE001
@@ -1004,7 +1027,7 @@ def chat(
                     gen2 = generate_rag(
                         question=qtext,
                         numbered_sources=short_sources,
-                        model=model,
+                        model=model_hint,
                         think=False,
                         strict=True,
                     )
@@ -1077,7 +1100,7 @@ def chat(
                         part = generate_rag(
                             question=f"Кратко (2 предложения) только про {who}. {body.question}",
                             numbered_sources=block,
-                            model=model,
+                            model=model_hint,
                             think=False,
                         )
                         partials.append(f"{who}: {part.get('text') or ''}")
@@ -1113,7 +1136,7 @@ def chat(
                         part_ans = generate_rag(
                             question=body.question,
                             numbered_sources=part_num,
-                            model=model,
+                            model=model_hint,
                             think=False,
                         )
                         partials.append(part_ans.get("text") or "")

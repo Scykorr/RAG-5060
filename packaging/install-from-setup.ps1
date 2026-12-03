@@ -80,9 +80,38 @@ if (-not (Test-DockerComposeAvailable)) {
 }
 
 function New-Secret([int]$Len = 32) {
-    $bytes = New-Object byte[] $Len
+    # Cryptographically strong; alphanumeric only for .env / connection strings
+    $bytes = New-Object byte[] ([Math]::Max($Len, 32))
     [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
-    return ([Convert]::ToBase64String($bytes) -replace "[^a-zA-Z0-9]", "x").Substring(0, [Math]::Min(40, $Len))
+    $alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    $chars = for ($i = 0; $i -lt $Len; $i++) {
+        $alphabet[[int]($bytes[$i] % $alphabet.Length)]
+    }
+    return -join $chars
+}
+
+function Set-AdminPasswordFile([string]$Path, [string]$Login, [string]$Password) {
+    $dir = Split-Path $Path
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $body = @"
+# RAG5060 admin credentials — keep private. Generated at install.
+login=$Login
+password=$Password
+created=$(Get-Date -Format o)
+"@
+    Set-Content -Path $Path -Value $body -Encoding utf8
+    try {
+        $acl = Get-Acl $Path
+        $acl.SetAccessRuleProtection($true, $false)
+        $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+        $rule = New-Object System.Security.AccessControl.FileSystemAccessRule(
+            $user, "FullControl", "Allow"
+        )
+        $acl.ResetAccessRule($rule)
+        Set-Acl -Path $Path -AclObject $acl
+    } catch {
+        Write-InstallLog "WARN ACL admin-password.txt: $($_.Exception.Message)"
+    }
 }
 
 $faHit = Find-FastaggUrl -Explicit $FastaggUrl -ForDocker
@@ -94,9 +123,10 @@ if ($faDegraded) {
     Write-InstallLog "fastagg probed=$($faHit.Probed) compose_url=$faUrl"
 }
 
-$pgPass = New-Secret 24
-$adminPass = New-Secret 16
-$session = New-Secret 40
+$pgPass = New-Secret 32
+$adminPass = New-Secret 24
+$session = New-Secret 48
+$secretsFromExisting = $false
 
 $existingEnv = Join-Path $app ".env"
 $existingMap = @{}
@@ -107,9 +137,14 @@ foreach ($cand in @((Join-Path $DataRoot "config\rag.env"), $existingEnv)) {
         foreach ($k in $m.Keys) { $existingMap[$k] = $m[$k] }
     } catch {}
 }
-if ($existingMap["ADMIN_PASSWORD"]) { $adminPass = $existingMap["ADMIN_PASSWORD"] }
-if ($existingMap["SESSION_SECRET"]) { $session = $existingMap["SESSION_SECRET"] }
-if ($existingMap["POSTGRES_PASSWORD"]) { $pgPass = $existingMap["POSTGRES_PASSWORD"] }
+if ($existingMap["ADMIN_PASSWORD"]) { $adminPass = $existingMap["ADMIN_PASSWORD"]; $secretsFromExisting = $true }
+if ($existingMap["SESSION_SECRET"]) { $session = $existingMap["SESSION_SECRET"]; $secretsFromExisting = $true }
+if ($existingMap["POSTGRES_PASSWORD"]) { $pgPass = $existingMap["POSTGRES_PASSWORD"]; $secretsFromExisting = $true }
+if ($secretsFromExisting) {
+    Write-InstallLog "Secrets reused from existing config\rag.env (upgrade)"
+} else {
+    Write-InstallLog "Secrets generated (first install)"
+}
 # Explicit -ComposeProjectName / -UiPort from Setup win over old env
 if (-not $PSBoundParameters.ContainsKey("ComposeProjectName") -and $existingMap["COMPOSE_PROJECT_NAME"]) {
     $ComposeProjectName = $existingMap["COMPOSE_PROJECT_NAME"]
@@ -159,6 +194,10 @@ if ($QdrantUrl) {
 $ragEnv = Join-Path $DataRoot "config\rag.env"
 Set-Content -Path $ragEnv -Value ($lines -join "`n") -Encoding UTF8
 Copy-Item $ragEnv $existingEnv -Force
+
+$adminFile = Join-Path $DataRoot "config\admin-password.txt"
+Set-AdminPasswordFile -Path $adminFile -Login "admin" -Password $adminPass
+Write-InstallLog "Admin password written to $adminFile (ACL: current user)"
 
 # Copy release.json into config if present
 $relSrc = Join-Path $app "packaging\release.json"
@@ -310,21 +349,21 @@ if (-not $SkipSmoke) {
 $summary = Join-Path $logDir "install-summary.json"
 ($checks | ConvertTo-Json) | Set-Content $summary -Encoding utf8
 
+$msg = "Готово.`nUI: $ui`nInbox: $InboxPath`n`nЛогин: admin`nПароль: $adminPass`n`nПароль также сохранён в:`n$adminFile`n"
+if ($faDegraded) {
+    $msg += "`n⚠ Fastagg не найден — RAG в degraded mode. Установите/запустите агрегатор.`nhttps://github.com/Scykorr/fast_aggregation/releases`n"
+}
+if ($embedWarn) {
+    $msg += "`n⚠ Embedder на CPU/fallback — в UI агрегатора выберите GPU-модель.`n"
+}
+$msg += "`nЛог: $installLog"
+# Wizard finish: show credentials on interactive install. Silent → console + admin-password.txt only.
+Write-Host $msg -ForegroundColor Cyan
 if (-not $Silent) {
-    $msg = "Готово.`nUI: $ui`nInbox: $InboxPath`n"
-    if ($faDegraded) {
-        $msg += "`n⚠ Fastagg не найден — RAG в degraded mode. Установите/запустите агрегатор и нажмите «Проверить снова» в UI.`nhttps://github.com/Scykorr/fast_aggregation/releases`n"
-    }
-    if ($embedWarn) {
-        $msg += "`n⚠ Embedder на CPU/fallback — в UI агрегатора выберите GPU-модель.`n"
-    }
-    $msg += "`nЛог: $installLog"
     try {
         Add-Type -AssemblyName System.Windows.Forms
-        [System.Windows.Forms.MessageBox]::Show($msg, "RAG5060 — установка") | Out-Null
-    } catch {
-        Write-Host $msg
-    }
+        [System.Windows.Forms.MessageBox]::Show($msg, "RAG5060 — установка завершена") | Out-Null
+    } catch {}
     try { Start-Process $ui } catch {}
 }
 
@@ -335,18 +374,9 @@ New-Item -ItemType Directory -Force -Path (Split-Path $statusPath) | Out-Null
     ui = $ui
     version = $ver
     checks = $checks
-    at = (Get-Date).ToString("o")
-} | ConvertTo-Json -Depth 5) | Set-Content $statusPath -Encoding utf8
-
-$statusPath = Join-Path $DataRoot "data\rag\host-control\last-install-status.json"
-New-Item -ItemType Directory -Force -Path (Split-Path $statusPath) | Out-Null
-(@{
-    ok = $true
-    ui = $ui
-    version = $ver
-    checks = $checks
+    secrets_reused = $secretsFromExisting
     at = (Get-Date).ToString("o")
 } | ConvertTo-Json -Depth 5) | Set-Content $statusPath -Encoding utf8
 
 Write-InstallLog "Done UI=$ui"
-Write-Host "Готово. UI: $ui  login=admin  (пароль в $ragEnv)" -ForegroundColor Cyan
+Write-Host "Готово. UI: $ui  login=admin  password → $adminFile" -ForegroundColor Cyan

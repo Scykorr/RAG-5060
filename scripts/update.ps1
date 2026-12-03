@@ -140,14 +140,11 @@ try {
     ULog "WARN app snapshot: $($_.Exception.Message)"
 }
 
-ULog "Бэкап pg/config…"
+ULog "Бэкап pg/config → $rollbackDir (Root\backups, not app\)…"
 try {
     $mode = Resolve-ComposeMode
-    $bak = Backup-ExistingRagInstall -RagRoot $app -ModeInfo $mode
+    $bak = Backup-ExistingRagInstall -RagRoot $app -ModeInfo $mode -DataRoot $dataRoot -BackupDir $rollbackDir
     ULog "backup $bak"
-    # also copy config\rag.env
-    $cfg = Join-Path $dataRoot "config\rag.env"
-    if (Test-Path $cfg) { Copy-Item $cfg (Join-Path $rollbackDir "rag.env") -Force }
 } catch {
     ULog "WARN backup: $($_.Exception.Message)"
 }
@@ -240,9 +237,26 @@ if (-not $healthy -or -not $smokeOk) {
     $entry.rollback = $true
     $snap = Join-Path $rollbackDir "app-snapshot"
     if (Test-Path $snap) {
-        # Mirror app\ from snapshot (purge failed-upgrade extras like FORCE_FAIL_HEALTH).
-        # Never touch install-root data\, inbox\, config\, backups\ (outside app\).
+        # Mirror app\ only. Never touch Root\data\, inbox\, config\, backups\.
         robocopy $snap $app /E /MIR /NFL /NDL /NJH /NJS /nc /ns /np | Out-Null
+    }
+    # Schema migrations: restore DB from dump before bringing old images up
+    if ($needMigrate) {
+        $dump = Join-Path $rollbackDir "pg.dump"
+        if (Test-Path $dump) {
+            try {
+                ULog "migrations=true — pg_restore from $dump"
+                Restore-RagPgDump -DumpPath $dump -ComposeProjectName $composeProject -RagRoot $app
+                $entry.pg_restored = $true
+                ULog "pg_restore OK"
+            } catch {
+                ULog "pg_restore FAIL: $($_.Exception.Message)"
+                $entry.pg_restored = $false
+            }
+        } else {
+            ULog "WARN migrations=true but no pg.dump in $rollbackDir"
+            $entry.pg_restored = $false
+        }
     }
     try {
         Push-Location $app

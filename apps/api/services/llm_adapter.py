@@ -237,7 +237,8 @@ def generate_rag(
     base = fastagg_base_url() or (settings.ollama_host or "").rstrip("/")
     probe = _probe_llm()
     pol = _policy()
-    model_ref = model or probe.get("model_ref") or settings.ollama_model
+    # Prefer live probe (fastagg/ollama) over stale AppSetting / caller hint.
+    model_ref = probe.get("model_ref") or model or settings.ollama_model
     prefer_chat = bool(probe.get("prefer_chat_messages", True)) and probe.get("supports_chat_messages") is not False
     stops = list(probe.get("stop_sequences") or [])
     for s in pol.get("generation_stop_sequences") or []:
@@ -321,6 +322,11 @@ def generate_rag(
                         finish_reason = body.get("done_reason") or body.get("finish_reason")
                         if body.get("done") is False:
                             finish_reason = finish_reason or "length"
+                        # Prefer model string actually returned by fastagg/ollama.
+                        actual = (body.get("model") or "").strip()
+                        if actual:
+                            model_ref = actual
+                            payload["model"] = actual
                         out["request"] = payload
                         out["finish_reason"] = finish_reason
                 if not prefer_chat or not text and endpoint is None:
@@ -348,6 +354,10 @@ def generate_rag(
                             msg = choices[0].get("message") or {}
                             text = (msg.get("content") if isinstance(msg, dict) else "") or ""
                             finish_reason = choices[0].get("finish_reason")
+                        actual = (body.get("model") or "").strip()
+                        if actual:
+                            model_ref = actual
+                            payload_v1["model"] = actual
                         out["request"] = payload_v1
                         out["finish_reason"] = finish_reason
                         probe["supports_openai_chat"] = True
@@ -364,6 +374,10 @@ def generate_rag(
                         endpoint = f"{base}/api/generate"
                         body_g = r.json()
                         text = body_g.get("response", "")
+                        actual = (body_g.get("model") or "").strip()
+                        if actual:
+                            model_ref = actual
+                            payload_g["model"] = actual
                         out["finish_reason"] = body_g.get("done_reason") or body_g.get("finish_reason")
                         out["request"] = payload_g
 
@@ -379,9 +393,13 @@ def generate_rag(
                         "text": clipped,
                         "raw": raw,
                         "endpoint": endpoint,
-                        "truncated": trunc_meta,
+                        "truncation": trunc_meta,
+                        "model": model_ref,
                     }
                 )
+                # Keep request.model aligned with what we report to chat.
+                if isinstance(out.get("request"), dict):
+                    out["request"]["model"] = model_ref
                 return out
         except httpx.HTTPStatusError as exc:
             last_err = exc

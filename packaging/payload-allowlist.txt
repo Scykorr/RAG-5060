@@ -8,6 +8,8 @@ alembic/
 scripts/
 packaging/
 smoke/
+vendor/
+vendor/python-wheels/
 docker-compose.yml
 docker-compose.bind.yml
 docker-compose.fastagg.yml

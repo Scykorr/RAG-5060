@@ -306,28 +306,52 @@ function Backup-ExistingRagInstall {
     param(
         [string]$RagRoot,
         [hashtable]$ModeInfo,
-        [string]$UiBase = ""
+        [string]$UiBase = "",
+        [string]$DataRoot = "",
+        [string]$BackupDir = ""
     )
+    # Backups always under install/data root — never under app\ (so MIR rollback cannot wipe them).
+    if (-not $DataRoot) {
+        if ((Split-Path -Leaf $RagRoot) -eq "app") { $DataRoot = Split-Path $RagRoot }
+        else { $DataRoot = $RagRoot }
+    }
     $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
-    $dest = Join-Path $RagRoot "backups\$stamp"
+    if ($BackupDir) { $dest = $BackupDir }
+    else { $dest = Join-Path $DataRoot "backups\$stamp" }
     New-Item -ItemType Directory -Force -Path $dest | Out-Null
-    $manifest = [ordered]@{ started_at = (Get-Date).ToString("o"); dest = $dest; steps = @() }
+    $manifest = [ordered]@{ started_at = (Get-Date).ToString("o"); dest = $dest; data_root = $DataRoot; steps = @() }
 
-    # .env copy (secrets stay local under backups/)
+    # .env + config\rag.env (secrets stay local under backups/)
     $envPath = Join-Path $RagRoot ".env"
     if (Test-Path $envPath) {
         Copy-Item $envPath (Join-Path $dest "dotenv.env") -Force
         $manifest.steps += "env_copied"
     }
+    $ragEnvPath = Join-Path $DataRoot "config\rag.env"
+    if (Test-Path $ragEnvPath) {
+        Copy-Item $ragEnvPath (Join-Path $dest "rag.env") -Force
+        $manifest.steps += "rag_env_copied"
+    }
 
-    # pg_dump via running postgres container if present
+    $proj = "rag5060"
     try {
-        $pg = & docker ps --filter "name=rag5060-postgres" --format "{{.Names}}" 2>$null | Select-Object -First 1
+        if (Test-Path $envPath) {
+            $em = Read-DotEnv $envPath
+            if ($em["COMPOSE_PROJECT_NAME"]) { $proj = $em["COMPOSE_PROJECT_NAME"] }
+        }
+    } catch {}
+
+    # pg_dump via running postgres container for this compose project
+    try {
+        $pg = & docker ps --filter "name=${proj}-postgres" --format "{{.Names}}" 2>$null | Select-Object -First 1
+        if (-not $pg) {
+            $pg = & docker ps --filter "name=rag5060-postgres" --format "{{.Names}}" 2>$null | Select-Object -First 1
+        }
         if ($pg) {
             $dump = Join-Path $dest "pg.dump"
             & docker exec $pg pg_dump -U rag -d rag -Fc -f /tmp/rag.dump 2>$null
             & docker cp "${pg}:/tmp/rag.dump" $dump 2>$null
-            if (Test-Path $dump) { $manifest.steps += "pg_dump" }
+            if (Test-Path $dump) { $manifest.steps += "pg_dump"; $manifest.pg_container = $pg }
         } else {
             $manifest.steps += "pg_dump_skipped_no_container"
         }
@@ -337,13 +361,15 @@ function Backup-ExistingRagInstall {
 
     # Qdrant collections snapshot via API (best-effort, no wipe)
     try {
-        $qc = & docker ps --filter "name=rag5060-qdrant" --format "{{.Names}}" 2>$null | Select-Object -First 1
+        $qc = & docker ps --filter "name=${proj}-qdrant" --format "{{.Names}}" 2>$null | Select-Object -First 1
+        if (-not $qc) {
+            $qc = & docker ps --filter "name=rag5060-qdrant" --format "{{.Names}}" 2>$null | Select-Object -First 1
+        }
         if ($qc) {
             $cols = docker exec $qc wget -qO- http://127.0.0.1:6333/collections 2>$null
             if (-not $cols) { $cols = docker exec $qc curl -fsS http://127.0.0.1:6333/collections 2>$null }
             Set-Content (Join-Path $dest "qdrant-collections.json") -Value $cols -Encoding utf8
             $manifest.steps += "qdrant_collections_listed"
-            # Create snapshots for each collection if API allows
             try {
                 $parsed = $cols | ConvertFrom-Json
                 foreach ($name in @($parsed.result.collections.name)) {
@@ -362,6 +388,44 @@ function Backup-ExistingRagInstall {
     $manifest.finished_at = (Get-Date).ToString("o")
     ($manifest | ConvertTo-Json -Depth 5) | Set-Content (Join-Path $dest "manifest.json") -Encoding utf8
     return $dest
+}
+
+function Restore-RagPgDump {
+    <#
+      Restore custom-format dump into the project's postgres container (before up of old images).
+      Used when release.json migrations=true and upgrade health/smoke failed.
+    #>
+    param(
+        [string]$DumpPath,
+        [string]$ComposeProjectName = "rag5060",
+        [string]$RagRoot = ""
+    )
+    if (-not $DumpPath -or -not (Test-Path $DumpPath)) {
+        throw "pg.dump not found: $DumpPath"
+    }
+    if ($RagRoot -and (Test-Path (Join-Path $RagRoot ".env"))) {
+        try {
+            $em = Read-DotEnv (Join-Path $RagRoot ".env")
+            if ($em["COMPOSE_PROJECT_NAME"]) { $ComposeProjectName = $em["COMPOSE_PROJECT_NAME"] }
+        } catch {}
+    }
+    $pg = & docker ps -a --filter "name=${ComposeProjectName}-postgres" --format "{{.Names}}" 2>$null | Select-Object -First 1
+    if (-not $pg) { throw "postgres container for project $ComposeProjectName not found" }
+    # Ensure container is up enough for restore
+    & docker start $pg 2>$null | Out-Null
+    $deadline = (Get-Date).AddMinutes(2)
+    while ((Get-Date) -lt $deadline) {
+        $ok = & docker exec $pg pg_isready -U rag 2>$null
+        if ($LASTEXITCODE -eq 0) { break }
+        Start-Sleep 3
+    }
+    & docker cp $DumpPath "${pg}:/tmp/rag_restore.dump"
+    # Drop/recreate public schema objects via pg_restore --clean
+    & docker exec $pg pg_restore -U rag -d rag --clean --if-exists -Fc /tmp/rag_restore.dump 2>&1 | Out-Null
+    # pg_restore often exits 1 on benign warnings — check DB responds
+    & docker exec $pg psql -U rag -d rag -c "SELECT 1" 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "pg_restore verification failed" }
+    return $true
 }
 
 function Get-UiBase {

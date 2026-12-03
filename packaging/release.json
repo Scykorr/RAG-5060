@@ -1,12 +1,12 @@
 {
     "schema_version":  1,
     "product":  "RAG5060",
-    "version":  "0.3.1-dev",
+    "version":  "0.3.0",
     "min_upgrade_from":  "0.2.0",
     "migrations":  false,
     "reprocess":  false,
     "images":  {
-                   "api":  "ghcr.io/scykorr/rag-5060-api:0.3.1-dev"
+                   "api":  "ghcr.io/scykorr/rag-5060-api:0.3.0"
                },
-    "notes_ru":  "Zero-touch online install/update (L1j)."
+    "notes_ru":  "L1l polish: generated secrets, Root\\backups, migrations pg_restore, chat model from fastagg."
 }

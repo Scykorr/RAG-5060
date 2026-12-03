@@ -92,8 +92,19 @@ if (Test-Path $smokeSrc) {
 $reg = Join-Path $RepoRoot "packaging\Register-Autostart.ps1"
 if (Test-Path $reg) { Copy-Item $reg (Join-Path $OutDir "packaging\Register-Autostart.ps1") -Force }
 
+# Offline pip wheels (may be empty .gitkeep — Dockerfile falls back to PyPI)
+$wheelsSrc = Join-Path $RepoRoot "vendor\python-wheels"
+$wheelsDst = Join-Path $OutDir "vendor\python-wheels"
+New-Item -ItemType Directory -Force -Path $wheelsDst | Out-Null
+if (Test-Path $wheelsSrc) {
+    Copy-Item (Join-Path $wheelsSrc "*") $wheelsDst -Force -ErrorAction SilentlyContinue
+}
+if (-not (Get-ChildItem $wheelsDst -Force -ErrorAction SilentlyContinue)) {
+    Set-Content (Join-Path $wheelsDst ".gitkeep") -Value "" -Encoding ascii
+}
+
 # Strip forbidden leftovers if any robocopy creep
-foreach ($bad in @("data", "tests", "fixtures", "samples", "Обучение", ".cursor", "docs", "artifacts", ".github", "vendor")) {
+foreach ($bad in @("data", "tests", "fixtures", "samples", "Обучение", ".cursor", "docs", "artifacts", ".github")) {
     $p = Join-Path $OutDir $bad
     if (Test-Path $p) { Remove-Item $p -Recurse -Force }
 }
