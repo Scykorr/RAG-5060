@@ -1,3 +1,8 @@
+## 2026-12-04 — 0.4.0 step 4 (Q1–Q4 graph)
+
+- Leiden clustering + Louvain fallback; entity extract API; evidence quote fields; `GRAPH_AUTO_REBUILD=true`.
+- Artifacts: `artifacts/20261204-040-step4/`.
+
 ## 2026-12-04 — 0.4.0 step 3 (Q5–Q9 + F3)
 
 - Q5 BM25 + Q6 heuristic rewrite (LLM rewrite только для сравнений) + Q7 neighbor expand + Q8 graph-assist + Q9 cover/self-check + F3 compress_history wired in `chat.py`.

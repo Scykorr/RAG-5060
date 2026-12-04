@@ -717,7 +717,9 @@ def _cluster_components(
     del seen
     part: dict[str, int] = {}
     if connected:
-        part = graph_louvain.louvain(
+        from apps.api.services import graph_cluster as gcluster
+
+        part = gcluster.cluster(
             connected,
             edges,
             resolution=float(params["topic_resolution"]),
@@ -791,7 +793,9 @@ def _cluster_components(
 
     theme_part: dict[str, int] = {}
     if topic_nodes:
-        theme_part = graph_louvain.louvain(
+        from apps.api.services import graph_cluster as gcluster
+
+        theme_part = gcluster.cluster(
             topic_nodes,
             topic_edges,
             resolution=float(params["theme_resolution"]),

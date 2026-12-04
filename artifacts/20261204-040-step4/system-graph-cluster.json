@@ -1,0 +1,7 @@
+{
+    "algorithm":  "leiden",
+    "leiden_available":  true,
+    "fallback_reason":  null,
+    "auto_rebuild":  true,
+    "entity_merge_threshold":  0.86
+}

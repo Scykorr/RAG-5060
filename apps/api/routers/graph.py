@@ -69,6 +69,25 @@ def graph_nodes(
     return GraphService(db, user).nodes(search=search, prefix=prefix, limit=limit, cursor=cursor)
 
 
+class EntityExtractIn(BaseModel):
+    document_id: uuid.UUID
+
+
+@router.post("/entities/extract")
+def extract_entities(
+    body: EntityExtractIn,
+    user: Annotated[AuthUser, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """Q1: LLM entity overlay for one document (nodes/edges with provenance quotes)."""
+    doc = db.get(Document, body.document_id)
+    if not doc or doc.tenant_id != user.tenant_id or doc.deleted_at is not None:
+        _err("GRAPH_NODE_NOT_FOUND_OR_FORBIDDEN", "Документ недоступен")
+    from apps.api.services.entity_graph import build_entity_overlay_for_document
+
+    return build_entity_overlay_for_document(db, user.tenant_id, body.document_id)
+
+
 @router.get("/edges")
 def graph_edges(
     user: Annotated[AuthUser, Depends(get_current_user)],

@@ -267,11 +267,17 @@ class GraphService:
             if r.source_chunk_id:
                 ch = self.db.get(Chunk, r.source_chunk_id)
                 if ch and ch.tenant_id == self.user.tenant_id:
-                    item["source_snippet"] = (ch.text or "")[: self.limits.evidence_snippet_chars]
+                    snip = (ch.text or "")[: self.limits.evidence_snippet_chars]
+                    item["source_snippet"] = snip
+                    item["quote"] = snip  # Q3: explicit citation fragment
+                    item["document_id"] = str(ch.document_id)
+                    item["chunk_id"] = str(ch.id)
             if r.target_chunk_id:
                 ch = self.db.get(Chunk, r.target_chunk_id)
                 if ch and ch.tenant_id == self.user.tenant_id:
                     item["target_snippet"] = (ch.text or "")[: self.limits.evidence_snippet_chars]
+            if not item.get("quote") and r.explanation:
+                item["quote"] = (r.explanation or "")[: self.limits.evidence_snippet_chars]
             items.append(item)
         return {"edge_id": str(edge_id), "items": items}
 

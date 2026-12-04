@@ -14,6 +14,10 @@
 - Q8: graph-assist для overview/связей из cached connectivity index.
 - Q9: self-check cover + второй круг retrieval; out-of-corpus → «недостаточно данных…».
 - F3: сжатие длинной истории чата (`chat_memory.compress_history`) перед rewrite.
+- Q1: LLM/heuristic entity overlay (`/api/graph/entities/extract`) + merge по `ENTITY_MERGE_THRESHOLD`.
+- Q2: Leiden (`python-igraph`/`leidenalg`) с fallback на Louvain; `/api/admin/system.graph_cluster`.
+- Q3: evidence items включают `quote` / `document_id` / `chunk_id`.
+- Q4: `GRAPH_AUTO_REBUILD` по умолчанию `true` (инкремент уже в graph_index/topics).
 
 ## 0.3.1 — G-fix + zero-touch admin + reprocess UI
 

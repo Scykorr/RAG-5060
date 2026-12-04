@@ -38,10 +38,12 @@ class Settings(BaseSettings):
     ollama_context_length: int = Field(default=4096, validation_alias="OLLAMA_CONTEXT_LENGTH")
     compose_profile: str = Field(default="core", validation_alias="COMPOSE_PROFILE")
     offline_mode: bool = Field(default=True, validation_alias="OFFLINE_MODE")
-    # Connectivity index: after ingestion mark stale; rebuild only if true (else POST /index/rebuild).
-    graph_auto_rebuild: bool = Field(default=False, validation_alias="GRAPH_AUTO_REBUILD")
+    # Connectivity index: after ingestion mark stale; rebuild when true (Q4 / C4 empty-graph fix).
+    graph_auto_rebuild: bool = Field(default=True, validation_alias="GRAPH_AUTO_REBUILD")
     # Lexical leg: bm25 (stdlib Okapi-like scan) or legacy fts (Postgres ts_rank).
     lexical_ranker: str = Field(default="bm25", validation_alias="LEXICAL_RANKER")
+    # Q1 entity duplicate merge cosine threshold (embedding role); not a code constant policy.
+    entity_merge_threshold: float = Field(default=0.86, validation_alias="ENTITY_MERGE_THRESHOLD")
 
     @property
     def database_url_sync(self) -> str:

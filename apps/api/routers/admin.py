@@ -47,6 +47,18 @@ def _http_ok(url: str) -> dict[str, Any]:
         return {"ok": False, "error": type(exc).__name__}
 
 
+def _graph_cluster_status(settings) -> dict:
+    try:
+        from apps.api.services.graph_cluster import active_algorithm
+
+        info = active_algorithm()
+        info["auto_rebuild"] = bool(getattr(settings, "graph_auto_rebuild", False))
+        info["entity_merge_threshold"] = float(getattr(settings, "entity_merge_threshold", 0.86) or 0.86)
+        return info
+    except Exception as exc:  # noqa: BLE001
+        return {"algorithm": "unknown", "error": type(exc).__name__}
+
+
 @router.get("/system")
 def system(
     _: Annotated[AuthUser, Depends(require_admin)],
@@ -153,6 +165,7 @@ def system(
             "ui": "http://127.0.0.1:18080",
             "data_root_env": "DATA_ROOT / RAG_DATA_ROOT (host) → mounted as /var/lib/rag",
         },
+        "graph_cluster": _graph_cluster_status(settings),
     }
 
 

@@ -1,5 +1,9 @@
 # Lessons
 
+## L-35 (2026-12-04) — Entity LLM extract may return empty on Coder
+
+- Keep heuristic `extract_entity_candidates` fallback with chunk quotes as provenance.
+
 ## L-34 (2026-12-04) — Extra LLM rewrite blocks the only MVP generation slot
 
 - Q6 LLM rewrite before answer hung/timeout under one-generation MVP.
