@@ -1,5 +1,10 @@
 # Lessons
 
+## L-34 (2026-12-04) — Extra LLM rewrite blocks the only MVP generation slot
+
+- Q6 LLM rewrite before answer hung/timeout under one-generation MVP.
+- Prefer heuristic pronoun rewrite; allow LLM rewrite only for compare/decompose.
+
 ## L-31 (2026-12-04) — Upgrade password ≠ clean-install admin/admin
 
 При апгрейде `ADMIN_PASSWORD` из `config\rag.env` сохраняется. Подсказка UI «admin/admin» на апгрейд-инстансе вводит в заблуждение. Чистая установка — `admin`/`admin`.

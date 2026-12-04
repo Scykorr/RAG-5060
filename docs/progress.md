@@ -1,8 +1,8 @@
-## 2026-12-04 — 0.4.0 step 3 (partial: Q5 BM25 + F3 helper)
+## 2026-12-04 — 0.4.0 step 3 (Q5–Q9 + F3)
 
-- Q5: `LEXICAL_RANKER=bm25` (default) — stdlib Okapi-like scan in `retrieval.py`; toggle `fts` for legacy.
-- F3: `chat_memory.compress_history` helper (wire into multi-turn generate — follow-up).
-- Q6–Q9 / full F3 / quality re-measure vs baseline — **not finished** this session.
+- Q5 BM25 + Q6 heuristic rewrite (LLM rewrite только для сравнений) + Q7 neighbor expand + Q8 graph-assist + Q9 cover/self-check + F3 compress_history wired in `chat.py`.
+- test2 `:28082` smoke: `artifacts/20261204-040-step3/` (`q6-final`, `q8-overview`, `q9-final`, `step3.json` score 0.0 ≥ baseline 0.0).
+- Живая `:28080` не трогалась.
 
 ## 2026-12-04 — 0.4.0 step 2 (B5 auto eval + F5 baseline)
 

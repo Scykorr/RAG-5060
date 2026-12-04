@@ -731,8 +731,49 @@ def chat(
     db.add(user_msg)
     db.commit()
 
-    intent = qi.analyze_query(
+    # F3: compress long session history; Q6: rewrite/decompose with history.
+    hist_rows = (
+        db.query(ChatMessage)
+        .filter(ChatMessage.session_id == session.id)
+        .order_by(ChatMessage.created_at.asc())
+        .all()
+    )
+    hist_raw = [{"role": m.role, "content": m.content or ""} for m in hist_rows if m.role in {"user", "assistant"}]
+    # Drop the just-committed user turn from rewrite history (keep prior turns only).
+    if hist_raw and hist_raw[-1].get("role") == "user" and (hist_raw[-1].get("content") or "") == body.question:
+        hist_prior = hist_raw[:-1]
+    else:
+        hist_prior = hist_raw
+    from apps.api.services.chat_memory import compress_history
+    from apps.api.services.query_rewrite import rewrite_and_decompose
+
+    hist_compact = compress_history(hist_prior, keep_recent=6)
+    # Prefer heuristic rewrite (MVP: one LLM generation for the answer itself).
+    allow_llm_rewrite = bool(re.search(r"сравни|чем отличается", body.question or "", flags=re.I))
+    rewrite_meta = rewrite_and_decompose(
         body.question,
+        history=hist_compact,
+        model=model_hint,
+        allow_llm=allow_llm_rewrite,
+    )
+    search_question = (rewrite_meta.get("rewritten") or body.question).strip() or body.question
+    subqueries = [s for s in (rewrite_meta.get("subqueries") or [search_question]) if str(s).strip()][:3]
+    retrieval_trace: dict[str, Any] = {
+        "rewrite": {
+            "used_llm": bool(rewrite_meta.get("used_llm")),
+            "method": rewrite_meta.get("method"),
+            "rewritten": search_question if search_question != body.question else None,
+            "subqueries": subqueries if len(subqueries) > 1 else None,
+            "history_compressed": len(hist_prior) > len(hist_compact),
+            "history_turns": len(hist_prior),
+        },
+        "expand": {},
+        "graph": {},
+        "selfcheck": {},
+    }
+
+    intent = qi.analyze_query(
+        search_question,
         prompt_mode=cfg["mode"],
         db=db,
         tenant_id=user.tenant_id,
@@ -819,43 +860,105 @@ def chat(
             # Broader scan, but do not explode prompt beyond policy budget (ctx 4k → 503).
             scan = max(scan, min(2500, cfg["scan"] * 2))
             limit = min(max(limit, 6), 10)
-        chunks = _retrieve(
-            db,
-            user.tenant_id,
-            body.question,
-            limit=limit,
-            scan=scan,
-            filename_prefix=cfg["prefix"],
-            name_contains=name_contains,
-            title_contains=title_contains,
-            require_terms=effective_mode not in {"author_overview", "summarize"},
-            retrieval_mode=body.retrieval_mode,
-            work_stem=intent.work_stem,
-            work_stems=list(intent.work_stems or []),
-            want_ending=bool(intent.want_ending),
-            even_sample=effective_mode == "summarize",
-        )
+
+        def _run_retrieve(qtext: str, *, require_terms: bool, title_pin: str | None = title_contains) -> list[Chunk]:
+            return _retrieve(
+                db,
+                user.tenant_id,
+                qtext,
+                limit=limit,
+                scan=scan,
+                filename_prefix=cfg["prefix"],
+                name_contains=name_contains,
+                title_contains=title_pin,
+                require_terms=require_terms,
+                retrieval_mode=body.retrieval_mode,
+                work_stem=intent.work_stem,
+                work_stems=list(intent.work_stems or []),
+                want_ending=bool(intent.want_ending),
+                even_sample=effective_mode == "summarize",
+            )
+
+        # Q6: merge hits across subqueries (RRF-ish by first-seen order).
+        seen_ids: set[uuid.UUID] = set()
+        chunks: list[Chunk] = []
+        for sq in subqueries or [search_question]:
+            part = _run_retrieve(
+                sq,
+                require_terms=effective_mode not in {"author_overview", "summarize"},
+            )
+            for ch in part:
+                if ch.id in seen_ids:
+                    continue
+                seen_ids.add(ch.id)
+                chunks.append(ch)
+                if len(chunks) >= limit * 2:
+                    break
+            if len(chunks) >= limit * 2:
+                break
+        chunks = chunks[: max(limit, min(len(chunks), limit + 4))]
         # Fallback: keep author; soften title (never drop author — avoids Pushkin/Tolstoy clash)
         if not chunks and name_contains and title_contains:
             soft = re.sub(r"\s+", " ", title_contains).strip()
             soft = re.split(r"\s+", soft)[0] if soft else soft
             if soft and soft.lower() != title_contains.strip().lower():
-                chunks = _retrieve(
-                    db,
-                    user.tenant_id,
-                    body.question,
-                    limit=limit,
-                    scan=scan,
-                    filename_prefix=cfg["prefix"],
-                    name_contains=name_contains,
-                    title_contains=soft,
-                    require_terms=False,
-                    retrieval_mode=body.retrieval_mode,
-                    work_stem=intent.work_stem,
-                    work_stems=list(intent.work_stems or []),
-                    want_ending=bool(intent.want_ending),
-                    even_sample=effective_mode == "summarize",
+                chunks = _run_retrieve(search_question, require_terms=False, title_pin=soft)
+        # Q7: expand with neighboring ordinals inside context budget
+        if chunks:
+            try:
+                from apps.api.services.chunk_expand import expand_with_neighbors
+
+                before_n = len(chunks)
+                budget_chars = int(max(2000, min(12000, (cfg.get("limit") or 8) * 900)))
+                try:
+                    from apps.api.services.capabilities.runtime import get_capabilities_snapshot
+
+                    pol_e = get_capabilities_snapshot(refresh_if_stale_sec=60.0).get("policy") or {}
+                    bt = int(pol_e.get("context_budget_tokens") or 2000)
+                    budget_chars = max(budget_chars, int(bt * 3.5))
+                except Exception:  # noqa: BLE001
+                    pass
+                chunks = expand_with_neighbors(db, chunks, budget_chars=budget_chars, window=1)
+                retrieval_trace["expand"] = {
+                    "before": before_n,
+                    "after": len(chunks),
+                    "budget_chars": budget_chars,
+                }
+            except Exception as exc:  # noqa: BLE001
+                retrieval_trace["expand"] = {"error": str(exc)[:200]}
+        # Q8: graph neighbors for overview / link questions
+        from apps.api.services.graph_assist import is_graph_intent, related_document_ids
+
+        if chunks and is_graph_intent(effective_mode, body.question):
+            seeds = list({c.document_id for c in chunks[:6]})
+            ginfo = related_document_ids(db, user.tenant_id, seeds, limit=6)
+            retrieval_trace["graph"] = {
+                "used_graph": ginfo.get("used_graph"),
+                "related": ginfo.get("document_ids") or [],
+                "edges": (ginfo.get("edges") or [])[:6],
+            }
+            extra_ids = []
+            for rid in ginfo.get("document_ids") or []:
+                try:
+                    extra_ids.append(uuid.UUID(str(rid)))
+                except Exception:  # noqa: BLE001
+                    continue
+            if extra_ids:
+                extra_chunks = (
+                    db.query(Chunk)
+                    .filter(
+                        Chunk.tenant_id == user.tenant_id,
+                        Chunk.document_id.in_(extra_ids[:4]),
+                        Chunk.ordinal < 3,
+                    )
+                    .order_by(Chunk.ordinal.asc())
+                    .limit(8)
+                    .all()
                 )
+                for ch in extra_chunks:
+                    if ch.id not in seen_ids:
+                        seen_ids.add(ch.id)
+                        chunks.append(ch)
         if not chunks:
             answer = "не найдено в документах"
             outcome = "not_found"
@@ -929,6 +1032,7 @@ def chat(
                 "copy_overlap": None,
                 "endpoint": None,
                 "raw_preview": None,
+                "retrieval": retrieval_trace,
             }
 
             def _extractive_fallback() -> str:
@@ -1158,6 +1262,107 @@ def chat(
                     mode = "general"
                 prompt = _prompt_for_mode(mode, body.question, numbered, candidates=None)
                 answer = _gen_checked(prompt)
+
+            # Q9: lexical self-check → second retrieval round or honest insufficient.
+            try:
+                from apps.api.services.retrieval_selfcheck import (
+                    INSUFFICIENT,
+                    answer_supported,
+                    sources_cover_question,
+                )
+
+                # Cover check against rewritten/search text (pronoun follow-ups are too short alone).
+                cover = sources_cover_question(search_question or body.question, numbered)
+                sc = answer_supported(answer or "", numbered)
+                retrieval_trace["selfcheck"] = {"cover": cover, "round1": sc}
+                q_terms = len(re.findall(r"[а-яa-zё]{4,}", (body.question or "").lower(), flags=re.I))
+                if not cover.get("ok") and q_terms >= 4:
+                    answer = INSUFFICIENT
+                    quality_meta["generation_path"] = "selfcheck_no_cover"
+                elif not sc.get("ok") and sc.get("reason") != "honest_refusal":
+                    first_answer = answer
+                    first_path = quality_meta.get("generation_path")
+                    first_numbered = list(numbered)
+                    first_citations = list(citations)
+                    first_packed = list(packed_chunks)
+                    alt_q = search_question
+                    if rewrite_meta.get("used_llm") and len(subqueries) > 1:
+                        alt_q = subqueries[-1]
+                    else:
+                        alt_q = f"{search_question} ключевые факты"
+                    round2 = _run_retrieve(alt_q, require_terms=False)
+                    improved = False
+                    if round2:
+                        try:
+                            from apps.api.services.chunk_expand import expand_with_neighbors
+
+                            round2 = expand_with_neighbors(db, round2, budget_chars=6000, window=1)
+                        except Exception:  # noqa: BLE001
+                            pass
+                        ver_ids2 = {c.version_id for c in round2} | set(name_by_ver.keys())
+                        name_by_ver = {
+                            v.id: v.original_name
+                            for v in db.query(DocumentVersion).filter(DocumentVersion.id.in_(ver_ids2)).all()
+                        }
+                        numbered2, packed2 = pack_sources_for_budget(
+                            round2,
+                            budget_tokens=budget,
+                            chars_per_token=cpt,
+                            filenames=name_by_ver,
+                            return_chunks=True,
+                        )
+                        if numbered2:
+                            packed_chunks = packed2
+                            numbered = numbered2
+                            citations = []
+                            for i, ch in enumerate(packed_chunks, start=1):
+                                pref = None
+                                if isinstance(ch.metadata_json, dict):
+                                    pref = ch.metadata_json.get("preferred_author_key")
+                                label = source_label_from_filename(
+                                    name_by_ver.get(ch.version_id, ""), preferred_author=pref
+                                )
+                                citations.append(
+                                    {
+                                        "document_id": str(ch.document_id),
+                                        "version_id": str(ch.version_id),
+                                        "chunk_id": str(ch.id),
+                                        "page": ch.page_start,
+                                        "section": label or None,
+                                        "label": i,
+                                    }
+                                )
+                            prompt2 = _prompt_for_mode(
+                                "general"
+                                if effective_mode not in {"extractive", "cloze", "general"}
+                                else effective_mode,
+                                body.question,
+                                numbered,
+                                candidates=None,
+                            )
+                            if effective_mode in {"author_overview", "summarize"}:
+                                prompt2 = qi.prompt_for_intent(intent, body.question, numbered)
+                            answer2 = _gen_checked(prompt2, sources=numbered, question=body.question)
+                            sc2 = answer_supported(answer2 or "", numbered)
+                            retrieval_trace["selfcheck"]["round2"] = sc2
+                            if sc2.get("ok") or sc2.get("reason") == "honest_refusal":
+                                answer = answer2
+                                improved = True
+                            else:
+                                # Keep first-round answer rather than hard-refuse a weak second pass.
+                                answer = first_answer
+                                numbered = first_numbered
+                                citations = first_citations
+                                packed_chunks = first_packed
+                                quality_meta["generation_path"] = first_path
+                                retrieval_trace["selfcheck"]["kept_round1"] = True
+                    if not improved and not (first_answer or "").strip():
+                        answer = INSUFFICIENT
+                        quality_meta["generation_path"] = "selfcheck_insufficient"
+                quality_meta["retrieval"] = retrieval_trace
+            except Exception as exc:  # noqa: BLE001
+                retrieval_trace["selfcheck"] = {"error": str(exc)[:200]}
+                quality_meta["retrieval"] = retrieval_trace
 
             # Only return citations that appear in the polished answer — never dump the whole pack.
             labels_from_meta = set()

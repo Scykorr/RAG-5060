@@ -8,7 +8,12 @@
 - R3/C3: повторное обнаружение fastagg в API без правки `rag.env`; авто-reprocess при появлении embedding (capabilities watcher).
 - C4: подсказка в UI — порядок reprocess эмбеддингов → Rebuild графа.
 - B5: автонабор eval (`method=auto`, ~30–50), шаблоны CSV/JSON, прогресс синтеза; F5 baseline артефакты.
-- Q5 (partial): lexical BM25-like ranker (stdlib), `LEXICAL_RANKER=bm25|fts`.
+- Q5: lexical BM25-like ranker (stdlib), `LEXICAL_RANKER=bm25|fts` (legacy FTS сохраняется).
+- Q6: history-aware rewrite/decomposition (heuristic pronouns; LLM только для сравнений — MVP одна генерация).
+- Q7: расширение найденных чанков соседними `ordinal` в бюджете контекста.
+- Q8: graph-assist для overview/связей из cached connectivity index.
+- Q9: self-check cover + второй круг retrieval; out-of-corpus → «недостаточно данных…».
+- F3: сжатие длинной истории чата (`chat_memory.compress_history`) перед rewrite.
 
 ## 0.3.1 — G-fix + zero-touch admin + reprocess UI
 

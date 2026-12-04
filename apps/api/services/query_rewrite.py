@@ -1,0 +1,151 @@
+"""Q6: history-aware query rewrite / light decomposition (fastagg chat-format)."""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+
+def _history_blob(messages: list[dict[str, Any]], *, max_chars: int = 900) -> str:
+    bits: list[str] = []
+    for m in messages[-8:]:
+        role = (m.get("role") or "").strip()
+        content = (m.get("content") or m.get("text") or "").strip()
+        if role not in {"user", "assistant"} or not content:
+            continue
+        bits.append(f"{role}: {content[:220]}")
+    text = "\n".join(bits)
+    return text[:max_chars]
+
+
+def _last_user(messages: list[dict[str, Any]]) -> str:
+    for m in reversed(messages or []):
+        if (m.get("role") or "") == "user":
+            return (m.get("content") or m.get("text") or "").strip()
+    return ""
+
+
+_PRONOUNS = {
+    "он",
+    "она",
+    "они",
+    "это",
+    "там",
+    "тот",
+    "та",
+    "его",
+    "её",
+    "ее",
+    "их",
+    "другой",
+    "другая",
+    "ещё",
+    "еще",
+    "нём",
+    "нем",
+    "ней",
+    "них",
+}
+
+
+def needs_rewrite(question: str, *, has_history: bool) -> bool:
+    q = (question or "").strip().lower()
+    if not q:
+        return False
+    if has_history:
+        toks = re.findall(r"[а-яa-zё]+", q, flags=re.I)
+        if any(t in _PRONOUNS for t in toks):
+            return True
+    if " и " in q and ("сравни" in q or "чем отличается" in q or len(q) > 120):
+        return True
+    return False
+
+
+def _heuristic_rewrite(question: str, history: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Resolve pronouns via last user turn without an extra LLM call (MVP: one generation)."""
+    prev = _last_user(history)
+    if not prev:
+        return None
+    q = (question or "").strip()
+    toks = re.findall(r"[а-яa-zё]+", q.lower(), flags=re.I)
+    if not any(t in _PRONOUNS for t in toks):
+        return None
+    # Keep prev topic + current ask; strip greeting fluff from prev.
+    prev_core = re.sub(r"^(кратко[:\s]*)", "", prev, flags=re.I).strip()
+    rewritten = f"{prev_core} — уточнение: {q}"
+    return {
+        "rewritten": rewritten[:500],
+        "subqueries": [prev_core, q][:3],
+        "used_llm": False,
+        "method": "heuristic",
+    }
+
+
+def rewrite_and_decompose(
+    question: str,
+    *,
+    history: list[dict[str, Any]] | None = None,
+    model: str | None = None,
+    allow_llm: bool = False,
+) -> dict[str, Any]:
+    """
+    Returns {rewritten, subqueries: list[str], used_llm: bool}.
+    Default: heuristic only (no second LLM). Set allow_llm=True for complex compares.
+    """
+    hist = history or []
+    out: dict[str, Any] = {
+        "rewritten": question,
+        "subqueries": [question],
+        "used_llm": False,
+        "method": "none",
+    }
+    if not needs_rewrite(question, has_history=bool(hist)):
+        return out
+
+    heur = _heuristic_rewrite(question, hist)
+    if heur:
+        return heur
+
+    if not allow_llm:
+        # Still attach last user topic for search without LLM.
+        prev = _last_user(hist)
+        if prev:
+            out["rewritten"] = f"{prev} {question}"[:500]
+            out["subqueries"] = [prev, question]
+            out["method"] = "concat"
+        return out
+
+    prompt = (
+        "Перепиши пользовательский вопрос так, чтобы он был самодостаточным "
+        "(раскрой местоимения по истории). Если вопрос сложный — дай до 3 коротких подвопросов.\n"
+        'Верни JSON: {"rewritten":"...","subqueries":["..."]}.\n\n'
+        f"История:\n{_history_blob(hist)}\n\nВопрос: {question}"
+    )
+    try:
+        from apps.api.services.llm_adapter import generate_rag
+
+        raw = generate_rag(question=prompt, numbered_sources=[], model=model, think=False)
+        text = (raw.get("text") or "") if isinstance(raw, dict) else str(raw or "")
+        m = re.search(r"\{[\s\S]*\}", text)
+        if not m:
+            return out
+        obj = json.loads(m.group(0))
+        rw = str(obj.get("rewritten") or "").strip()
+        subs = obj.get("subqueries") or []
+        if isinstance(subs, str):
+            subs = [subs]
+        subs = [str(s).strip() for s in subs if str(s).strip()]
+        if rw:
+            out["rewritten"] = rw
+            out["used_llm"] = True
+            out["method"] = "llm"
+        if subs:
+            out["subqueries"] = subs[:3]
+            out["used_llm"] = True
+            out["method"] = "llm"
+        elif rw:
+            out["subqueries"] = [rw]
+    except Exception:  # noqa: BLE001
+        pass
+    return out

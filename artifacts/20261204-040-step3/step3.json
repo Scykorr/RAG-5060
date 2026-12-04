@@ -1,0 +1,21 @@
+{
+    "id":  "8d545375-35aa-4a2f-9943-03ee771221fe",
+    "status":  "failed",
+    "attempt":  1,
+    "max_attempts":  1,
+    "score":  0.0,
+    "threshold":  0.55,
+    "level":  "low",
+    "detail":  "below threshold after 1 attempts; best=0.000. attempt 1: score=0.000 (0/80) baseline extractive",
+    "config_snapshot":  {
+                            "retrieve_scan":  "600",
+                            "retrieve_limit":  "8",
+                            "chat_prompt_mode":  "extractive",
+                            "retrieval_filename_prefix":  "classic_"
+                        },
+    "corpus_fingerprint":  "00d6c7a6995c00cdd6dfb4d66843132e",
+    "artifact_dir":  "/mnt/d/RAG 5060/artifacts/quality/8d545375-35aa-4a2f-9943-03ee771221fe",
+    "created_at":  "2026-12-04T09:03:46.194694+00:00",
+    "finished_at":  "2026-12-04T09:04:47.302888+00:00",
+    "offline":  true
+}
