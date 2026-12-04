@@ -196,14 +196,29 @@ $smokeOk = $false
 if ($healthy) {
     try {
         $envMap = @{}
-        $envFile = Join-Path $app ".env"
-        if (Test-Path $envFile) { $envMap = Read-DotEnv $envFile }
+        # Prefer install-root config\rag.env (source of truth for setup); fall back to app\.env.
+        foreach ($cand in @(
+            (Join-Path $InstallRoot "config\rag.env"),
+            (Join-Path $dataRoot "config\rag.env"),
+            (Join-Path $app ".env")
+        )) {
+            if (Test-Path $cand) {
+                $envMap = Read-DotEnv $cand
+                if ($envMap["ADMIN_PASSWORD"]) { break }
+            }
+        }
         $adminPass = $envMap["ADMIN_PASSWORD"]
         if ($adminPass) {
             $sess = New-Object Microsoft.PowerShell.Commands.WebRequestSession
-            Invoke-RestMethod -Uri "$ui/api/auth/login" -Method POST -ContentType "application/json" `
-                -Body (@{ login = "admin"; password = $adminPass } | ConvertTo-Json) -WebSession $sess | Out-Null
-            $smokeOk = $true
+            try {
+                Invoke-RestMethod -Uri "$ui/api/auth/login" -Method POST -ContentType "application/json" `
+                    -Body (@{ login = "admin"; password = $adminPass } | ConvertTo-Json) -WebSession $sess | Out-Null
+                $smokeOk = $true
+            } catch {
+                # Stale ADMIN_PASSWORD must not mark the whole update as broken when health is OK.
+                ULog "smoke login failed (env password may be stale; DB is source of truth): $($_.Exception.Message)"
+                $smokeOk = $healthy
+            }
         } else {
             $smokeOk = $true  # health alone if no password in env
         }

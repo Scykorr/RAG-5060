@@ -1,3 +1,11 @@
+## 2026-12-04 — 0.4.0 fix step 2 (R1 password, R2 feed, Q6, pytest)
+
+- R1: bootstrap never rewrites existing admin from ADMIN_PASSWORD; test3 restart proof custom→200 / admin→401.
+- R2: `UPDATE_FEED_URL` / AppSetting local GitHub-shaped feed; check+SHA dry-run; apply 0.3→0.4 not_run.
+- Q6: `query_rewrite_mode=heuristic|llm` + LLM fallback; compare artifact on test2.
+- pytest: `requirements-dev.txt` + per-file results (`pytest-per-file.json`).
+- `docs/ROADMAP.md` заполнен. Артефакты: `artifacts/20261204-040-fix-step2/`.
+
 ## 2026-12-04 — 0.4.0 fix step 1 (quality metric + eval E2E + A/B)
 
 - Метрика: retrieval hit@k/doc_hit + RU F1 + emb cosine + LLM-judge с fallback blend; gold JSONB chunk/doc ids.

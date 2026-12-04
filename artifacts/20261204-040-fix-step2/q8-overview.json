@@ -1,0 +1,84 @@
+{
+  "status": 200,
+  "question": "Что сказать о творчестве Лермонтова по документам в базе?",
+  "outcome": "answer",
+  "intent": {
+    "intent": "catalog",
+    "author_ru": "лермонтова",
+    "author_key": "Lermontov",
+    "title": null,
+    "work_stem": null,
+    "work_stems": [],
+    "work_keys": [],
+    "missing_work": false,
+    "nearest_works": [],
+    "want_ending": false,
+    "want_titles": true,
+    "want_count": true,
+    "confidence": 0.9,
+    "notes": [
+      "catalog_by_author"
+    ]
+  },
+  "answer": "В базе сейчас 21 произведение Лермонтова.\nНазвания:\n1. Герой нашего времени\n2. Бородино\n3. Дары Терека\n4. Демон\n5. И скучно и грустно\n6. Казачья колыбельная песня\n7. Когда волнуется желтеющая нива\n8. Листок\n9. Молитва (В минуту жизни трудную)\n10. Мцыри\n11. Парус\n12. Пророк\n13. Родина\n14. Русалка\n15. Смерть поэта\n16. Три пальмы\n17. Тучи\n18. Утёс\n19. Валерик\n20. Воздушный корабль\n21. Выхожу один я на дорогу",
+  "citations": [
+    {
+      "document_id": "8730c8b7-8187-40b0-a19a-be6f115a6fc5",
+      "version_id": null,
+      "chunk_id": null,
+      "page": null,
+      "section": "Герой нашего времени"
+    },
+    {
+      "document_id": "3aad600d-0d20-460d-8050-238256a65914",
+      "version_id": null,
+      "chunk_id": null,
+      "page": null,
+      "section": "Бородино"
+    },
+    {
+      "document_id": "20e45b0a-66d5-42dd-b6f8-9f44f66b5e15",
+      "version_id": null,
+      "chunk_id": null,
+      "page": null,
+      "section": "Дары Терека"
+    },
+    {
+      "document_id": "82ac1378-4043-4af3-8e83-7b4d14d84018",
+      "version_id": null,
+      "chunk_id": null,
+      "page": null,
+      "section": "Демон"
+    },
+    {
+      "document_id": "44589218-54a0-4605-a023-db646b47934c",
+      "version_id": null,
+      "chunk_id": null,
+      "page": null,
+      "section": "И скучно и грустно"
+    },
+    {
+      "document_id": "4ea945f1-d349-47e4-871b-ad92d13a1207",
+      "version_id": null,
+      "chunk_id": null,
+      "page": null,
+      "section": "Казачья колыбельная песня"
+    },
+    {
+      "document_id": "46ee87ec-bd7c-4fde-9c47-c54407b411d1",
+      "version_id": null,
+      "chunk_id": null,
+      "page": null,
+      "section": "Когда волнуется желтеющая нива"
+    },
+    {
+      "document_id": "dc33f703-3ea4-4d7c-976d-239ef177850a",
+      "version_id": null,
+      "chunk_id": null,
+      "page": null,
+      "section": "Листок"
+    }
+  ],
+  "retrieval": null,
+  "quality_keys": []
+}

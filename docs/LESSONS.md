@@ -1,5 +1,10 @@
 # Lessons
 
+## L-39 (2026-12-04) — ADMIN_PASSWORD must not overwrite DB password
+
+- Upgrade/restart with stale `ADMIN_PASSWORD=admin` used to re-hash admin via bootstrap.
+- Rule: env password only creates the first user; DB hash is source of truth thereafter.
+
 ## L-38 (2026-12-04) — Quality extractive gold ≠ answer exact-match
 
 - Сравнение ответа с цитатой чанка (часто `# Автор…`) даёт score 0.0 почти всегда.

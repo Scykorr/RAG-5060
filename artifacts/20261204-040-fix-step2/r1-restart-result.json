@@ -1,0 +1,15 @@
+{
+  "login_custom_before_restart": 200,
+  "login_admin_before_restart": 401,
+  "login_custom_after_restart_env_admin": 200,
+  "login_admin_after_restart_env_admin": 401,
+  "custom_body": {
+    "login": "admin",
+    "role": "admin",
+    "tenant_id": "8025ee82-9299-4d33-859e-e230272e0160"
+  },
+  "admin_body": {
+    "detail": "Invalid credentials"
+  },
+  "pass": true
+}

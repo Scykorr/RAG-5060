@@ -1,0 +1,92 @@
+{
+  "status": 200,
+  "question": "Какой секретный код VERMILION_QUARTZ_NOT_IN_CORPUS_XYZ?",
+  "outcome": "answer",
+  "intent": {
+    "intent": "extractive",
+    "author_ru": null,
+    "author_key": null,
+    "title": null,
+    "work_stem": null,
+    "work_stems": [],
+    "work_keys": [],
+    "missing_work": false,
+    "nearest_works": [],
+    "want_ending": false,
+    "want_titles": false,
+    "want_count": false,
+    "confidence": 0.55,
+    "notes": []
+  },
+  "answer": "1 Секретный код VERMILION_QUARTZ_NOT_IN_CORPUS_XYZ связан с находкой вермilion-кварца, который был обнаружен в 1899 году у северного причала [1] [4] 1 Секретный код VERMILION_QUARTZ_NOT_IN_CORPUS_XYZ связан с тем, что вермilion-кварц был найден в 1899 году у северного причала и не входит в корпус XYZ [4] [7] 1 Код VERMILION_QUARTZ_NOT_IN_CORPUS_XYZ указывает на уникальность вермilion-кварца, найденного в 1899 году у северного причала, и его отсутствие в корпусе XYZ [1] [4]",
+  "citations": [
+    {
+      "document_id": "47ec1923-f9fd-407f-9d20-4fe5d9219994",
+      "version_id": "cfeb37ba-1db3-4e54-b9b0-fd7e56113064",
+      "chunk_id": "479b8adc-2358-4e4b-a090-5bbf1534258a",
+      "page": null,
+      "section": "e2e-probe1 — e2e-probe1"
+    },
+    {
+      "document_id": "18e99049-7c85-45ee-b3ea-fc0803269b9d",
+      "version_id": "2d6bf28d-44ac-4fa4-a9fd-fa8140a97c87",
+      "chunk_id": "60698335-7cd9-46da-8409-cc7a13af4ed9",
+      "page": null,
+      "section": "voyna i mir — Толстой"
+    },
+    {
+      "document_id": "43d70210-7fb3-457c-ac2d-770245d6fc3b",
+      "version_id": "bc5a20e3-7eb0-46c7-a681-d08775b4ac49",
+      "chunk_id": "6a32f2ec-941e-4233-bf4a-4313d037499c",
+      "page": null,
+      "section": "otets sergiy — Толстой"
+    }
+  ],
+  "retrieval": {
+    "rewrite": {
+      "used_llm": false,
+      "method": "none",
+      "rewritten": null,
+      "subqueries": null,
+      "history_compressed": false,
+      "history_turns": 2
+    },
+    "expand": {
+      "before": 24,
+      "after": 52,
+      "budget_chars": 41293
+    },
+    "graph": {},
+    "selfcheck": {
+      "cover": {
+        "ok": true,
+        "hits": 2,
+        "need": 2,
+        "tokens": 4,
+        "reason": "question_cover"
+      },
+      "round1": {
+        "ok": false,
+        "reason": "formulation_failed"
+      },
+      "round2": {
+        "ok": true,
+        "hits": 6,
+        "tokens": 38,
+        "reason": "lexical"
+      }
+    }
+  },
+  "quality_keys": [
+    "citation_labels",
+    "copy_overlap",
+    "endpoint",
+    "generation_path",
+    "model_ref",
+    "polish",
+    "raw_preview",
+    "retrieval",
+    "support_ratio",
+    "truncation"
+  ]
+}

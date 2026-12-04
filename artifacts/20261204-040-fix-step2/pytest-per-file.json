@@ -1,0 +1,270 @@
+[
+    {
+        "file":  "test_answer_guard.py",
+        "status":  "FAIL:1",
+        "exit":  {
+                     "value":  1,
+                     "PSComputerName":  "localhost",
+                     "RunspaceId":  "794a6256-6530-4830-8aff-6934c0d2b915",
+                     "PSShowComputerName":  false
+                 },
+        "tail":  "FAILED D:\\RAG 5060\\tests\\unit\\test_answer_guard.py::test_validate_rejects_source_copy | FAILED D:\\RAG 5060\\tests\\unit\\test_answer_guard.py::test_source_label - Asser... | 2 failed, 1 passed in 0.03s"
+    },
+    {
+        "file":  "test_answer_guard_l1g.py",
+        "status":  "FAIL:1",
+        "exit":  {
+                     "value":  1,
+                     "PSComputerName":  "localhost",
+                     "RunspaceId":  "f8817750-a136-4c40-b364-072bdf5e37d6",
+                     "PSShowComputerName":  false
+                 },
+        "tail":  "=========================== short test summary info =========================== | FAILED D:\\RAG 5060\\tests\\unit\\test_answer_guard_l1g.py::test_digit_anchor_grounds_cross_lang_paraphrase | 1 failed, 7 passed in 0.13s"
+    },
+    {
+        "file":  "test_auth_login.py",
+        "status":  "TIMEOUT",
+        "exit":  -1
+    },
+    {
+        "file":  "test_author_aliases_config.py",
+        "status":  "OK",
+        "exit":  {
+                     "value":  0,
+                     "PSComputerName":  "localhost",
+                     "RunspaceId":  "89a31b6c-6305-4de5-ad72-66e946357d4d",
+                     "PSShowComputerName":  false
+                 },
+        "tail":  "....                                                                     [100%] | 4 passed in 0.04s"
+    },
+    {
+        "file":  "test_capability_probe.py",
+        "status":  "OK",
+        "exit":  {
+                     "value":  0,
+                     "PSComputerName":  "localhost",
+                     "RunspaceId":  "1411d679-e6d5-44fa-ab8e-47f9e34701b5",
+                     "PSShowComputerName":  false
+                 },
+        "tail":  "...                                                                      [100%] | 3 passed in 0.12s"
+    },
+    {
+        "file":  "test_embed_quality.py",
+        "status":  "OK",
+        "exit":  {
+                     "value":  0,
+                     "PSComputerName":  "localhost",
+                     "RunspaceId":  "424fa1f4-4908-409d-96dc-43873edc986a",
+                     "PSShowComputerName":  false
+                 },
+        "tail":  ".....                                                                    [100%] | 5 passed in 0.02s"
+    },
+    {
+        "file":  "test_fastagg_rediscover.py",
+        "status":  "OK",
+        "exit":  {
+                     "value":  0,
+                     "PSComputerName":  "localhost",
+                     "RunspaceId":  "30c4f858-331e-4fc0-8cee-01ee0e6f994a",
+                     "PSShowComputerName":  false
+                 },
+        "tail":  "..                                                                       [100%] | 2 passed in 0.13s"
+    },
+    {
+        "file":  "test_graph_1e_layers.py",
+        "status":  "OK",
+        "exit":  {
+                     "value":  0,
+                     "PSComputerName":  "localhost",
+                     "RunspaceId":  "f24fbfc0-00d3-4ca7-a95a-f6b393c4a61b",
+                     "PSShowComputerName":  false
+                 },
+        "tail":  "........                                                                 [100%] | 8 passed in 0.37s"
+    },
+    {
+        "file":  "test_graph_authors.py",
+        "status":  "OK",
+        "exit":  {
+                     "value":  0,
+                     "PSComputerName":  "localhost",
+                     "RunspaceId":  "e5c78a47-f908-46bd-a708-c12d19b7dd48",
+                     "PSShowComputerName":  false
+                 },
+        "tail":  ".......                                                                  [100%] | 7 passed in 0.37s"
+    },
+    {
+        "file":  "test_graph_duplicates.py",
+        "status":  "OK",
+        "exit":  {
+                     "value":  0,
+                     "PSComputerName":  "localhost",
+                     "RunspaceId":  "9e807d92-82dd-456e-a5cd-85a085e4c29e",
+                     "PSShowComputerName":  false
+                 },
+        "tail":  "....                                                                     [100%] | 4 passed in 0.33s"
+    },
+    {
+        "file":  "test_graph_index.py",
+        "status":  "OK",
+        "exit":  {
+                     "value":  0,
+                     "PSComputerName":  "localhost",
+                     "RunspaceId":  "5c0b117f-957a-4734-97a5-8a1cf970b157",
+                     "PSShowComputerName":  false
+                 },
+        "tail":  "....................                                                     [100%] | 20 passed in 0.35s"
+    },
+    {
+        "file":  "test_graph_index_lifecycle.py",
+        "status":  "OK",
+        "exit":  {
+                     "value":  0,
+                     "PSComputerName":  "localhost",
+                     "RunspaceId":  "98bd0272-94bc-49ba-823f-600fd0907151",
+                     "PSShowComputerName":  false
+                 },
+        "tail":  "............                                                             [100%] | 12 passed in 0.53s"
+    },
+    {
+        "file":  "test_graph_lex_ents.py",
+        "status":  "OK",
+        "exit":  {
+                     "value":  0,
+                     "PSComputerName":  "localhost",
+                     "RunspaceId":  "7f0031ac-684b-43c2-ab1c-6df9fcadaa4c",
+                     "PSShowComputerName":  false
+                 },
+        "tail":  ".......                                                                  [100%] | 7 passed in 0.32s"
+    },
+    {
+        "file":  "test_graph_lex_work.py",
+        "status":  "OK",
+        "exit":  {
+                     "value":  0,
+                     "PSComputerName":  "localhost",
+                     "RunspaceId":  "ef80a9d4-6876-4ad2-96bd-b9dbfe87b2e5",
+                     "PSShowComputerName":  false
+                 },
+        "tail":  "...                                                                      [100%] | 3 passed in 0.31s"
+    },
+    {
+        "file":  "test_graph_multilang.py",
+        "status":  "OK",
+        "exit":  {
+                     "value":  0,
+                     "PSComputerName":  "localhost",
+                     "RunspaceId":  "42c8f237-40ba-4420-86d5-21d5bd98f327",
+                     "PSShowComputerName":  false
+                 },
+        "tail":  "........                                                                 [100%] | 8 passed in 0.31s"
+    },
+    {
+        "file":  "test_graph_refers.py",
+        "status":  "OK",
+        "exit":  {
+                     "value":  0,
+                     "PSComputerName":  "localhost",
+                     "RunspaceId":  "23f7e556-ba98-4431-9989-4316231b4e03",
+                     "PSShowComputerName":  false
+                 },
+        "tail":  ".........                                                                [100%] | 9 passed in 0.31s"
+    },
+    {
+        "file":  "test_graph_step0.py",
+        "status":  "OK",
+        "exit":  {
+                     "value":  0,
+                     "PSComputerName":  "localhost",
+                     "RunspaceId":  "dd8efab8-d090-4296-b621-900b4db540bd",
+                     "PSShowComputerName":  false
+                 },
+        "tail":  ".........                                                                [100%] | 9 passed in 0.32s"
+    },
+    {
+        "file":  "test_graph_text_clean.py",
+        "status":  "OK",
+        "exit":  {
+                     "value":  0,
+                     "PSComputerName":  "localhost",
+                     "RunspaceId":  "b5b9433b-0516-4dd8-b5e0-63012c470068",
+                     "PSShowComputerName":  false
+                 },
+        "tail":  "........                                                                 [100%] | 8 passed in 0.02s"
+    },
+    {
+        "file":  "test_graph_topic_vectors.py",
+        "status":  "OK",
+        "exit":  {
+                     "value":  0,
+                     "PSComputerName":  "localhost",
+                     "RunspaceId":  "bd6d8923-78b0-4e8d-bf32-8eeadf231225",
+                     "PSShowComputerName":  false
+                 },
+        "tail":  "..........                                                               [100%] | 10 passed in 0.04s"
+    },
+    {
+        "file":  "test_graph_topics.py",
+        "status":  "FAIL:1",
+        "exit":  {
+                     "value":  1,
+                     "PSComputerName":  "localhost",
+                     "RunspaceId":  "251ba176-9cbf-44b5-81e0-d522ec10c803",
+                     "PSShowComputerName":  false
+                 },
+        "tail":  "=========================== short test summary info =========================== | FAILED D:\\RAG 5060\\tests\\unit\\test_graph_topics.py::test_ollama_down_falls_back_to_terms | 1 failed, 17 passed in 0.45s"
+    },
+    {
+        "file":  "test_graph_topics_api.py",
+        "status":  "TIMEOUT",
+        "exit":  -1
+    },
+    {
+        "file":  "test_health.py",
+        "status":  "TIMEOUT",
+        "exit":  -1
+    },
+    {
+        "file":  "test_policy_engine.py",
+        "status":  "FAIL:1",
+        "exit":  {
+                     "value":  1,
+                     "PSComputerName":  "localhost",
+                     "RunspaceId":  "9dfaf982-0027-402c-8fef-0cc47d0961e8",
+                     "PSShowComputerName":  false
+                 },
+        "tail":  "=========================== short test summary info =========================== | FAILED D:\\RAG 5060\\tests\\unit\\test_policy_engine.py::test_cluster_3x16gb_selects_heavier_mechanisms | 1 failed, 3 passed in 0.14s"
+    },
+    {
+        "file":  "test_quality_scoring.py",
+        "status":  "OK",
+        "exit":  {
+                     "value":  0,
+                     "PSComputerName":  "localhost",
+                     "RunspaceId":  "aad882cf-4715-4ed5-9c5e-1a24443d3d39",
+                     "PSShowComputerName":  false
+                 },
+        "tail":  "...                                                                      [100%] | 3 passed in 0.02s"
+    },
+    {
+        "file":  "test_retrieval_rrf.py",
+        "status":  "OK",
+        "exit":  {
+                     "value":  0,
+                     "PSComputerName":  "localhost",
+                     "RunspaceId":  "bae750e9-3c7c-4e10-9aa2-1b888ce0299f",
+                     "PSShowComputerName":  false
+                 },
+        "tail":  "...                                                                      [100%] | 3 passed in 0.41s"
+    },
+    {
+        "file":  "test_text_entities.py",
+        "status":  "OK",
+        "exit":  {
+                     "value":  0,
+                     "PSComputerName":  "localhost",
+                     "RunspaceId":  "a1e8feeb-d4ef-46e4-aaa3-7cdd80e446d0",
+                     "PSShowComputerName":  false
+                 },
+        "tail":  ".....                                                                    [100%] | 5 passed in 0.02s"
+    }
+]

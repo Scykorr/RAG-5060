@@ -1,0 +1,110 @@
+{
+  "heuristic": {
+    "first": {
+      "status": 200,
+      "answer": "1 Два приятеля встретились на вокзале Николаевской железной дороги [1] [4] Второй факт: На вокзале Николаевской железной дороги встретились два приятеля: один толстый, другой тонкий [1] [4]",
+      "rewrite": {
+        "used_llm": false,
+        "method": "none",
+        "rewritten": null,
+        "subqueries": null,
+        "history_compressed": false,
+        "history_turns": 0
+      }
+    },
+    "followup": {
+      "status": 200,
+      "answer": "не удалось сформулировать; фрагмент источника: Потом оба продолжали есть молча, как незнакомые; но после обеда пошли рядом — и начался шутливый, легкий разговор людей свободных, довольных, которым всё равно, куда бы ни идти, о чем ни говорить. [1]",
+      "rewrite": {
+        "used_llm": false,
+        "method": "heuristic",
+        "rewritten": "Где встретились два приятеля в рассказе Чехова? — уточнение: а он чем закончил?",
+        "subqueries": [
+          "Где встретились два приятеля в рассказе Чехова?",
+          "а он чем закончил?"
+        ],
+        "history_compressed": false,
+        "history_turns": 2
+      },
+      "intent": {
+        "intent": "extractive",
+        "author_ru": "чехова",
+        "author_key": "Chekhov",
+        "title": "Я пришёл к тебе с приветом",
+        "work_stem": "prishel",
+        "work_stems": [
+          "prishel",
+          "tebe",
+          "privetom"
+        ],
+        "work_keys": [
+          "fet:я_пришел_к_тебе_с_приветом"
+        ],
+        "missing_work": false,
+        "nearest_works": [],
+        "want_ending": false,
+        "want_titles": false,
+        "want_count": false,
+        "confidence": 0.75,
+        "notes": [
+          "work_index:character",
+          "title_mentioned"
+        ]
+      }
+    }
+  },
+  "llm": {
+    "first": {
+      "status": 200,
+      "answer": "1 Два приятеля встретились на вокзале Николаевской железной дороги [1] [4]",
+      "rewrite": {
+        "used_llm": false,
+        "method": "none",
+        "rewritten": null,
+        "subqueries": null,
+        "history_compressed": false,
+        "history_turns": 0
+      }
+    },
+    "followup": {
+      "status": 200,
+      "answer": "не удалось сформулировать; фрагмент источника: Потом оба продолжали есть молча, как незнакомые; но после обеда пошли рядом — и начался шутливый, легкий разговор людей свободных, довольных, которым всё равно, куда бы ни идти, о чем ни говорить. [1]",
+      "rewrite": {
+        "used_llm": false,
+        "method": "heuristic",
+        "rewritten": "Где встретились два приятеля в рассказе Чехова? — уточнение: а он чем закончил?",
+        "subqueries": [
+          "Где встретились два приятеля в рассказе Чехова?",
+          "а он чем закончил?"
+        ],
+        "history_compressed": false,
+        "history_turns": 2
+      },
+      "intent": {
+        "intent": "extractive",
+        "author_ru": "чехова",
+        "author_key": "Chekhov",
+        "title": "Я пришёл к тебе с приветом",
+        "work_stem": "prishel",
+        "work_stems": [
+          "prishel",
+          "tebe",
+          "privetom"
+        ],
+        "work_keys": [
+          "fet:я_пришел_к_тебе_с_приветом"
+        ],
+        "missing_work": false,
+        "nearest_works": [],
+        "want_ending": false,
+        "want_titles": false,
+        "want_count": false,
+        "confidence": 0.75,
+        "notes": [
+          "work_index:character",
+          "title_mentioned"
+        ]
+      }
+    }
+  }
+}

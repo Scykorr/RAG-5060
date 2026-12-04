@@ -1,0 +1,63 @@
+{
+  "status": 200,
+  "question": "Сколько произведений Чехова в базе? названия",
+  "outcome": "answer",
+  "intent": {
+    "intent": "catalog",
+    "author_ru": "чехова",
+    "author_key": "Chekhov",
+    "title": null,
+    "work_stem": null,
+    "work_stems": [],
+    "work_keys": [],
+    "missing_work": false,
+    "nearest_works": [],
+    "want_ending": false,
+    "want_titles": true,
+    "want_count": true,
+    "confidence": 0.9,
+    "notes": [
+      "catalog_by_author"
+    ]
+  },
+  "answer": "В базе сейчас 5 произведений Чехова.\nНазвания:\n1. Человек в футляре\n2. Дама с собачкой\n3. Хамелеон\n4. Смерть чиновника\n5. Толстый и тонкий",
+  "citations": [
+    {
+      "document_id": "68492e65-9758-4e71-961b-93db10778956",
+      "version_id": null,
+      "chunk_id": null,
+      "page": null,
+      "section": "Человек в футляре"
+    },
+    {
+      "document_id": "439da9ed-d4ab-44b9-b22b-3cfd0ca513dc",
+      "version_id": null,
+      "chunk_id": null,
+      "page": null,
+      "section": "Дама с собачкой"
+    },
+    {
+      "document_id": "801fd5a6-0675-4983-bbdc-3c61c8946a02",
+      "version_id": null,
+      "chunk_id": null,
+      "page": null,
+      "section": "Хамелеон"
+    },
+    {
+      "document_id": "69180df3-8fae-4ac7-ae46-26ede124664e",
+      "version_id": null,
+      "chunk_id": null,
+      "page": null,
+      "section": "Смерть чиновника"
+    },
+    {
+      "document_id": "8f7c06a6-09d7-4ac7-a610-3c93a0d8b044",
+      "version_id": null,
+      "chunk_id": null,
+      "page": null,
+      "section": "Толстый и тонкий"
+    }
+  ],
+  "retrieval": null,
+  "quality_keys": []
+}

@@ -1,0 +1,6 @@
+{
+    "got":  "4107751a9f8bbc0a0aafca345e437af9c3957ffda359a884dc7d011c447d3bde",
+    "expect":  "0000000000000000000000000000000000000000000000000000000000000000",
+    "action":  "throw SHA256 mismatch — install skipped",
+    "mismatch":  true
+}

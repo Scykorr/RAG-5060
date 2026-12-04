@@ -1,0 +1,11 @@
+# Dev/test image for unit tests — not used in production compose.
+FROM python:3.11-slim
+WORKDIR /app
+COPY requirements.txt requirements-dev.txt ./
+RUN pip install --no-cache-dir -r requirements-dev.txt
+COPY apps ./apps
+COPY tests ./tests
+COPY configs ./configs
+COPY VERSION ./VERSION
+ENV PYTHONPATH=/app
+CMD ["pytest", "tests/unit", "-q", "--tb=line"]

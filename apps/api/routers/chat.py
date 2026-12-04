@@ -748,13 +748,17 @@ def chat(
     from apps.api.services.query_rewrite import rewrite_and_decompose
 
     hist_compact = compress_history(hist_prior, keep_recent=6)
-    # Prefer heuristic rewrite (MVP: one LLM generation for the answer itself).
-    allow_llm_rewrite = bool(re.search(r"сравни|чем отличается", body.question or "", flags=re.I))
+    # query_rewrite_mode: heuristic (default) | llm (extra generation; falls back to heuristic)
+    rewrite_mode = (_setting(db, "query_rewrite_mode", "heuristic") or "heuristic").strip().lower()
+    allow_llm_rewrite = rewrite_mode == "llm" or bool(
+        re.search(r"сравни|чем отличается", body.question or "", flags=re.I)
+    )
     rewrite_meta = rewrite_and_decompose(
         body.question,
         history=hist_compact,
         model=model_hint,
         allow_llm=allow_llm_rewrite,
+        mode=rewrite_mode,
     )
     search_question = (rewrite_meta.get("rewritten") or body.question).strip() or body.question
     subqueries = [s for s in (rewrite_meta.get("subqueries") or [search_question]) if str(s).strip()][:3]

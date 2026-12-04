@@ -664,21 +664,58 @@ def updates_check(
     latest = current
     tag = ""
     setup_url = ""
+    setup_sha256 = ""
     notes = ""
     err = None
+    feed_url = ""
     try:
+        # Optional local/GitHub-compatible feed (AppSetting or env UPDATE_FEED_URL).
+        from apps.api.db import SessionLocal
+        from apps.api.models import AppSetting
+
+        sdb = SessionLocal()
+        try:
+            row = sdb.get(AppSetting, "update_feed_url")
+            feed_url = (row.value if row and row.value else "").strip()
+        finally:
+            sdb.close()
+        if not feed_url:
+            feed_url = (getattr(settings, "update_feed_url", None) or "").strip()
+        if not feed_url:
+            import os
+
+            feed_url = (os.environ.get("UPDATE_FEED_URL") or "").strip()
+
         with httpx.Client(timeout=12.0, headers={"User-Agent": "RAG5060-api"}) as client:
-            r = client.get(f"https://api.github.com/repos/{repo}/releases/latest")
-            r.raise_for_status()
-            data = r.json()
-            tag = str(data.get("tag_name") or "")
-            latest = tag.lstrip("v")
-            notes = str(data.get("body") or "")[:2000]
-            for a in data.get("assets") or []:
-                name = str(a.get("name") or "")
-                if name.startswith("RAG5060-Setup-") and name.endswith(".exe"):
-                    setup_url = str(a.get("browser_download_url") or "")
-                    break
+            if feed_url:
+                r = client.get(feed_url)
+                r.raise_for_status()
+                data = r.json()
+                # Accept GitHub release JSON or compact {tag_name, assets, body, version}
+                tag = str(data.get("tag_name") or data.get("tag") or data.get("version") or "")
+                latest = tag.lstrip("v") if tag else str(data.get("version") or current)
+                notes = str(data.get("body") or data.get("notes") or "")[:2000]
+                for a in data.get("assets") or []:
+                    name = str(a.get("name") or "")
+                    if name.startswith("RAG5060-Setup-") and name.endswith(".exe"):
+                        setup_url = str(a.get("browser_download_url") or a.get("url") or "")
+                        setup_sha256 = str(a.get("sha256") or a.get("digest") or "").replace("sha256:", "")
+                        break
+                if not setup_url and data.get("setup_url"):
+                    setup_url = str(data.get("setup_url"))
+                    setup_sha256 = str(data.get("sha256") or "")
+            else:
+                r = client.get(f"https://api.github.com/repos/{repo}/releases/latest")
+                r.raise_for_status()
+                data = r.json()
+                tag = str(data.get("tag_name") or "")
+                latest = tag.lstrip("v")
+                notes = str(data.get("body") or "")[:2000]
+                for a in data.get("assets") or []:
+                    name = str(a.get("name") or "")
+                    if name.startswith("RAG5060-Setup-") and name.endswith(".exe"):
+                        setup_url = str(a.get("browser_download_url") or "")
+                        break
     except Exception as exc:  # noqa: BLE001
         err = type(exc).__name__
 
@@ -689,11 +726,13 @@ def updates_check(
         "tag": tag,
         "newer": newer,
         "setup_url": setup_url,
+        "setup_sha256": setup_sha256,
         "notes": notes,
         "checked_at": now.isoformat(),
         "error": err,
         "from_cache": False,
         "repo": repo,
+        "feed_url": feed_url or None,
     }
     try:
         import json

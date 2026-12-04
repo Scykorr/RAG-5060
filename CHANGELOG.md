@@ -24,6 +24,10 @@
 - Quality metric fix: retrieval (hit@k/doc_hit) + RU token-F1 + emb cosine + LLM-judge (fallback blend); eval gold JSONB с chunk/doc ids; UI компоненты score.
 - Eval synth: дедуп по norm(q)+document_id, enrich gold, resynth-document, extractive fallback при пустом LLM-ответе в quality loop.
 - Известно: на upgrade живой установки пароль БД может сбрасываться на `admin` — чинить до публичного релиза.
+- R1: bootstrap не перезаписывает пароль существующего admin из `ADMIN_PASSWORD` (БД — источник истины); change-password sync env best-effort; update.ps1 читает `config\rag.env`.
+- R2: опциональный `UPDATE_FEED_URL` / AppSetting `update_feed_url` для локального GitHub-compatible feed.
+- Q6: `query_rewrite_mode=heuristic|llm` с LLM-переписыванием и heuristic fallback.
+- Dev: `requirements-dev.txt`, `Dockerfile.test` для unit pytest (не в prod-образе).
 - Известно: LLM-judge на Qwen3-Coder часто error — primary score идёт через blend F1/emb/retrieval.
 
 ## 0.3.1 — G-fix + zero-touch admin + reprocess UI

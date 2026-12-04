@@ -82,16 +82,62 @@ def _heuristic_rewrite(question: str, history: list[dict[str, Any]]) -> dict[str
     }
 
 
+def _llm_rewrite(
+    question: str,
+    history: list[dict[str, Any]],
+    *,
+    model: str | None = None,
+) -> dict[str, Any] | None:
+    prompt = (
+        "Перепиши пользовательский вопрос так, чтобы он был самодостаточным "
+        "(раскрой местоимения по истории диалога). Если вопрос сложный — дай до 3 коротких подвопросов.\n"
+        'Верни ТОЛЬКО JSON: {"rewritten":"...","subqueries":["..."]}.\n\n'
+        f"История:\n{_history_blob(history)}\n\nВопрос: {question}"
+    )
+    try:
+        from apps.api.services.llm_adapter import generate_rag
+
+        raw = generate_rag(
+            question=prompt,
+            numbered_sources=["[1] (служебный контекст переписывания — не цитировать)"],
+            model=model,
+            think=False,
+            intent="general",
+        )
+        text = (raw.get("text") or "") if isinstance(raw, dict) else str(raw or "")
+        m = re.search(r"\{[\s\S]*\}", text)
+        if not m:
+            return None
+        obj = json.loads(m.group(0))
+        rw = str(obj.get("rewritten") or "").strip()
+        subs = obj.get("subqueries") or []
+        if isinstance(subs, str):
+            subs = [subs]
+        subs = [str(s).strip() for s in subs if str(s).strip()]
+        if not rw and not subs:
+            return None
+        return {
+            "rewritten": (rw or (subs[0] if subs else question))[:500],
+            "subqueries": (subs[:3] if subs else [rw or question]),
+            "used_llm": True,
+            "method": "llm",
+        }
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def rewrite_and_decompose(
     question: str,
     *,
     history: list[dict[str, Any]] | None = None,
     model: str | None = None,
     allow_llm: bool = False,
+    mode: str | None = None,
 ) -> dict[str, Any]:
     """
-    Returns {rewritten, subqueries: list[str], used_llm: bool}.
-    Default: heuristic only (no second LLM). Set allow_llm=True for complex compares.
+    Returns {rewritten, subqueries: list[str], used_llm: bool, method}.
+    mode: heuristic | llm (default heuristic). LLM errors fall back to heuristic.
+    allow_llm=True also enables LLM for compare-style questions when mode is heuristic.
     """
     hist = history or []
     out: dict[str, Any] = {
@@ -100,52 +146,30 @@ def rewrite_and_decompose(
         "used_llm": False,
         "method": "none",
     }
+    mode_l = (mode or "heuristic").strip().lower()
+    if mode_l not in {"heuristic", "llm"}:
+        mode_l = "heuristic"
     if not needs_rewrite(question, has_history=bool(hist)):
         return out
 
+    want_llm = mode_l == "llm" or allow_llm
+    if want_llm:
+        llm = _llm_rewrite(question, hist, model=model)
+        if llm:
+            return llm
+
     heur = _heuristic_rewrite(question, hist)
     if heur:
+        if want_llm:
+            heur["fallback_from"] = "llm"
         return heur
 
-    if not allow_llm:
-        # Still attach last user topic for search without LLM.
-        prev = _last_user(hist)
-        if prev:
-            out["rewritten"] = f"{prev} {question}"[:500]
-            out["subqueries"] = [prev, question]
-            out["method"] = "concat"
-        return out
-
-    prompt = (
-        "Перепиши пользовательский вопрос так, чтобы он был самодостаточным "
-        "(раскрой местоимения по истории). Если вопрос сложный — дай до 3 коротких подвопросов.\n"
-        'Верни JSON: {"rewritten":"...","subqueries":["..."]}.\n\n'
-        f"История:\n{_history_blob(hist)}\n\nВопрос: {question}"
-    )
-    try:
-        from apps.api.services.llm_adapter import generate_rag
-
-        raw = generate_rag(question=prompt, numbered_sources=[], model=model, think=False)
-        text = (raw.get("text") or "") if isinstance(raw, dict) else str(raw or "")
-        m = re.search(r"\{[\s\S]*\}", text)
-        if not m:
-            return out
-        obj = json.loads(m.group(0))
-        rw = str(obj.get("rewritten") or "").strip()
-        subs = obj.get("subqueries") or []
-        if isinstance(subs, str):
-            subs = [subs]
-        subs = [str(s).strip() for s in subs if str(s).strip()]
-        if rw:
-            out["rewritten"] = rw
-            out["used_llm"] = True
-            out["method"] = "llm"
-        if subs:
-            out["subqueries"] = subs[:3]
-            out["used_llm"] = True
-            out["method"] = "llm"
-        elif rw:
-            out["subqueries"] = [rw]
-    except Exception:  # noqa: BLE001
-        pass
+    # Still attach last user topic for search without LLM.
+    prev = _last_user(hist)
+    if prev:
+        out["rewritten"] = f"{prev} {question}"[:500]
+        out["subqueries"] = [prev, question]
+        out["method"] = "concat"
+        if want_llm:
+            out["fallback_from"] = "llm"
     return out

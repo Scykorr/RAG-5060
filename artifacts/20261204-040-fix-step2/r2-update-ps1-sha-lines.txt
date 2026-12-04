@@ -1,0 +1,19 @@
+$sums = $rel.assets | Where-Object { $_.name -eq "SHA256SUMS.txt" } | Select-Object -First 1
+$sumFile = Join-Path $env:TEMP "SHA256SUMS.txt"
+$got = (Get-FileHash -Algorithm SHA256 $tmp).Hash.ToLower()
+if ($expect -ne $got) { throw "SHA256 mismatch: expect $expect got $got" }
+ULog "SHA256 OK"
+# Snapshot image IDs for rollback
+$rollbackDir = Join-Path $dataRoot "backups\pre-update-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+New-Item -ItemType Directory -Force -Path $rollbackDir | Out-Null
+Set-Content (Join-Path $rollbackDir "images.txt") ($apiImg -join "`n") -Encoding utf8
+$appBak = Join-Path $rollbackDir "app-snapshot"
+ULog "Бэкап pg/config > $rollbackDir (Root\backups, not app\)…"
+$bak = Backup-ExistingRagInstall -RagRoot $app -ModeInfo $mode -DataRoot $dataRoot -BackupDir $rollbackDir
+rollback   = $false
+rollback_dir = $rollbackDir
+$entry.rollback = $true
+$snap = Join-Path $rollbackDir "app-snapshot"
+$dump = Join-Path $rollbackDir "pg.dump"
+ULog "WARN migrations=true but no pg.dump in $rollbackDir"
+ULog "rollback compose: $($_.Exception.Message)"

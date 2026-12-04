@@ -6,7 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from apps.api.auth import hash_password, verify_password
+from apps.api.auth import hash_password
 from apps.api.db import Base, SessionLocal, engine
 from apps.api import models as _models  # noqa: F401
 from apps.api.models import AppSetting, Tenant, TenantMembership, User
@@ -42,6 +42,7 @@ def init_db() -> None:
         user = db.query(User).filter(User.login == settings.admin_login).first()
         env_password = settings.admin_password or "admin"
         if not user:
+            # ADMIN_PASSWORD from env is used ONLY for first-time admin creation.
             user = User(login=settings.admin_login, password_hash=hash_password(env_password))
             tenant = Tenant(name="default")
             db.add_all([user, tenant])
@@ -49,21 +50,17 @@ def init_db() -> None:
             db.add(TenantMembership(tenant_id=tenant.id, user_id=user.id, role="admin"))
             db.add(AppSetting(key="admin_pw_bootstrapped", value="1"))
             db.commit()
-            print(f"[bootstrap] admin user '{settings.admin_login}' created (default local password)")
-        elif not db.get(AppSetting, "admin_password_changed_via_ui"):
-            # Keep ADMIN_PASSWORD as source of truth until UI change; rehash only on drift.
-            if not verify_password(env_password, user.password_hash):
-                user.password_hash = hash_password(env_password)
-                if not db.get(AppSetting, "admin_pw_bootstrapped"):
-                    db.add(AppSetting(key="admin_pw_bootstrapped", value="1"))
-                db.commit()
-                print("[bootstrap] admin password re-synced from ADMIN_PASSWORD (drift fixed)")
-            elif not db.get(AppSetting, "admin_pw_bootstrapped"):
+            print(f"[bootstrap] admin user '{settings.admin_login}' created (env ADMIN_PASSWORD, first install only)")
+        else:
+            # Existing admin password lives in DB. Never overwrite from ADMIN_PASSWORD on
+            # upgrade/restart — env may be stale (admin) while DB has the real password.
+            if not db.get(AppSetting, "admin_pw_bootstrapped"):
                 db.add(AppSetting(key="admin_pw_bootstrapped", value="1"))
                 db.commit()
-                print("[bootstrap] admin password matches ADMIN_PASSWORD")
-            else:
-                print("[bootstrap] admin password unchanged (skip bcrypt rehash)")
+            print(
+                "[bootstrap] admin user exists — password left unchanged "
+                "(DB is source of truth; ADMIN_PASSWORD ignored)"
+            )
         if not db.get(AppSetting, "active_model"):
             db.add(AppSetting(key="active_model", value=settings.ollama_model))
             db.commit()

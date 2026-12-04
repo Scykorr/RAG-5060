@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     lexical_ranker: str = Field(default="bm25", validation_alias="LEXICAL_RANKER")
     # Q1 entity duplicate merge cosine threshold (embedding role); not a code constant policy.
     entity_merge_threshold: float = Field(default=0.86, validation_alias="ENTITY_MERGE_THRESHOLD")
+    # Optional GitHub-compatible release JSON URL for in-app updates (local feed for E2E).
+    update_feed_url: str | None = Field(default=None, validation_alias="UPDATE_FEED_URL")
 
     @property
     def database_url_sync(self) -> str:

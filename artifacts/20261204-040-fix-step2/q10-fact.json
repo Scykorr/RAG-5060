@@ -1,0 +1,97 @@
+{
+  "status": 200,
+  "question": "Где встретились два приятеля в рассказе Чехова?",
+  "outcome": "answer",
+  "intent": {
+    "intent": "extractive",
+    "author_ru": "чехова",
+    "author_key": "Chekhov",
+    "title": "Я пришёл к тебе с приветом",
+    "work_stem": "prishel",
+    "work_stems": [
+      "prishel",
+      "tebe",
+      "privetom"
+    ],
+    "work_keys": [
+      "fet:я_пришел_к_тебе_с_приветом"
+    ],
+    "missing_work": false,
+    "nearest_works": [],
+    "want_ending": false,
+    "want_titles": false,
+    "want_count": false,
+    "confidence": 0.75,
+    "notes": [
+      "work_index:character",
+      "title_mentioned"
+    ]
+  },
+  "answer": "Два приятеля встретились на вокзале Николаевской железной дороги [1] [4] На вокзале Николаевской железной дороги встретились два приятеля: один толстый, другой тонкий [7] [1]",
+  "citations": [
+    {
+      "document_id": "8f7c06a6-09d7-4ac7-a610-3c93a0d8b044",
+      "version_id": "7ca51b72-d225-44a0-b5c1-bb9536069742",
+      "chunk_id": "23532491-2481-4750-a55d-c557d777e2e8",
+      "page": null,
+      "section": "tolstyy i tonkiy — chehov"
+    },
+    {
+      "document_id": "8f7c06a6-09d7-4ac7-a610-3c93a0d8b044",
+      "version_id": "7ca51b72-d225-44a0-b5c1-bb9536069742",
+      "chunk_id": "738793da-9243-45b0-84d6-da69397e763d",
+      "page": null,
+      "section": "tolstyy i tonkiy — chehov"
+    },
+    {
+      "document_id": "8f7c06a6-09d7-4ac7-a610-3c93a0d8b044",
+      "version_id": "7ca51b72-d225-44a0-b5c1-bb9536069742",
+      "chunk_id": "be1ca165-1286-494b-96c1-db3b1b4cbc1e",
+      "page": null,
+      "section": "tolstyy i tonkiy — chehov"
+    }
+  ],
+  "retrieval": {
+    "rewrite": {
+      "used_llm": false,
+      "method": "none",
+      "rewritten": null,
+      "subqueries": null,
+      "history_compressed": false,
+      "history_turns": 4
+    },
+    "expand": {
+      "before": 24,
+      "after": 49,
+      "budget_chars": 41293
+    },
+    "graph": {},
+    "selfcheck": {
+      "cover": {
+        "ok": true,
+        "hits": 4,
+        "need": 2,
+        "tokens": 4,
+        "reason": "question_cover"
+      },
+      "round1": {
+        "ok": true,
+        "hits": 16,
+        "tokens": 16,
+        "reason": "lexical"
+      }
+    }
+  },
+  "quality_keys": [
+    "citation_labels",
+    "copy_overlap",
+    "endpoint",
+    "generation_path",
+    "model_ref",
+    "polish",
+    "raw_preview",
+    "retrieval",
+    "support_ratio",
+    "truncation"
+  ]
+}

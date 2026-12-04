@@ -85,4 +85,11 @@ def change_password(
     else:
         db.get(AppSetting, "admin_password_changed_via_ui").value = "1"
     db.commit()
+    # Best-effort: keep host rag.env / .env ADMIN_PASSWORD in sync for update smoke.
+    try:
+        from apps.api.services.password_env import sync_admin_password_env
+
+        sync_admin_password_env(body.new_password)
+    except Exception:  # noqa: BLE001
+        pass
     return {"ok": True, "message": "Password updated"}
