@@ -43,8 +43,9 @@ def _answer_once(db: Session, tenant_id: uuid.UUID, question: str) -> dict[str, 
     """Call local retrieve+generate (no HTTP egress)."""
     from apps.api.routers import chat as chat_mod
 
-    active = db.get(AppSetting, "active_model")
-    model = active.value if active else "qwen3:8b"
+    from apps.api.services.live_model import live_llm_model_ref
+
+    model = live_llm_model_ref(fallback="qwen3:8b")
     cfg = chat_mod._eval_cfg(db)
     chunks = chat_mod._retrieve(
         db,

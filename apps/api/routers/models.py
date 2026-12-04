@@ -34,8 +34,10 @@ class UrlIn(BaseModel):
 
 
 def _get_active(db: Session) -> str:
-    row = db.get(AppSetting, "active_model")
-    return row.value if row else "qwen3:8b"
+    from apps.api.services.live_model import active_model_for_api
+    from apps.api.settings import get_settings
+
+    return active_model_for_api(db, ollama_default=get_settings().ollama_model)
 
 
 def _set_active(db: Session, name: str) -> None:

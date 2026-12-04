@@ -53,7 +53,8 @@ def system(
     db: Annotated[Session, Depends(get_db)],
 ):
     settings = get_settings()
-    active = db.get(AppSetting, "active_model")
+    from apps.api.services.live_model import active_model_for_api
+
     waiting_jobs = (
         db.query(func.count(IngestionJob.id))
         .filter(IngestionJob.stage.in_(["queued", "parsing", "chunking", "embedding", "indexing"]))
@@ -136,7 +137,7 @@ def system(
         "services_ok": len(bad) == 0,
         "dependency_errors": bad,
         "disk": disk_stats(),
-        "active_model": active.value if active else settings.ollama_model,
+        "active_model": active_model_for_api(db, ollama_default=settings.ollama_model),
         "queue": {"ingestion": waiting_jobs, "outbox_pending": outbox_pending, "chat_waiting": 0},
         "gpu": gpu,
         "ollama_ps": ps,
@@ -233,7 +234,7 @@ def dispatcher(
 
     settings = get_settings()
     now = datetime.now(timezone.utc).isoformat()
-    active = db.get(AppSetting, "active_model")
+    from apps.api.services.live_model import active_model_for_api
 
     services = {
         "postgres": {"ok": False},
@@ -301,7 +302,7 @@ def dispatcher(
         "offline": True,
         "services": services,
         "services_ok": all(bool(v.get("ok")) for v in services.values()),
-        "active_model": active.value if active else settings.ollama_model,
+        "active_model": active_model_for_api(db, ollama_default=settings.ollama_model),
         "ollama_loaded": loaded,
         "disk": disk,
         "storage": {

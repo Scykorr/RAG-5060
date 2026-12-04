@@ -1,12 +1,12 @@
 {
-    "schema_version":  1,
-    "product":  "RAG5060",
-    "version":  "0.3.1",
-    "min_upgrade_from":  "0.2.0",
-    "migrations":  false,
-    "reprocess":  false,
-    "images":  {
-                   "api":  "ghcr.io/scykorr/rag-5060-api:0.3.1"
-               },
-    "notes_ru":  "G-fix Install-Progress-Gui hang; zero-touch admin/admin on clean install; upgrade preserves rag.env ADMIN_PASSWORD."
+  "schema_version": 1,
+  "product": "RAG5060",
+  "version": "0.4.0",
+  "min_upgrade_from": "0.2.0",
+  "migrations": false,
+  "reprocess": false,
+  "images": {
+    "api": "ghcr.io/scykorr/rag-5060-api:0.4.0"
+  },
+  "notes_ru": "0.4.0 в работе: live model label, author aliases config, fastagg rediscovery, changelog 0.3.x."
 }

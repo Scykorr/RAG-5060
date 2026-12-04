@@ -12,95 +12,39 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-# Canonical author_key → filename tokens (transliteration variants in classic_* names)
-AUTHOR_FILENAME_TOKENS: dict[str, tuple[str, ...]] = {
-    "Chekhov": ("chehov", "chekhov"),
-    "Dostoevsky": ("dostoevsky", "dostoevskiy"),
-    "Tolstoy": ("tolstoy", "tolstoj"),
-    "Pushkin": ("pushkin",),
-    "Lermontov": ("lermontov",),
-    "Gogol": ("gogol",),
-    "Turgenev": ("turgenev",),
-    "Nekrasov": ("nekrasov",),
-    "Fet": ("fet",),
-    "Tyutchev": ("tyutchev",),
-}
+from apps.api.services.author_catalog import (
+    author_aliases as _load_author_aliases,
+    author_display_ru as _load_display_ru,
+    author_filename_token_map,
+)
+
+# Populated from configs/author_aliases.json (not hardcoded corpus).
+AUTHOR_ALIASES: dict[str, str] = {}
+AUTHOR_FILENAME_TOKENS: dict[str, tuple[str, ...]] = {}
+
+
+def reload_author_dicts() -> None:
+    """Reload aliases/tokens from JSON config (call on startup or tests)."""
+    global AUTHOR_ALIASES, AUTHOR_FILENAME_TOKENS
+    AUTHOR_ALIASES = _load_author_aliases()
+    AUTHOR_FILENAME_TOKENS = author_filename_token_map()
+
+
+reload_author_dicts()
 
 
 def author_filename_tokens(author_key: str | None) -> list[str]:
     """Tokens that appear between underscores in classic_* filenames for an author."""
     if not author_key:
         return []
+    if not AUTHOR_FILENAME_TOKENS:
+        reload_author_dicts()
     canon = AUTHOR_FILENAME_TOKENS.get(author_key) or AUTHOR_FILENAME_TOKENS.get(
         author_key[:1].upper() + author_key[1:].lower()
     )
     if canon:
         return list(dict.fromkeys([*(canon), author_key.lower()]))
     return [author_key.lower()]
-
-
-# RU surface forms → Latin author token used in classic_* filenames
-AUTHOR_ALIASES: dict[str, str] = {
-    "пушкин": "Pushkin",
-    "пушкина": "Pushkin",
-    "пушкину": "Pushkin",
-    "пушкиным": "Pushkin",
-    "пушкине": "Pushkin",
-    "чехов": "Chekhov",
-    "чехова": "Chekhov",
-    "чехову": "Chekhov",
-    "чеховым": "Chekhov",
-    "чехове": "Chekhov",
-    "толстой": "Tolstoy",
-    "толстого": "Tolstoy",
-    "толстому": "Tolstoy",
-    "толстым": "Tolstoy",
-    "достоевский": "Dostoevsky",
-    "достоевского": "Dostoevsky",
-    "достоевскому": "Dostoevsky",
-    "достоевским": "Dostoevsky",
-    "гоголь": "Gogol",
-    "гоголя": "Gogol",
-    "гоголю": "Gogol",
-    "лермонтов": "Lermontov",
-    "лермонтова": "Lermontov",
-    "тургенев": "Turgenev",
-    "тургенева": "Turgenev",
-    "чеховъ": "Chekhov",
-    "некрасов": "Nekrasov",
-    "некрасова": "Nekrasov",
-    "блок": "Blok",
-    "блока": "Blok",
-    "брюсов": "Bryusov",
-    "брюсова": "Bryusov",
-    "бунин": "Bunin",
-    "бунина": "Bunin",
-    "островский": "Ostrovsky",
-    "островского": "Ostrovsky",
-    "салтыков": "Saltykov",
-    "щердин": "Shchedrin",
-    "щедрин": "Shchedrin",
-    "гончаров": "Goncharov",
-    "гончарова": "Goncharov",
-    "куприн": "Kuprin",
-    "куприна": "Kuprin",
-    "горький": "Gorky",
-    "горького": "Gorky",
-    "есенин": "Esenin",
-    "есенина": "Esenin",
-    "маяковский": "Mayakovsky",
-    "маяковского": "Mayakovsky",
-    "тютчев": "Tyutchev",
-    "тютчева": "Tyutchev",
-    "фет": "Fet",
-    "фета": "Fet",
-    "крылов": "Krylov",
-    "крылова": "Krylov",
-    "грибоедов": "Griboedov",
-    "грибоедова": "Griboedov",
-    "фонвизин": "Fonvizin",
-    "фонвизина": "Fonvizin",
-}
 
 _CATALOG_RE = re.compile(
     r"(сколько|перечисл|список|вывед|назван|каталог|какие\s+произведен|какие\s+рассказ|"
@@ -186,6 +130,8 @@ def extract_quoted_title(question: str) -> str | None:
 
 def detect_author(question: str) -> tuple[str | None, str | None]:
     qn = _norm(question)
+    if not AUTHOR_ALIASES:
+        reload_author_dicts()
     # Longer aliases first
     for ru, key in sorted(AUTHOR_ALIASES.items(), key=lambda x: -len(x[0])):
         if re.search(rf"(?<![а-яa-z]){re.escape(ru)}(?![а-яa-z])", qn):
@@ -193,25 +139,10 @@ def detect_author(question: str) -> tuple[str | None, str | None]:
     return None, None
 
 
-_AUTHOR_DISPLAY_RU: dict[str, str] = {
-    "pushkin": "Пушкин",
-    "lermontov": "Лермонтов",
-    "tolstoy": "Толстой",
-    "gogol": "Гоголь",
-    "chekhov": "Чехов",
-    "chehov": "Чехов",
-    "dostoevsky": "Достоевский",
-    "turgenev": "Тургенев",
-    "fet": "Фет",
-    "tyutchev": "Тютчев",
-    "nekrasov": "Некрасов",
-}
-
-
 def author_display_ru(author_key: str | None) -> str:
     if not author_key:
         return ""
-    return _AUTHOR_DISPLAY_RU.get(author_key.lower(), author_key)
+    return _load_display_ru().get(author_key.lower(), author_key)
 
 
 def parse_title_from_filename(name: str) -> str:

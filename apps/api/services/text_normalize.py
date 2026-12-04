@@ -101,15 +101,10 @@ def author_key_from_text(text: str) -> str | None:
         return None
     raw = m.group(1).strip()
     low = raw.lower().replace("ё", "е")
-    mapping = {
-        "лермонтов": "Lermontov",
-        "пушкин": "Pushkin",
-        "толстой": "Tolstoy",
-        "гоголь": "Gogol",
-        "чехов": "Chekhov",
-        "достоевский": "Dostoevsky",
-    }
-    for ru, key in mapping.items():
+    from apps.api.services.author_catalog import text_banner_aliases
+
+    mapping = text_banner_aliases()
+    for ru, key in sorted(mapping.items(), key=lambda x: -len(x[0])):
         if ru in low:
             return key
     return None
@@ -127,12 +122,9 @@ def preferred_author_for_file(name: str, text: str) -> dict[str, Any]:
         if not a:
             return ""
         x = a.lower()
-        aliases = {
-            "chehov": "chekhov",
-            "chekhov": "chekhov",
-            "dostoevskiy": "dostoevsky",
-            "tolstoj": "tolstoy",
-        }
+        from apps.api.services.author_catalog import latin_normalize_map
+
+        aliases = latin_normalize_map()
         return aliases.get(x, x)
 
     mismatch = bool(file_auth and preferred and _canon(file_auth) != _canon(preferred))

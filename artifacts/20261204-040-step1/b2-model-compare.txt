@@ -1,0 +1,12 @@
+﻿=== fastagg ===
+{"ok":true,"roles":{"llm":{"state":"available","error":null,"model":"Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf","node":"a2c9126a-c9eb-4a7f-9438-5823822c9b6d","available":true,"effective_ctx":16384,"replacing":false},"embedding":{"state":"available","error":null,"model":"bge-m3-Q8_0.gguf","node":"a2c9126a-c9eb-4a7f-9438-5823822c9b6d","available":true,"replacing":false,"status":"up","node_id":"a2c9126a-c9eb-4a7f-9438-5823822c9b6d","port":18081,"embedding_model_id":"bge-m3-Q8_0","gguf":"bge-m3-Q8_0.gguf","quant":"Q8_0","dim":1024,"detail":"llama-server роли запущен","n_ctx":8192,"n_batch":8192,"n_ubatch":8192,"device":"gpu","placement":"cuda","placement_reason":"VRAM хватает рядом с LLM: по nvidia-smi свободно 14932 МиБ, резерв 512, другие роли 0, оценке нужно 1757 с запасом 256"},"reranker":{"state":"available","error":null,"model":"bge-reranker-v2-m3-Q8_0.gguf","node":"a2c9126a-c9eb-4a7f-9438-5823822c9b6d","available":true,"replacing":false,"status":"up","node_id":"a2c9126a-c9eb-4a7f-9438-5823822c9b6d","port":18082,"embedding_model_id":"bge-reranker-v2-m3-Q8_0","gguf":"bge-reranker-v2-m3-Q8_0.gguf","quant":"Q8_0","dim":null,"detail":"llama-server роли запущен","n_ctx":8192,"n_batch":8192,"n_ubatch":8192,"device":"gpu","placement":"cuda","placement_reason":"VRAM хватает рядом с LLM: по nvidia-smi свободно 14932 МиБ, резерв 512, другие роли 0, оценке нужно 1758 с запасом 256"}},"failover_budget_sec":90,"ports":{"dashboard":18090,"api":11435,"api_bind":"127.0.0.1","rpc":50160,"discovery":45221},"adapter":"Ethernet","recommendation":"При 503 RAG может временно вернуться к локальному Ollama (профиль compose ollama).","recovery":[{"event":"осиротевший процесс llama.cpp","action":"остановить процессы из каталога runtimes","result":"ok","detail":"остановлены процессы из runtimes","hint":null}],"replicas":[],"link":"lan","queue":{"active":0,"waiting":0,"limit":1,"max_waiting":8},"version":"0.6.0","fastagg_version":"0.6.0+24"}
+
+=== health.llm.model_ref ===
+Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf
+=== system.active_model ===
+active_model=Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf
+
+=== capabilities.roles.llm.model_ref ===
+Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf
+=== chat.model ===
+Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf

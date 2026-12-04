@@ -1,0 +1,17 @@
+# Lessons
+
+## L-31 (2026-12-04) — Upgrade password ≠ clean-install admin/admin
+
+При апгрейде `ADMIN_PASSWORD` из `config\rag.env` сохраняется. Подсказка UI «admin/admin» на апгрейд-инстансе вводит в заблуждение. Чистая установка — `admin`/`admin`.
+
+## L-30 (2026-12-04) — System active_model stale vs health
+
+`AppSetting active_model` / default `qwen3:8b` не равен живой модели fastagg. Подпись модели брать из capabilities / `live_llm_model_ref`.
+
+## L-14 — Model label must match generate
+
+Ответ чата и System должны показывать ту же модель, что вернул generate/health roles.
+
+## L-07 — CHANGELOG must track released minors
+
+Пропуск 0.3.0/0.3.1 в CHANGELOG при VERSION>0.2 ломает аудит. Писать разделы при bump VERSION.

@@ -1,3 +1,13 @@
+## 2026-12-04 — 0.4.0 step 1 (B1–B3, C3/R3, C4 prep)
+
+- VERSION → **0.4.0** (не выпущено). CHANGELOG: восстановлены `## 0.3.0` / `## 0.3.1`, добавлен `## 0.4.0`.
+- B2: `apps/api/services/live_model.py` — System/dispatcher/models/quality/graph labels из live fastagg.
+- B3: `configs/author_aliases.json` + `author_catalog.py`; `query_intent` / `text_normalize` читают конфиг.
+- R3/C3: `rediscover_fastagg_url()` в capabilities/discover (кандидаты host.docker.internal:11435…); без записи в rag.env. Авто-reprocess embedding уже в capabilities watcher.
+- C4: UI подсказка Graph + System reprocess → Rebuild. `GRAPH_AUTO_REBUILD` default не меняли.
+- docs/LESSONS.md создан (L-07/14/30/31). ROADMAP.md в репо отсутствует — статусы только здесь/CHANGELOG.
+- Артефакты: `artifacts/20261204-040-step1/`.
+
 ## 2026-12-03 — G-fix E2E + pipe-buffer follow-up
 
 - Setup `/SILENT` now always uses Install-Progress-Gui (not only interactive); ISCC path includes LocalAppData.

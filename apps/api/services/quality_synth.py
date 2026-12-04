@@ -97,8 +97,9 @@ def synthesize_for_new_docs(
 ) -> dict[str, Any]:
     """Create synthetic calibration items for docs that lack eval coverage."""
     eset = _ensure_set(db, tenant_id)
-    active = db.get(AppSetting, "active_model")
-    model = active.value if active else "qwen3:8b"
+    from apps.api.services.live_model import live_llm_model_ref
+
+    model = live_llm_model_ref(fallback="qwen3:8b")
     doc_ids = _docs_without_eval(db, tenant_id, limit)
     if not doc_ids:
         # still ensure some items exist: sample recent chunks

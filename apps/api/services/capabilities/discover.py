@@ -38,16 +38,86 @@ def _rewrite_loopback_for_container(url: str) -> str:
     return u
 
 
-def fastagg_base_url() -> str:
-    """Best LLM/embed HTTP base: reachable FASTAGG_URL, else OLLAMA_HOST, else compose ollama."""
+# In-memory rediscovery (never writes rag.env — zero-touch).
+_RESOLVED_FASTAGG: str | None = None
+_RESOLVED_AT: float = 0.0
+_RESOLVE_TTL_SEC = 30.0
+
+
+def _fastagg_candidates(configured: str) -> list[str]:
+    """Same order as Find-FastaggUrl -ForDocker, plus configured URL variants."""
+    fa = _rewrite_loopback_for_container(configured)
+    ordered = [
+        fa,
+        "http://host.docker.internal:11435",
+        "http://127.0.0.1:11435",
+        "http://localhost:11435",
+        "http://gateway.docker.internal:11435",
+    ]
+    out: list[str] = []
+    seen: set[str] = set()
+    for c in ordered:
+        c = (c or "").strip().rstrip("/")
+        if not c or c in seen:
+            continue
+        seen.add(c)
+        out.append(c)
+    return out
+
+
+def _probe_fastagg_base(base: str, *, timeout: float = 0.5) -> bool:
+    if not base:
+        return False
+    return (
+        _http_ok(f"{base}/api/health", timeout=timeout)
+        or _http_ok(f"{base}/fastagg/health", timeout=timeout)
+        or _http_ok(f"{base}/api/tags", timeout=timeout)
+    )
+
+
+def rediscover_fastagg_url(*, force: bool = False) -> str:
+    """
+    Find a reachable fastagg URL without editing rag.env.
+    Prefers configured FASTAGG_URL; on failure walks known candidates.
+    """
+    global _RESOLVED_FASTAGG, _RESOLVED_AT
+    now = time.time()
+    if (
+        not force
+        and _RESOLVED_FASTAGG
+        and (now - _RESOLVED_AT) < _RESOLVE_TTL_SEC
+        and _probe_fastagg_base(_RESOLVED_FASTAGG, timeout=0.35)
+    ):
+        return _RESOLVED_FASTAGG
+
     settings = get_settings()
-    fa = _rewrite_loopback_for_container(getattr(settings, "fastagg_url", None) or "")
+    configured = (getattr(settings, "fastagg_url", None) or "").strip()
+    for cand in _fastagg_candidates(configured):
+        if _probe_fastagg_base(cand, timeout=0.5):
+            if cand != _RESOLVED_FASTAGG:
+                log.info(
+                    "fastagg_rediscovered",
+                    configured=configured or None,
+                    resolved=cand,
+                    rewritten=(cand != configured),
+                )
+            _RESOLVED_FASTAGG = cand
+            _RESOLVED_AT = now
+            return cand
+    _RESOLVED_FASTAGG = _rewrite_loopback_for_container(configured) or ""
+    _RESOLVED_AT = now
+    return _RESOLVED_FASTAGG
+
+
+def fastagg_base_url() -> str:
+    """Best LLM/embed HTTP base: rediscovered FASTAGG, else OLLAMA_HOST, else compose ollama."""
+    settings = get_settings()
+    fa = rediscover_fastagg_url()
     oh = _rewrite_loopback_for_container(settings.ollama_host or "")
-    # Prefer fastagg URL; do not treat compose ollama as default when FASTAGG_URL is set.
     for candidate in (fa, oh, _COMPOSE_OLLAMA_URL if not fa else ""):
         if not candidate:
             continue
-        if _http_ok(f"{candidate}/api/tags", timeout=0.4):
+        if _http_ok(f"{candidate}/api/tags", timeout=0.4) or _probe_fastagg_base(candidate, timeout=0.4):
             return candidate
     return fa or oh or ""
 
@@ -115,17 +185,14 @@ def resolve_llm_backend_status(*, timeout: float = 0.8) -> dict[str, Any]:
     configured = probe_configured_llm_host(timeout=timeout)
     ollama_up = probe_compose_ollama(timeout=timeout)
 
-    fastagg_url = (getattr(settings, "fastagg_url", None) or "").rstrip("/")
     ollama_host = (settings.ollama_host or "").rstrip("/")
-    fa_candidate = fastagg_url or (ollama_host if _looks_like_fastagg_url(ollama_host) else "")
+    fa_candidate = rediscover_fastagg_url(force=False) or (
+        ollama_host if _looks_like_fastagg_url(ollama_host) else ""
+    )
 
     fa_up = False
     if fa_candidate:
-        fa_up = _http_ok(f"{fa_candidate}/api/health", timeout=timeout) or _http_ok(
-            f"{fa_candidate}/fastagg/health", timeout=timeout
-        )
-        if not fa_up and _looks_like_fastagg_url(fa_candidate):
-            fa_up = _http_ok(f"{fa_candidate}/api/tags", timeout=timeout)
+        fa_up = _probe_fastagg_base(fa_candidate, timeout=timeout)
 
     warnings: list[str] = []
     hints: list[str] = []

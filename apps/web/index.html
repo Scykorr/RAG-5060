@@ -13,7 +13,7 @@
       <div class="login-card">
         <div class="brand">RAG5060</div>
         <h1>Локальный RAG</h1>
-        <p class="muted">Работает offline на этом ПК. Адрес UI: http://127.0.0.1:18080 · логин admin / admin</p>
+        <p class="muted">Работает offline на этом ПК. Чистая установка: admin / admin. После апгрейда — пароль из прежней установки (см. config\admin-password.txt).</p>
         <div class="login-ready" id="login-ready-box">
           <div class="login-ready-row">
             <span class="login-ready-label">Готовность сервера</span>
@@ -178,6 +178,7 @@
         </section>
 
         <section id="panel-graph" class="panel hidden">
+          <p class="muted" id="graph-order-hint" style="margin:0 0 0.75rem">Порядок: сначала дождитесь пересчёта эмбеддингов (System → «Пересчитать эмбеддинги» / авто), затем нажмите ↻ Rebuild. Пока векторы не готовы, граф тем будет пустым. Авто-Rebuild по умолчанию выключен.</p>
           <div id="graph-stage" class="graph-stage">
             <div class="graph-topbar">
               <nav id="graph-crumbs" class="graph-crumbs" aria-label="Навигация графа"></nav>
@@ -251,7 +252,7 @@
           </div>
           <div class="card" style="margin-top:1rem" id="reprocess-card">
             <strong>Пересчёт индекса</strong>
-            <p class="muted" style="margin:0.35rem 0 0.6rem">Без повторной загрузки файлов. Нужно, когда в агрегаторе появился/сменился embedding.</p>
+            <p class="muted" style="margin:0.35rem 0 0.6rem">Без повторной загрузки файлов. Нужно, когда в агрегаторе появился/сменился embedding. После готовности эмбеддингов откройте «Граф» и нажмите ↻ Rebuild (порядок: reprocess → Rebuild).</p>
             <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center">
               <button class="btn primary" type="button" id="btn-reprocess-embeddings" title="POST /api/reprocess?scope=embeddings&amp;where=all">Пересчитать эмбеддинги</button>
               <button class="btn ghost" type="button" id="btn-reprocess-refresh">Статус</button>

@@ -27,6 +27,7 @@ COPY pyproject.toml README.md VERSION ./
 COPY apps ./apps
 COPY modules ./modules
 COPY rag ./rag
+COPY configs ./configs
 
 EXPOSE 8000
 CMD ["uvicorn", "apps.api.main:app", "--host", "0.0.0.0", "--port", "8000"]

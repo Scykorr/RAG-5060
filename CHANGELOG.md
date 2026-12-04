@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.4.0 — в работе, не выпущено
+
+- B1: восстановлены записи CHANGELOG для 0.3.0 / 0.3.1.
+- B2: подпись модели = живая модель fastagg (capabilities), не stale `qwen3:8b` в System.
+- B3: алиасы авторов вынесены в `configs/author_aliases.json`.
+- R3/C3: повторное обнаружение fastagg в API без правки `rag.env`; авто-reprocess при появлении embedding (capabilities watcher).
+- C4: подсказка в UI — порядок reprocess эмбеддингов → Rebuild графа.
+
+## 0.3.1 — G-fix + zero-touch admin + reprocess UI
+
+- G-fix: Install-Progress-Gui больше не зависает на null StandardOutput (`f3d385d`); без stdout-redirect / pipe stall (`520b5af`).
+- Install-Stack: локальный API-образ раньше pull GHCR; Wait-RagHealthy после GUI (`6e92db3`).
+- Zero-touch пароль: чистая установка `admin`/`admin`; апгрейд сохраняет `ADMIN_PASSWORD` из `config\rag.env` (`972f573`).
+- System UI: «Пересчитать эмбеддинги» без повторной загрузки файлов (`1211ead`).
+- VERSION 0.3.1; публичный GHCR-тег / GitHub Release для 0.3.1 — не публиковались (локальная сборка).
+
+## 0.3.0 — L1j–L1l Windows Setup + zero-touch online update
+
+- Inno Setup / Setup.exe, SystemCheck GUI, Install-Stack + Progress GUI, UpdateWatch.
+- Секреты: RNG ADMIN/POSTGRES/SESSION; reuse на upgrade; `config\admin-password.txt`.
+- Chat model из fastagg `llm_model_ref` (вместо stale default).
+- Compose overlays, health/discovery fastagg → ollama → none.
+- Backups → `{Root}\backups\`; UI System «Обновления».
+
 ## 0.2.0 — L1i Windows Setup.exe
 
 - Inno Setup installer (`packaging/rag5060.iss`) with root layout under user-chosen folder.

@@ -23,6 +23,7 @@ from uuid import UUID
 from apps.api.services import graph_index_cache as gcache
 from apps.api.services import graph_louvain
 from apps.api.services import graph_topic_labels as labels
+from apps.api.services.live_model import live_llm_model_ref
 
 _ROOT = Path(__file__).resolve().parents[3]
 _PARAMS_PATH = _ROOT / "configs" / "graph_topics.json"
@@ -65,7 +66,7 @@ _DEFAULTS: dict[str, Any] = {
     "max_passes": 16,
     "max_levels": 6,
     "llm": True,
-    "llm_model": "qwen3:8b",
+    "llm_model": "",  # filled from live fastagg model at runtime
     "node_limit_default": 1500,
     "node_limit_max": 3000,
     "label_terms": 3,
@@ -1532,7 +1533,7 @@ def _decorate(
             snippets = _label_snippets(topic["central_works"], label_terms, works)
             grounded = gtq.maybe_llm_label_grounded(
                 enabled=bool(params.get("llm")),
-                model=str(params.get("llm_model") or "qwen3:8b"),
+                model=str(params.get("llm_model") or live_llm_model_ref(fallback="qwen3:8b")),
                 terms=term_names[:15],
                 titles=titles,
                 lang=maj_lang,
@@ -1640,7 +1641,7 @@ def _decorate(
             snippets = _label_snippets(theme["central_works"], label_terms, works)
             grounded = gtq.maybe_llm_label_grounded(
                 enabled=bool(params.get("llm")),
-                model=str(params.get("llm_model") or "qwen3:8b"),
+                model=str(params.get("llm_model") or live_llm_model_ref(fallback="qwen3:8b")),
                 terms=term_names[:15],
                 titles=titles,
                 lang=maj_lang,

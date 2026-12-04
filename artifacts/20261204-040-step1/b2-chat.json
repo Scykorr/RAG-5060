@@ -1,0 +1,70 @@
+﻿{
+    "session_id":  "00034c6d-cbaa-4641-8ae8-0feb54c000c8",
+    "title":  "Сколько произведений Чехова в базе?",
+    "outcome":  "answer",
+    "status":  "answer",
+    "answer":  "В базе сейчас 5 произведений Чехова.\nНазвания:\n1. Человек в футляре\n2. Дама с собачкой\n3. Хамелеон\n4. Смерть чиновника\n5. Толстый и тонкий",
+    "citations":  [
+                      {
+                          "document_id":  "68492e65-9758-4e71-961b-93db10778956",
+                          "version_id":  null,
+                          "chunk_id":  null,
+                          "page":  null,
+                          "section":  "Человек в футляре"
+                      },
+                      {
+                          "document_id":  "439da9ed-d4ab-44b9-b22b-3cfd0ca513dc",
+                          "version_id":  null,
+                          "chunk_id":  null,
+                          "page":  null,
+                          "section":  "Дама с собачкой"
+                      },
+                      {
+                          "document_id":  "801fd5a6-0675-4983-bbdc-3c61c8946a02",
+                          "version_id":  null,
+                          "chunk_id":  null,
+                          "page":  null,
+                          "section":  "Хамелеон"
+                      },
+                      {
+                          "document_id":  "69180df3-8fae-4ac7-ae46-26ede124664e",
+                          "version_id":  null,
+                          "chunk_id":  null,
+                          "page":  null,
+                          "section":  "Смерть чиновника"
+                      },
+                      {
+                          "document_id":  "8f7c06a6-09d7-4ac7-a610-3c93a0d8b044",
+                          "version_id":  null,
+                          "chunk_id":  null,
+                          "page":  null,
+                          "section":  "Толстый и тонкий"
+                      }
+                  ],
+    "model":  "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
+    "message_id":  "3e159a89-a7c4-4aea-87d5-7b7b938d5389",
+    "intent":  {
+                   "intent":  "catalog",
+                   "author_ru":  "чехова",
+                   "author_key":  "Chekhov",
+                   "title":  null,
+                   "work_stem":  null,
+                   "work_stems":  [
+
+                                  ],
+                   "work_keys":  [
+
+                                 ],
+                   "missing_work":  false,
+                   "nearest_works":  [
+
+                                     ],
+                   "want_ending":  false,
+                   "want_titles":  true,
+                   "want_count":  true,
+                   "confidence":  0.9,
+                   "notes":  [
+                                 "catalog_by_author"
+                             ]
+               }
+}
