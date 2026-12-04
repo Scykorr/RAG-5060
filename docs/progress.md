@@ -1,3 +1,9 @@
+## 2026-12-04 — 0.4.0 step 3 (partial: Q5 BM25 + F3 helper)
+
+- Q5: `LEXICAL_RANKER=bm25` (default) — stdlib Okapi-like scan in `retrieval.py`; toggle `fts` for legacy.
+- F3: `chat_memory.compress_history` helper (wire into multi-turn generate — follow-up).
+- Q6–Q9 / full F3 / quality re-measure vs baseline — **not finished** this session.
+
 ## 2026-12-04 — 0.4.0 step 2 (B5 auto eval + F5 baseline)
 
 - `quality_synth`: fastagg adapter, `method=auto`, limit≈40, progress API, templates JSON/CSV, delete-on-doc-remove.

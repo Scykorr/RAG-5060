@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 import uuid
 from typing import Any
@@ -141,6 +142,49 @@ def _base_chunk_query(
     return q
 
 
+def _bm25_rank_scanned(
+    chunks: list[Any],
+    question: str,
+    *,
+    limit: int,
+    k1: float = 1.2,
+    b: float = 0.75,
+) -> list[uuid.UUID]:
+    """Stdlib BM25-like rank over an in-memory chunk scan (no new deps / no PG extension)."""
+    terms = [
+        _norm_ru(t)
+        for t in re.findall(r"[\wа-яА-ЯёЁ]{3,}", question or "", flags=re.UNICODE)
+        if _norm_ru(t) not in _STOP and len(t) >= 3
+    ]
+    if not terms or not chunks:
+        return []
+    docs = [(_norm_ru(getattr(ch, "text", None) or ""), ch.id) for ch in chunks]
+    N = len(docs)
+    avgdl = sum(max(1, len(t.split())) for t, _ in docs) / max(1, N)
+    df: dict[str, int] = {}
+    for text_l, _ in docs:
+        seen = set(terms)
+        for term in seen:
+            if term in text_l:
+                df[term] = df.get(term, 0) + 1
+    scored: list[tuple[float, uuid.UUID]] = []
+    for text_l, cid in docs:
+        dl = max(1, len(text_l.split()))
+        score = 0.0
+        for term in terms:
+            if term not in text_l:
+                continue
+            tf = text_l.count(term)
+            n_q = df.get(term, 0) or 1
+            idf = math.log(1.0 + (N - n_q + 0.5) / (n_q + 0.5))
+            denom = tf + k1 * (1.0 - b + b * dl / avgdl)
+            score += idf * (tf * (k1 + 1.0)) / max(1e-9, denom)
+        if score > 0:
+            scored.append((score, cid))
+    scored.sort(key=lambda x: x[0], reverse=True)
+    return [cid for _, cid in scored[: max(10, limit * 4)]]
+
+
 def lexical_rank_ids(
     db: Session,
     tenant_id,
@@ -151,11 +195,33 @@ def lexical_rank_ids(
     filename_prefix: str = "",
     name_contains: str | None = None,
     title_contains: str | None = None,
+    ranker: str | None = None,
 ) -> list[uuid.UUID]:
-    """PostgreSQL FTS (simple) with ILIKE fallback — not claiming BM25."""
+    """Lexical leg: `bm25` (default) in-memory or legacy PostgreSQL FTS (`fts`)."""
 
     focus = question or ""
-    # Try FTS ranking in SQL
+    mode = (ranker or "").strip().lower()
+    if not mode:
+        try:
+            from apps.api.settings import get_settings
+
+            mode = (getattr(get_settings(), "lexical_ranker", None) or "bm25").strip().lower()
+        except Exception:  # noqa: BLE001
+            mode = "bm25"
+
+    if mode in {"bm25", "okapi"}:
+        q = _base_chunk_query(
+            db,
+            tenant_id,
+            filename_prefix=filename_prefix,
+            name_contains=name_contains,
+            title_contains=title_contains,
+        ).limit(max(50, min(5000, int(scan))))
+        ids = _bm25_rank_scanned(list(q), focus, limit=limit)
+        if ids:
+            return ids
+
+    # Legacy FTS ranking in SQL
     try:
         prefixes = [p.strip() for p in (filename_prefix or "").split(",") if p.strip()]
         sql = """

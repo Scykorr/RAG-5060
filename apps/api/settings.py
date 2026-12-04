@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     offline_mode: bool = Field(default=True, validation_alias="OFFLINE_MODE")
     # Connectivity index: after ingestion mark stale; rebuild only if true (else POST /index/rebuild).
     graph_auto_rebuild: bool = Field(default=False, validation_alias="GRAPH_AUTO_REBUILD")
+    # Lexical leg: bm25 (stdlib Okapi-like scan) or legacy fts (Postgres ts_rank).
+    lexical_ranker: str = Field(default="bm25", validation_alias="LEXICAL_RANKER")
 
     @property
     def database_url_sync(self) -> str:
