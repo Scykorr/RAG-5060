@@ -1,0 +1,1791 @@
+{
+  "eval_set_id": "ff094aaf-046b-4aba-85bc-0ee4faabfac4",
+  "total": 105,
+  "items": [
+    {
+      "id": "97b9dc89-4277-4332-a9f9-bb5d97b90d63",
+      "question": "Что утверждается во фрагменте?",
+      "gold_answers": [
+        {
+          "text": "E2E Probe One\r\nThe secret river stone is called VERMILION_QUARTZ.",
+          "chunk_id": "479b8adc-2358-4e4b-a090-5bbf1534258a",
+          "chunk_ids": [
+            "479b8adc-2358-4e4b-a090-5bbf1534258a"
+          ],
+          "document_id": "47ec1923-f9fd-407f-9d20-4fe5d9219994"
+        }
+      ],
+      "document_id": "47ec1923-f9fd-407f-9d20-4fe5d9219994",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "0f53d23b-4156-4dd6-b6a6-12c53311e70c",
+      "question": "Что утверждается во фрагменте?",
+      "gold_answers": [
+        {
+          "text": "E2E Probe Two\r\nThe lighthouse keeper logged AMBER_SIGNAL on Tuesday.",
+          "chunk_id": "1eb2f331-6c1c-45b2-886d-997b827562bc",
+          "chunk_ids": [
+            "1eb2f331-6c1c-45b2-886d-997b827562bc"
+          ],
+          "document_id": "b543b639-3b2d-4ae0-be0f-24379616419d"
+        }
+      ],
+      "document_id": "b543b639-3b2d-4ae0-be0f-24379616419d",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "408198a6-1d7d-4911-bde9-63a4e57d1e75",
+      "question": "Что утверждается во фрагменте?",
+      "gold_answers": [
+        {
+          "text": "E2E Probe Three\r\nThe archive shelf holds COBALT_LEDGER volume seven.",
+          "chunk_id": "bbff1f4f-c6bd-4330-8c7d-d1b9175a0443",
+          "chunk_ids": [
+            "bbff1f4f-c6bd-4330-8c7d-d1b9175a0443"
+          ],
+          "document_id": "2f348b8d-b623-415f-a4b1-500efd5becf0"
+        }
+      ],
+      "document_id": "2f348b8d-b623-415f-a4b1-500efd5becf0",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "1fafe3b0-63c4-4d58-8822-cf762f5631cb",
+      "question": "Что утверждается во фрагменте?",
+      "gold_answers": [
+        {
+          "text": "# Marker: this directory is preserved on uninstall unless the \"remove data\" task is selected.",
+          "chunk_id": "74e6a84c-9aea-4d29-92ab-27856d7dabff",
+          "chunk_ids": [
+            "74e6a84c-9aea-4d29-92ab-27856d7dabff"
+          ],
+          "document_id": "c2361733-508b-446f-b913-80824839cb6e"
+        }
+      ],
+      "document_id": "c2361733-508b-446f-b913-80824839cb6e",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "9758dbfb-ce75-43fe-a61c-d3cb088529b6",
+      "question": "Что утверждается во фрагменте?",
+      "gold_answers": [
+        {
+          "text": "шая пить кофей, вынимала из печи только что испеченные хлебы.",
+          "chunk_id": "3fe1a230-e253-4254-9a6e-abac10f7530d",
+          "chunk_ids": [
+            "3fe1a230-e253-4254-9a6e-abac10f7530d"
+          ],
+          "document_id": "5b72426e-714d-431d-b831-9c4f2f01c50b"
+        }
+      ],
+      "document_id": "5b72426e-714d-431d-b831-9c4f2f01c50b",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "48369a0b-a704-4363-aea7-b0f8cf9a16e1",
+      "question": "Что утверждается во фрагменте?",
+      "gold_answers": [
+        {
+          "text": "ку своем, видя, как много в человеке бесчеловечья, как много скрыто свирепой грубости в утонченной, образованной светскости, и, боже!",
+          "chunk_id": "4967962d-9050-460d-8f9d-04c79f4ba3f1",
+          "chunk_ids": [
+            "4967962d-9050-460d-8f9d-04c79f4ba3f1"
+          ],
+          "document_id": "c4d1f49b-654b-435e-991d-02e375c458bb"
+        }
+      ],
+      "document_id": "c4d1f49b-654b-435e-991d-02e375c458bb",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "74b51c44-68b2-415e-82ac-d19f4aeb393c",
+      "question": "Что утверждается во фрагменте?",
+      "gold_answers": [
+        {
+          "text": "он,\r\nповорачивая их, — какие же длинные на вас свитки!",
+          "chunk_id": "c48d8edd-e57c-40be-897f-18332f02a81c",
+          "chunk_ids": [
+            "c48d8edd-e57c-40be-897f-18332f02a81c"
+          ],
+          "document_id": "4b6c95e5-5aa0-4e9c-aec5-62bfdd5a6b67"
+        }
+      ],
+      "document_id": "4b6c95e5-5aa0-4e9c-aec5-62bfdd5a6b67",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "5e3eb820-b23c-41d7-b82c-a62ab63020ba",
+      "question": "Что утверждается во фрагменте?",
+      "gold_answers": [
+        {
+          "text": "ко-высоко золотая бахрома снегов, а внизу Арагва, обнявшись с другой безыменной речкой, шумно вырывающейся из черного, полного мглою ущелья, тянется серебряною ",
+          "chunk_id": "3258fb83-afd4-45b5-b6af-67d02a17c2b3",
+          "chunk_ids": [
+            "3258fb83-afd4-45b5-b6af-67d02a17c2b3"
+          ],
+          "document_id": "8730c8b7-8187-40b0-a19a-be6f115a6fc5"
+        }
+      ],
+      "document_id": "8730c8b7-8187-40b0-a19a-be6f115a6fc5",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "5d0e883a-e35a-4d73-9fad-de2c83841921",
+      "question": "Что утверждается во фрагменте?",
+      "gold_answers": [
+        {
+          "text": "ь мы пойдем ломить стеною,\r\nУжь постоим мы головою\n\nДва дня мы были в перестрелке.",
+          "chunk_id": "98653373-269c-4369-8f36-45997521a784",
+          "chunk_ids": [
+            "98653373-269c-4369-8f36-45997521a784"
+          ],
+          "document_id": "3aad600d-0d20-460d-8050-238256a65914"
+        }
+      ],
+      "document_id": "3aad600d-0d20-460d-8050-238256a65914",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "898e280d-c548-4fe9-bb6e-f08f33694421",
+      "question": "Что утверждается во фрагменте?",
+      "gold_answers": [
+        {
+          "text": "Заставка: худ.",
+          "chunk_id": "e7b5124a-03b9-4fbd-b090-34dc793b15f6",
+          "chunk_ids": [
+            "e7b5124a-03b9-4fbd-b090-34dc793b15f6"
+          ],
+          "document_id": "20e45b0a-66d5-42dd-b6f8-9f44f66b5e15"
+        }
+      ],
+      "document_id": "20e45b0a-66d5-42dd-b6f8-9f44f66b5e15",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "ecd509e4-3b07-4804-a0ca-bf878d401ffc",
+      "question": "Что утверждается во фрагменте?",
+      "gold_answers": [
+        {
+          "text": "веком век бежал,\r\nКак за минутою минута,\r\nОднообразной чередой.",
+          "chunk_id": "527183ba-8844-40ca-8b0b-c2bce903c04e",
+          "chunk_ids": [
+            "527183ba-8844-40ca-8b0b-c2bce903c04e"
+          ],
+          "document_id": "82ac1378-4043-4af3-8e83-7b4d14d84018"
+        }
+      ],
+      "document_id": "82ac1378-4043-4af3-8e83-7b4d14d84018",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "c1b4ca0e-66c3-4ae5-b0fb-277504bb79c0",
+      "question": "Что утверждается во фрагменте?",
+      "gold_answers": [
+        {
+          "text": "казал старый майор,&nbsp;— ведь никто из вас не был свидетелем тех странных случаев, которыми подтверждаете свои мнения?",
+          "chunk_id": "1a4fcf01-dea9-4798-bea7-4710770b884f",
+          "chunk_ids": [
+            "1a4fcf01-dea9-4798-bea7-4710770b884f"
+          ],
+          "document_id": "309d4cbf-79bd-470f-8ef9-62fb13b3304f"
+        }
+      ],
+      "document_id": "309d4cbf-79bd-470f-8ef9-62fb13b3304f",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "41801190-2037-4ada-8daa-28301ba2ee1e",
+      "question": "Что утверждается во фрагменте?",
+      "gold_answers": [
+        {
+          "text": "# И скучно и грустно\r\n# Автор: Лермонтов\r\n# Год: 1840\r\n# Жанр: лирика\r\n# Источник: Wikisource\n\n[H] ИПСС 1914 (ДО)\n\nВпервые в «Литературной газете», 1840, 20 янв",
+          "chunk_id": "338ad9ff-ea52-471f-814b-484b2637211c",
+          "chunk_ids": [
+            "338ad9ff-ea52-471f-814b-484b2637211c"
+          ],
+          "document_id": "44589218-54a0-4605-a023-db646b47934c"
+        }
+      ],
+      "document_id": "44589218-54a0-4605-a023-db646b47934c",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "9260a1f6-dd31-4924-a14b-ce9cf8db7b1e",
+      "question": "Что утверждается во фрагменте?",
+      "gold_answers": [
+        {
+          "text": "в&nbsp;журнале .",
+          "chunk_id": "d2a3ae71-1367-4d37-87c4-56dae3abe60e",
+          "chunk_ids": [
+            "d2a3ae71-1367-4d37-87c4-56dae3abe60e"
+          ],
+          "document_id": "4ea945f1-d349-47e4-871b-ad92d13a1207"
+        }
+      ],
+      "document_id": "4ea945f1-d349-47e4-871b-ad92d13a1207",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "0ff9271f-80d7-443e-95b4-483b0ef185a7",
+      "question": "Что утверждается во фрагменте?",
+      "gold_answers": [
+        {
+          "text": "це ярко, небо сине&nbsp;— чего бы, кажется, больше?&nbsp;— зачем тут страсти, желания, сожаления?..",
+          "chunk_id": "2621ddcb-0ea8-4abd-b531-b597b6930be3",
+          "chunk_ids": [
+            "2621ddcb-0ea8-4abd-b531-b597b6930be3"
+          ],
+          "document_id": "f4599af6-bc90-4e0a-8f53-89d4ba8141f8"
+        }
+      ],
+      "document_id": "f4599af6-bc90-4e0a-8f53-89d4ba8141f8",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "3f86d177-225a-4a17-806a-022a4d88b646",
+      "question": "Что утверждается во фрагменте?",
+      "gold_answers": [
+        {
+          "text": "СПб., 1840, стр.",
+          "chunk_id": "a9c22ac7-5cb6-4e77-9c03-dbaaeafac786",
+          "chunk_ids": [
+            "a9c22ac7-5cb6-4e77-9c03-dbaaeafac786"
+          ],
+          "document_id": "46ee87ec-bd7c-4fde-9c47-c54407b411d1"
+        }
+      ],
+      "document_id": "46ee87ec-bd7c-4fde-9c47-c54407b411d1",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "d48cfbdc-c4ad-4f33-bf9a-66c5fbb2b4ad",
+      "question": "Что утверждается во фрагменте?",
+      "gold_answers": [
+        {
+          "text": "етлое будущее (Чернышевский Н.",
+          "chunk_id": "3de48b0f-5848-45e9-bf4b-2853cbc3a1fb",
+          "chunk_ids": [
+            "3de48b0f-5848-45e9-bf4b-2853cbc3a1fb"
+          ],
+          "document_id": "dc33f703-3ea4-4d7c-976d-239ef177850a"
+        }
+      ],
+      "document_id": "dc33f703-3ea4-4d7c-976d-239ef177850a",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "3e8aec56-64f9-402f-8be3-6fb469d69ba1",
+      "question": "Что утверждается во фрагменте?",
+      "gold_answers": [
+        {
+          "text": "де останавливаются все проезжие и где между тем некому велеть зажарить фазана и сварить щей, ибо три инвалида, которым она поручена, так глупы или так пьяны, чт",
+          "chunk_id": "25c82bdc-5c6f-4990-b930-c135d775ba0e",
+          "chunk_ids": [
+            "25c82bdc-5c6f-4990-b930-c135d775ba0e"
+          ],
+          "document_id": "17f8164a-654a-425a-8b83-59891863b7ef"
+        }
+      ],
+      "document_id": "17f8164a-654a-425a-8b83-59891863b7ef",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "ad52c80d-9717-44a8-8b0c-238ec7ac2a6e",
+      "question": "Что утверждается во фрагменте?",
+      "gold_answers": [
+        {
+          "text": "викитеки.''\n\n[H] ПСС 1989 (СО)\n\n[H] Примечания\r\n375.",
+          "chunk_id": "c24d8b40-374e-4b04-bcf5-1db3aa10e9fa",
+          "chunk_ids": [
+            "c24d8b40-374e-4b04-bcf5-1db3aa10e9fa"
+          ],
+          "document_id": "e17930f0-bc0f-493c-83ee-53615d2de4ae"
+        }
+      ],
+      "document_id": "e17930f0-bc0f-493c-83ee-53615d2de4ae",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "dfd7f8fd-9669-4dbe-a633-ffb07dd70c6a",
+      "question": "Что утверждается во фрагменте?",
+      "gold_answers": [
+        {
+          "text": "царь, в такой-то год,\r\nВручал России свой народ.",
+          "chunk_id": "0fdccc68-a43c-46a3-8e4f-98bc817f44e4",
+          "chunk_ids": [
+            "0fdccc68-a43c-46a3-8e4f-98bc817f44e4"
+          ],
+          "document_id": "c3a99f18-e50e-4ce5-97ce-77703e070581"
+        }
+      ],
+      "document_id": "c3a99f18-e50e-4ce5-97ce-77703e070581",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "eea4abf8-cb94-4d9d-929f-3c6f7f71095e",
+      "question": "Что утверждается во фрагменте?",
+      "gold_answers": [
+        {
+          "text": "ы XV главы I поэмы А.",
+          "chunk_id": "30649bde-ce80-4848-a699-8b0888da0357",
+          "chunk_ids": [
+            "30649bde-ce80-4848-a699-8b0888da0357"
+          ],
+          "document_id": "e03010f5-5c5c-4a96-983b-af4dede38777"
+        }
+      ],
+      "document_id": "e03010f5-5c5c-4a96-983b-af4dede38777",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "fc625a44-9190-4845-99f1-919e970e5758",
+      "question": "Что утверждается во фрагменте?",
+      "gold_answers": [
+        {
+          "text": "Միխայիլ Լերմոնտով)\r\npl:Prorok (Lermontow, przekł.",
+          "chunk_id": "ebc4eb06-b46b-404c-810f-8f6eb6fea825",
+          "chunk_ids": [
+            "ebc4eb06-b46b-404c-810f-8f6eb6fea825"
+          ],
+          "document_id": "b5a80603-312f-47e2-909c-f2d82146d89b"
+        }
+      ],
+      "document_id": "b5a80603-312f-47e2-909c-f2d82146d89b",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "b1a6759e-99f0-436a-8174-4224de795e9c",
+      "question": "Что утверждается во фрагменте?",
+      "gold_answers": [
+        {
+          "text": "ью!..») // Собране сочиненй в 4 т., 1979.",
+          "chunk_id": "945070f9-7a18-4c45-a042-1431722db8f2",
+          "chunk_ids": [
+            "945070f9-7a18-4c45-a042-1431722db8f2"
+          ],
+          "document_id": "b9e2f24f-3fe2-47d6-bab5-2297d080aefd"
+        }
+      ],
+      "document_id": "b9e2f24f-3fe2-47d6-bab5-2297d080aefd",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "41cff304-0ff6-4b01-a32b-3fe504283b0a",
+      "question": "Что утверждается во фрагменте?",
+      "gold_answers": [
+        {
+          "text": "ным \r\nпроизводным произведением\r\n, или создано в соавторстве, то срок действия исключительного авторского права истёк для всех авторов оригинала и перевода.",
+          "chunk_id": "de8fd32d-e3c7-4935-bd20-17fe1d2eb5c7",
+          "chunk_ids": [
+            "de8fd32d-e3c7-4935-bd20-17fe1d2eb5c7"
+          ],
+          "document_id": "15860b29-6d35-46fc-af5c-b3e67fb90b23"
+        }
+      ],
+      "document_id": "15860b29-6d35-46fc-af5c-b3e67fb90b23",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "24e531fd-747a-4061-9fb1-529a6df86a17",
+      "question": "Что утверждается во фрагменте?",
+      "gold_answers": [
+        {
+          "text": "нали\r\nЕго свободный, смелый дар\r\nИ для потехи раздували\r\nЧуть затаившийся пожар?",
+          "chunk_id": "2e704e02-7b8f-4350-af53-9b9576dd10ae",
+          "chunk_ids": [
+            "2e704e02-7b8f-4350-af53-9b9576dd10ae"
+          ],
+          "document_id": "e073ecd5-ae4f-4a2f-be26-a838b9913d8c"
+        }
+      ],
+      "document_id": "e073ecd5-ae4f-4a2f-be26-a838b9913d8c",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "1f206dae-6f6e-4fa5-9e2e-d4df7acb249f",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Тамань\r\n# Автор: Лермонтов\r\n# Год: 1840\r\n# Жанр: повесть\r\n# Источник: Wikisource\n# Тамань\r\n# Автор: Лермонтов\r\n# Год:",
+          "chunk_id": "8f596631-0869-49f5-bf0c-844a55cda904",
+          "chunk_ids": [
+            "8f596631-0869-49f5-bf0c-844a55cda904"
+          ],
+          "document_id": "8e06041d-29f6-4672-8369-19b83e838218"
+        }
+      ],
+      "document_id": "8e06041d-29f6-4672-8369-19b83e838218",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "f14f454e-236f-40c0-bfca-591e918a4df6",
+      "question": "В каком году была датирована баллада «Три пальмы» по сборнику?",
+      "gold_answers": [
+        {
+          "text": "Датируется по сборнику 1840 года",
+          "chunk_id": "857ba4b9-6113-4070-a2cf-97b8304e5a29",
+          "chunk_ids": [
+            "857ba4b9-6113-4070-a2cf-97b8304e5a29"
+          ],
+          "document_id": "1a016339-a893-4177-9ddf-be27a9cd5c94"
+        }
+      ],
+      "document_id": "1a016339-a893-4177-9ddf-be27a9cd5c94",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "dceed7be-2b11-4886-ba72-24400b5533ac",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Тучи\r\n# Автор: Лермонтов\r\n# Год: 1840\r\n# Жанр: лирика\r\n# Источник: Wikisource\n\n[H] ПСС 1989 (СО)\n\n[H] Примечания\r\n396.",
+          "chunk_id": "227f34be-8beb-43a1-ae58-efa3424d9073",
+          "chunk_ids": [
+            "227f34be-8beb-43a1-ae58-efa3424d9073"
+          ],
+          "document_id": "c5aeec6c-2998-46b0-b400-84deafc1feb5"
+        }
+      ],
+      "document_id": "c5aeec6c-2998-46b0-b400-84deafc1feb5",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "b257ee99-2577-4bf9-9f2a-e5e01bde4c7b",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Утёс\r\n# Автор: Лермонтов\r\n# Год: 1841\r\n# Жанр: лирика\r\n# Источник: Wikisource\n\n[H] ПСС 1989 (СО)\n\n[H] Примечания\r\n412.",
+          "chunk_id": "083f4c18-06d8-4ab2-ba92-623267d63c07",
+          "chunk_ids": [
+            "083f4c18-06d8-4ab2-ba92-623267d63c07"
+          ],
+          "document_id": "b405f550-29bc-468c-8967-55d509930ff9"
+        }
+      ],
+      "document_id": "b405f550-29bc-468c-8967-55d509930ff9",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "919f48c1-5a90-44c1-870b-8bfe3394b3ae",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Валерик\r\n# Автор: Лермонтов\r\n# Год: 1840\r\n# Жанр: лирика\r\n# Источник: Wikisource\n\n[H] ИПСС 1914 (ДО)\n\nВалерик («Я к ва",
+          "chunk_id": "abac57a6-2c23-4758-a2a9-ac931f5c41b5",
+          "chunk_ids": [
+            "abac57a6-2c23-4758-a2a9-ac931f5c41b5"
+          ],
+          "document_id": "47b5f5eb-c524-4fef-b4fb-13e45e234237"
+        }
+      ],
+      "document_id": "47b5f5eb-c524-4fef-b4fb-13e45e234237",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "399cc044-5c0e-4677-b701-ccf7664000e2",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Воздушный корабль\r\n# Автор: Лермонтов\r\n# Год: 1840\r\n# Жанр: баллада\r\n# Источник: Wikisource\n\n[H] ИПСС 1914 (ДО)\n\nВозду",
+          "chunk_id": "c84a7b45-74cb-43e1-aaef-1b1b129c18aa",
+          "chunk_ids": [
+            "c84a7b45-74cb-43e1-aaef-1b1b129c18aa"
+          ],
+          "document_id": "d97a6b60-ffa4-4d9e-97de-601d42e554a5"
+        }
+      ],
+      "document_id": "d97a6b60-ffa4-4d9e-97de-601d42e554a5",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "b851fd2f-691f-4e2b-9871-71688c089ab7",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Выхожу один я на дорогу\r\n# Автор: Лермонтов\r\n# Год: 1841\r\n# Жанр: лирика\r\n# Источник: Wikisource\n\n[H] ПСС 1989 (СО)\n\nВ",
+          "chunk_id": "927f7048-1bd5-4f7a-b7fb-f8a923dfaba6",
+          "chunk_ids": [
+            "927f7048-1bd5-4f7a-b7fb-f8a923dfaba6"
+          ],
+          "document_id": "71f8ddb8-9de1-462e-b515-f959203f6c55"
+        }
+      ],
+      "document_id": "71f8ddb8-9de1-462e-b515-f959203f6c55",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "fb28507f-02a3-48f0-a0fe-74aac3d6a554",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Анчар\r\n# Автор: Пушкин\r\n# Год: 1828\r\n# Жанр: лирика\r\n# Источник: Wikisource\n\n← \r\nКлеопатра\n\nАнчар\n\n&#91;\r\n1\r\n&#93;\n\nав",
+          "chunk_id": "93524eeb-3ffb-4da6-999b-5876e823c092",
+          "chunk_ids": [
+            "93524eeb-3ffb-4da6-999b-5876e823c092"
+          ],
+          "document_id": "7f72ef4f-4730-471c-bee0-edc8eca7114f"
+        }
+      ],
+      "document_id": "7f72ef4f-4730-471c-bee0-edc8eca7114f",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "711e0f02-c030-4215-89c9-17df312c5109",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Бахчисарайский фонтан\r\n# Автор: Пушкин\r\n# Год: 1824\r\n# Жанр: поэма\r\n# Источник: Wikisource\n\n[H] См.",
+          "chunk_id": "969c80f9-4c63-4392-a00f-c14b202a1285",
+          "chunk_ids": [
+            "969c80f9-4c63-4392-a00f-c14b202a1285"
+          ],
+          "document_id": "c3c53382-6e1f-4c9d-8556-114b095a5b35"
+        }
+      ],
+      "document_id": "c3c53382-6e1f-4c9d-8556-114b095a5b35",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "46810167-8776-45f9-bf3d-9dd2b7021616",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Барышня-крестьянка\r\n# Автор: Пушкин\r\n# Год: 1831\r\n# Жанр: повесть\r\n# Источник: Wikisource\n# Барышня-крестьянка\r\n# Авто",
+          "chunk_id": "71232f93-6952-4c44-a88d-d35188131494",
+          "chunk_ids": [
+            "71232f93-6952-4c44-a88d-d35188131494"
+          ],
+          "document_id": "243e44cf-2399-4635-acb1-092e34f84263"
+        }
+      ],
+      "document_id": "243e44cf-2399-4635-acb1-092e34f84263",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "99e2679b-2116-483b-af2f-5d0478ec9511",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Бесы\r\n# Автор: Пушкин\r\n# Год: 1830\r\n# Жанр: лирика\r\n# Источник: Wikisource\n\nМчатся тучи, вьются тучи;\r\nНевидимкою луна",
+          "chunk_id": "117f24ba-9874-4299-bb67-1dcf2fe17796",
+          "chunk_ids": [
+            "117f24ba-9874-4299-bb67-1dcf2fe17796"
+          ],
+          "document_id": "644a55fa-63e0-4582-88a3-81685475cb9d"
+        }
+      ],
+      "document_id": "644a55fa-63e0-4582-88a3-81685475cb9d",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "110b386e-9cde-46cc-a93c-97a0988cbac5",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Борис Годунов\r\n# Автор: Пушкин\r\n# Год: 1831\r\n# Жанр: драма\r\n# Источник: Wikisource\n\nДрагоценной для россиян памяти\n\nсе",
+          "chunk_id": "1a0d2ea7-bbbc-4d80-9fab-12f276f4d047",
+          "chunk_ids": [
+            "1a0d2ea7-bbbc-4d80-9fab-12f276f4d047"
+          ],
+          "document_id": "2d937ad4-0764-4617-9411-36ed4766edb9"
+        }
+      ],
+      "document_id": "2d937ad4-0764-4617-9411-36ed4766edb9",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "4e003f8b-74c1-469c-8431-fc44d740cf47",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Дубровский\r\n# Автор: Пушкин\r\n# Год: 1841\r\n# Жанр: повесть\r\n# Источник: Wikisource\n\n[H] Глава I\n# Дубровский\r\n# Автор:",
+          "chunk_id": "0aeec4c1-317b-4978-a818-3cc6f7d11b28",
+          "chunk_ids": [
+            "0aeec4c1-317b-4978-a818-3cc6f7d11b28"
+          ],
+          "document_id": "c1383fff-9076-402b-a759-38680e3639f2"
+        }
+      ],
+      "document_id": "c1383fff-9076-402b-a759-38680e3639f2",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "b63aa9ce-03e3-44fd-992a-2c6642a72637",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Евгений Онегин\r\n# Автор: Пушкин\r\n# Год: 1833\r\n# Жанр: роман в стихах\r\n# Источник: Wikisource\n\n[H] 1837 (ДО) / Глава 8",
+          "chunk_id": "c38f3479-90e8-4ed2-bdac-cd552d5f74a5",
+          "chunk_ids": [
+            "c38f3479-90e8-4ed2-bdac-cd552d5f74a5"
+          ],
+          "document_id": "1f37d00b-d3a6-450d-86a8-23cca67de329"
+        }
+      ],
+      "document_id": "1f37d00b-d3a6-450d-86a8-23cca67de329",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "9dacb49d-bd86-4d59-af2a-fbe4c9b665b1",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Граф Нулин\r\n# Автор: Пушкин\r\n# Год: 1825\r\n# Жанр: поэма\r\n# Источник: Wikisource\n\nГраф Нулин\n\nавтор \r\nАлександр Сергеев",
+          "chunk_id": "4b72e16f-15c6-44f1-9164-97c026b86926",
+          "chunk_ids": [
+            "4b72e16f-15c6-44f1-9164-97c026b86926"
+          ],
+          "document_id": "59738014-94d6-4820-abb3-a8e1ab1df56c"
+        }
+      ],
+      "document_id": "59738014-94d6-4820-abb3-a8e1ab1df56c",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "9ca89738-506f-47c6-aa60-810005a973a4",
+      "question": "Как выглядит вывеска гробовщика?",
+      "gold_answers": [
+        {
+          "text": "«Здесь продаются и обиваются гробы простые и крашеные, также отдаются напрокат и починяются старые».",
+          "chunk_id": "4b2a369f-0f34-43f7-8d4f-e1e887e0b4a9",
+          "chunk_ids": [
+            "4b2a369f-0f34-43f7-8d4f-e1e887e0b4a9"
+          ],
+          "document_id": "d2c2127a-b1f9-4c55-9bda-36aea11c8228"
+        }
+      ],
+      "document_id": "d2c2127a-b1f9-4c55-9bda-36aea11c8228",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "a617c511-45b1-4edc-a5e0-6d9f0c03758c",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# К Чаадаеву\r\n# Автор: Пушкин\r\n# Год: 1818\r\n# Жанр: лирика\r\n# Источник: Wikisource\n# К Чаадаеву\r\n# Автор: Пушкин\r\n# Год:",
+          "chunk_id": "584017cb-7286-483d-9f9c-07dc86addc7b",
+          "chunk_ids": [
+            "584017cb-7286-483d-9f9c-07dc86addc7b"
+          ],
+          "document_id": "bc7428db-0a2a-4dfc-9548-91f6293123f7"
+        }
+      ],
+      "document_id": "bc7428db-0a2a-4dfc-9548-91f6293123f7",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "f0f69466-51de-4726-be78-7d12d6a77b25",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Капитанская дочка\r\n# Автор: Пушкин\r\n# Год: 1836\r\n# Жанр: повесть\r\n# Источник: Wikisource\n\n[H] 1960 (СО) / Глава I\n\nОте",
+          "chunk_id": "14d3cf61-0077-4f3e-bd8b-4d59e03d7ec7",
+          "chunk_ids": [
+            "14d3cf61-0077-4f3e-bd8b-4d59e03d7ec7"
+          ],
+          "document_id": "13a457aa-7b48-43b1-8d25-0b6bd21a8f67"
+        }
+      ],
+      "document_id": "13a457aa-7b48-43b1-8d25-0b6bd21a8f67",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "993d17b8-45de-4eca-a2cf-5c26748cf850",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Медный всадник\r\n# Автор: Пушкин\r\n# Год: 1837\r\n# Жанр: поэма\r\n# Источник: Wikisource\n\nСм.",
+          "chunk_id": "7f1adf5a-5d55-4fd3-9118-a218bb48713d",
+          "chunk_ids": [
+            "7f1adf5a-5d55-4fd3-9118-a218bb48713d"
+          ],
+          "document_id": "e1f7c01a-972b-4144-834b-57127ff37340"
+        }
+      ],
+      "document_id": "e1f7c01a-972b-4144-834b-57127ff37340",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "0255a025-cba9-483d-ac8b-e486640aa939",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Метель\r\n# Автор: Пушкин\r\n# Год: 1831\r\n# Жанр: повесть\r\n# Источник: Wikisource\n\nВ конце 1811 года, в эпоху нам достопам",
+          "chunk_id": "2585e770-bf57-490e-a927-2475c185e2bf",
+          "chunk_ids": [
+            "2585e770-bf57-490e-a927-2475c185e2bf"
+          ],
+          "document_id": "bf89871e-49b6-451f-8a5c-6497c2251d10"
+        }
+      ],
+      "document_id": "bf89871e-49b6-451f-8a5c-6497c2251d10",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "5d664294-22c7-469c-bb8f-5e70ce717ac3",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Моцарт и Сальери\r\n# Автор: Пушкин\r\n# Год: 1832\r\n# Жанр: драма\r\n# Источник: Wikisource\n\n[H] СЦЕНА I\r\nКомната.",
+          "chunk_id": "95c695aa-49c5-41ff-a175-f16f141c5118",
+          "chunk_ids": [
+            "95c695aa-49c5-41ff-a175-f16f141c5118"
+          ],
+          "document_id": "e9aa3d18-ba89-43f6-ad76-fc0c34b7ac08"
+        }
+      ],
+      "document_id": "e9aa3d18-ba89-43f6-ad76-fc0c34b7ac08",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "e80cec42-2e71-43f2-bdfa-b43ef8489248",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Няне\r\n# Автор: Пушкин\r\n# Год: 1826\r\n# Жанр: лирика\r\n# Источник: Wikisource\n\n← \r\nК.",
+          "chunk_id": "cd496d36-0014-4bb2-874f-2e37ea4f3705",
+          "chunk_ids": [
+            "cd496d36-0014-4bb2-874f-2e37ea4f3705"
+          ],
+          "document_id": "fd9a0a31-78b3-4985-a2cf-ba71070ee516"
+        }
+      ],
+      "document_id": "fd9a0a31-78b3-4985-a2cf-ba71070ee516",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "ccd648a9-5918-4346-a780-55d96d75c3b0",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Песнь о вещем Олеге\r\n# Автор: Пушкин\r\n# Год: 1822\r\n# Жанр: баллада\r\n# Источник: Wikisource\n\nКак ныне сбирается вещий О",
+          "chunk_id": "ad8c728f-81cc-46bc-8f7b-9fad0a24876f",
+          "chunk_ids": [
+            "ad8c728f-81cc-46bc-8f7b-9fad0a24876f"
+          ],
+          "document_id": "36df38e8-5307-4958-b8fd-5d9a8b0ead8c"
+        }
+      ],
+      "document_id": "36df38e8-5307-4958-b8fd-5d9a8b0ead8c",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "9cd1b3b9-3c68-4edd-8046-00adc5c8a9f0",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Пиковая дама\r\n# Автор: Пушкин\r\n# Год: 1834\r\n# Жанр: повесть\r\n# Источник: Wikisource\n\nI\n\nОднажды играли в карты у конно",
+          "chunk_id": "a454ff0f-564e-4bf0-97fd-4e3c8398923a",
+          "chunk_ids": [
+            "a454ff0f-564e-4bf0-97fd-4e3c8398923a"
+          ],
+          "document_id": "3d985d7a-d25a-4c3b-b33e-f0cbaead5c32"
+        }
+      ],
+      "document_id": "3d985d7a-d25a-4c3b-b33e-f0cbaead5c32",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "aa8d2172-d1dc-4768-9a19-930032ae3e66",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Полтава\r\n# Автор: Пушкин\r\n# Год: 1829\r\n# Жанр: поэма\r\n# Источник: Wikisource\n\n[H] Песнь вторая\n\nМазепа мрачен.",
+          "chunk_id": "5fe2846f-7f25-4554-89ac-ae834249add2",
+          "chunk_ids": [
+            "5fe2846f-7f25-4554-89ac-ae834249add2"
+          ],
+          "document_id": "5fd3f058-14e8-4fbd-a681-f1e79c9d1e49"
+        }
+      ],
+      "document_id": "5fd3f058-14e8-4fbd-a681-f1e79c9d1e49",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "eca561a9-dbe0-4553-a97a-c27f4053af72",
+      "question": "Какой жанр у стихотворения «Пророк»?",
+      "gold_answers": [
+        {
+          "text": "лирика",
+          "chunk_id": "ae4e0049-72ca-44d9-a786-bfaed1d15400",
+          "chunk_ids": [
+            "ae4e0049-72ca-44d9-a786-bfaed1d15400"
+          ],
+          "document_id": "d3b45d78-51d0-405b-80cb-a401941b3694"
+        }
+      ],
+      "document_id": "d3b45d78-51d0-405b-80cb-a401941b3694",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "acddbe4a-7c5e-417f-9460-f0e9833a0ad0",
+      "question": "Кто изображён в поэме как главная героиня?",
+      "gold_answers": [
+        {
+          "text": "Людмила",
+          "chunk_id": "07b0a9f9-6feb-401f-93af-93a9f5b0f90b",
+          "chunk_ids": [
+            "07b0a9f9-6feb-401f-93af-93a9f5b0f90b"
+          ],
+          "document_id": "519f76ea-5b47-4ae0-afe2-5e2777e38ca6"
+        }
+      ],
+      "document_id": "519f76ea-5b47-4ae0-afe2-5e2777e38ca6",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "f1dec3cb-83f2-4969-afff-253703041031",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Сказка о мёртвой царевне и о семи богатырях\r\n# Автор: Пушкин\r\n# Год: 1834\r\n# Жанр: сказка\r\n# Источник: Wikisource\n\n---",
+          "chunk_id": "a3d7a8d4-84d4-431c-abb8-8bf8806507b7",
+          "chunk_ids": [
+            "a3d7a8d4-84d4-431c-abb8-8bf8806507b7"
+          ],
+          "document_id": "e15564b2-50db-45a3-bea9-98c908bd2231"
+        }
+      ],
+      "document_id": "e15564b2-50db-45a3-bea9-98c908bd2231",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "fceacef4-28e1-444f-85b9-b5f6ca6fedbb",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Сказка о рыбаке и рыбке\r\n# Автор: Пушкин\r\n# Год: 1835\r\n# Жанр: сказка\r\n# Источник: Wikisource\n\n[H] Вариант\r\nВ черновой",
+          "chunk_id": "9d7ecf89-39af-49a6-b0ea-61157a15d14d",
+          "chunk_ids": [
+            "9d7ecf89-39af-49a6-b0ea-61157a15d14d"
+          ],
+          "document_id": "0d6b3a48-668e-492e-a5fe-4e3d83c1f982"
+        }
+      ],
+      "document_id": "0d6b3a48-668e-492e-a5fe-4e3d83c1f982",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "7b8aff6e-bad0-4b23-a45d-03bebf276222",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Сказка о царе Салтане\r\n# Автор: Пушкин\r\n# Год: 1832\r\n# Жанр: сказка\r\n# Источник: Wikisource\n\n← \r\nСказка о медведихе\n\nС",
+          "chunk_id": "825a28b5-5fd3-4889-a1d1-42f2f9740b09",
+          "chunk_ids": [
+            "825a28b5-5fd3-4889-a1d1-42f2f9740b09"
+          ],
+          "document_id": "3fc40ca7-424c-412d-a32d-38c617f663d9"
+        }
+      ],
+      "document_id": "3fc40ca7-424c-412d-a32d-38c617f663d9",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "dfd175a7-3c77-4264-abc0-01be73a6115d",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Станционный смотритель\r\n# Автор: Пушкин\r\n# Год: 1831\r\n# Жанр: повесть\r\n# Источник: Wikisource\n# Станционный смотритель",
+          "chunk_id": "dc04d987-dd7a-49bf-9f72-a163ab45ff8a",
+          "chunk_ids": [
+            "dc04d987-dd7a-49bf-9f72-a163ab45ff8a"
+          ],
+          "document_id": "185eb7cb-1331-4138-aabd-6f03477ce224"
+        }
+      ],
+      "document_id": "185eb7cb-1331-4138-aabd-6f03477ce224",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "507b0be9-d6e8-4bf8-962b-a02b18c72dc0",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Туча\r\n# Автор: Пушкин\r\n# Год: 1835\r\n# Жанр: лирика\r\n# Источник: Wikisource\n\nПоследняя туча рассеянной бури!",
+          "chunk_id": "213c7946-b1b4-4861-879f-16327216c221",
+          "chunk_ids": [
+            "213c7946-b1b4-4861-879f-16327216c221"
+          ],
+          "document_id": "1a5abde7-009f-419c-b5f9-abbc476268b9"
+        }
+      ],
+      "document_id": "1a5abde7-009f-419c-b5f9-abbc476268b9",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "5532baaf-00d2-4889-b92c-b3cfce6d3b76",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Узник\r\n# Автор: Пушкин\r\n# Год: 1822\r\n# Жанр: лирика\r\n# Источник: Wikisource\n\nСм.",
+          "chunk_id": "48431099-15a5-4d76-9af2-167032b640fe",
+          "chunk_ids": [
+            "48431099-15a5-4d76-9af2-167032b640fe"
+          ],
+          "document_id": "0cda9bf5-1225-4835-bdbf-51f24866e65c"
+        }
+      ],
+      "document_id": "0cda9bf5-1225-4835-bdbf-51f24866e65c",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "7a156b5b-989c-4e8c-b7cf-2dc64f5dede0",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Выстрел\r\n# Автор: Пушкин\r\n# Год: 1831\r\n# Жанр: повесть\r\n# Источник: Wikisource\n\n[H] I\r\nМы стояли в местечке ***.",
+          "chunk_id": "ddc0d20f-4730-4280-8a05-9dd90f32caba",
+          "chunk_ids": [
+            "ddc0d20f-4730-4280-8a05-9dd90f32caba"
+          ],
+          "document_id": "c5e814a5-079d-4250-8214-258f23fda296"
+        }
+      ],
+      "document_id": "c5e814a5-079d-4250-8214-258f23fda296",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "2701f855-3c8b-4d14-bebe-83376005423d",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Я памятник себе воздвиг нерукотворный\r\n# Автор: Пушкин\r\n# Год: 1836\r\n# Жанр: лирика\r\n# Источник: Wikisource\n\nПСС 1937—",
+          "chunk_id": "65abfd75-6f50-4385-b456-8eae2d7ee0d1",
+          "chunk_ids": [
+            "65abfd75-6f50-4385-b456-8eae2d7ee0d1"
+          ],
+          "document_id": "a8bd6269-325c-40a4-9f3f-7d0ba45744a0"
+        }
+      ],
+      "document_id": "a8bd6269-325c-40a4-9f3f-7d0ba45744a0",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "8f1c59f7-5b7f-4c1c-ab81-665af9b50c1e",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Зимнее утро\r\n# Автор: Пушкин\r\n# Год: 1829\r\n# Жанр: лирика\r\n# Источник: Wikisource\n\n← \r\n2 ноября\n\nЗимнее утро\n\nавтор",
+          "chunk_id": "4a610346-97c2-4937-9b47-6c2c52b6c2a8",
+          "chunk_ids": [
+            "4a610346-97c2-4937-9b47-6c2c52b6c2a8"
+          ],
+          "document_id": "9a851dd9-4751-4ff6-8b73-c79bbc5d26d1"
+        }
+      ],
+      "document_id": "9a851dd9-4751-4ff6-8b73-c79bbc5d26d1",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "4bf319fe-eb40-49d8-aeab-a4391fcca1c0",
+      "question": "В каком году было создано стихотворение «Зимний вечер»? Ответ: 1825 [1]. Фактический вопрос: Какой жанр имеет стихотворение «Зимний вечер»? Ответ: лирика [1]. Фактический вопрос: Кто является автором стихотворения «Зимний вечер»? Ответ: Александр Сергеевич Пушкин [1]. Фактический вопрос: Где впервые было опубликовано стихотворение «Зимний вечер»? Ответ: в альманахе «Северные цветы на 1830 год» [1]. Фактический вопрос: Какое стихотворение описывает зимний вечер и бурю? Ответ: «Зимний вечер» [2]. Фактический вопрос: Кто является автором стихотворения «Зимний вечер»? Ответ: Александр Сергеевич Пушкин [1]. Фактический вопрос: Какое стихотворение написано в 1825 году? Ответ: «Зимний вечер» [1]. Фактический вопрос: В каком году было опубликовано стихотворение «Зимний вечер»? Ответ: 1830 [1]. Фактический вопрос: Какое стихотворение описывает бурю и снежные вихри? Ответ: «Зимний вечер» [2]. Фактический вопрос: Кто написал стихотворение «Зимний вечер»? Ответ: Александр Сергеевич Пушкин [1]. Фактический вопрос: Какое стихотворение описывает старушку у окна? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какой год указан как год создания стихотворения «Зимний вечер»? Ответ: 1825 [1]. Фактический вопрос: Какое стихотворение описывает сцену зимнего вечера? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение написано в Михайловском? Ответ: «Зимний вечер» [1]. Фактический вопрос: Какое стихотворение описывает снежную бурю? Ответ: «Зимний вечер» [2]. Фактический вопрос: Кто является автором стихотворения «Зимний вечер»? Ответ: Александр Сергеевич Пушкин [1]. Фактический вопрос: Какое стихотворение описывает сцену ветхой лачужки? Ответ: «Зимний вечер» [2]. Фактический вопрос: В каком году было создано стихотворение «Зимний вечер»? Ответ: 1825 [1]. Фактический вопрос: Какое стихотворение описывает бурю и старушку? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает зимнюю ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Кто написал стихотворение «Зимний вечер»? Ответ: Александр Сергеевич Пушкин [1]. Фактический вопрос: Какое стихотворение описывает снежные вихри? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену у окна? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает старушку и бурю? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену ветхой лачужки и бурю? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену зимнего вечера? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с снежными вихрями? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой у окна? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в лачужке? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в зимний вечер? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежный вечер? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в зимнюю ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь?",
+      "gold_answers": [
+        {
+          "text": "1825 [1]. Фактический вопрос: Какой жанр имеет стихотворение «Зимний вечер»? Ответ: лирика [1]. Фактический вопрос: Кто является автором стихотворения «Зимний вечер»? Ответ: Александр Сергеевич Пушкин [1]. Фактический вопрос: Где впервые было опубликовано стихотворение «Зимний вечер»? Ответ: в альманахе «Северные цветы на 1830 год» [1]. Фактический вопрос: Какое стихотворение описывает зимний вечер и бурю? Ответ: «Зимний вечер» [2]. Фактический вопрос: Кто является автором стихотворения «Зимний вечер»? Ответ: Александр Сергеевич Пушкин [1]. Фактический вопрос: Какое стихотворение написано в 1825 году? Ответ: «Зимний вечер» [1]. Фактический вопрос: В каком году было опубликовано стихотворение «Зимний вечер»? Ответ: 1830 [1]. Фактический вопрос: Какое стихотворение описывает бурю и снежные вихри? Ответ: «Зимний вечер» [2]. Фактический вопрос: Кто написал стихотворение «Зимний вечер»? Ответ: Александр Сергеевич Пушкин [1]. Фактический вопрос: Какое стихотворение описывает старушку у окна? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какой год указан как год создания стихотворения «Зимний вечер»? Ответ: 1825 [1]. Фактический вопрос: Какое стихотворение описывает сцену зимнего вечера? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение написано в Михайловском? Ответ: «Зимний вечер» [1]. Фактический вопрос: Какое стихотворение описывает снежную бурю? Ответ: «Зимний вечер» [2]. Фактический вопрос: Кто является автором стихотворения «Зимний вечер»? Ответ: Александр Сергеевич Пушкин [1]. Фактический вопрос: Какое стихотворение описывает сцену ветхой лачужки? Ответ: «Зимний вечер» [2]. Фактический вопрос: В каком году было создано стихотворение «Зимний вечер»? Ответ: 1825 [1]. Фактический вопрос: Какое стихотворение описывает бурю и старушку? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает зимнюю ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Кто написал стихотворение «Зимний вечер»? Ответ: Александр Сергеевич Пушкин [1]. Фактический вопрос: Какое стихотворение описывает снежные вихри? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену у окна? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает старушку и бурю? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену ветхой лачужки и бурю? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену зимнего вечера? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с снежными вихрями? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой у окна? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в лачужке? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в зимний вечер? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежный вечер? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в зимнюю ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь? Ответ: «Зимний вечер» [2]. Фактический вопрос: Какое стихотворение описывает сцену с бурей и старушкой в снежную ночь?",
+          "chunk_id": "8db7c75e-e7c8-432a-b624-e18820be206c",
+          "chunk_ids": [
+            "8db7c75e-e7c8-432a-b624-e18820be206c"
+          ],
+          "document_id": "9f9de341-964d-474b-8442-c53262da3fdc"
+        }
+      ],
+      "document_id": "9f9de341-964d-474b-8442-c53262da3fdc",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "d51c70c3-6348-4e0f-97ae-ca6b1ca8058d",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Алёша Горшок\r\n# Автор: Толстой\r\n# Год: 1905\r\n# Жанр: рассказ\r\n# Источник: Wikisource\n\nАлешка был меньшой брат.",
+          "chunk_id": "0d2b14de-8ff8-4b7f-94bc-b35bf4de59be",
+          "chunk_ids": [
+            "0d2b14de-8ff8-4b7f-94bc-b35bf4de59be"
+          ],
+          "document_id": "21256786-2424-41d6-913f-22a29dab8090"
+        }
+      ],
+      "document_id": "21256786-2424-41d6-913f-22a29dab8090",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "dd34aa59-9ac9-4e31-b792-f0c2d7e85f10",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Бог правду видит да не скоро скажет\r\n# Автор: Толстой\r\n# Год: 1872\r\n# Жанр: рассказ\r\n# Источник: Wikisource\n\n← \r\nВтора",
+          "chunk_id": "1d1980e3-4360-4920-9981-9371d1d87b51",
+          "chunk_ids": [
+            "1d1980e3-4360-4920-9981-9371d1d87b51"
+          ],
+          "document_id": "cef7a667-4c5c-4d74-ac85-9ca57e27b03a"
+        }
+      ],
+      "document_id": "cef7a667-4c5c-4d74-ac85-9ca57e27b03a",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "1b89e262-5edf-479d-b680-c3888d2adf0a",
+      "question": "Что имел в виду сапожник, собираясь купить новую шубу?",
+      "gold_answers": [
+        {
+          "text": "Он собирался купить овчину на новую шубу.",
+          "chunk_id": "c74fd3ab-224d-414f-b119-d10e2f24f9e0",
+          "chunk_ids": [
+            "c74fd3ab-224d-414f-b119-d10e2f24f9e0"
+          ],
+          "document_id": "3142a249-24ac-449a-8be3-bb3ccdf19d11"
+        }
+      ],
+      "document_id": "3142a249-24ac-449a-8be3-bb3ccdf19d11",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "29cc7928-0714-4353-9353-4a29104353ff",
+      "question": "Как называлась повесть Льва Толстого, опубликованная в 1852 году?",
+      "gold_answers": [
+        {
+          "text": "Детство",
+          "chunk_id": "fb24e70c-7971-4500-a49d-5f0968ad940a",
+          "chunk_ids": [
+            "fb24e70c-7971-4500-a49d-5f0968ad940a"
+          ],
+          "document_id": "427d6e71-b184-492f-8f0e-b51b41111667"
+        }
+      ],
+      "document_id": "427d6e71-b184-492f-8f0e-b51b41111667",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "0fa99263-694b-4bcb-8268-77d556ba7bce",
+      "question": "Почему Малашка испугалась и побежала домой?",
+      "gold_answers": [
+        {
+          "text": "Испугалась Малашка, видит, что беду наделала, выскочила из лужи, побежала домой.",
+          "chunk_id": "34b2a99a-899c-4e0a-b2f2-40535a923d84",
+          "chunk_ids": [
+            "34b2a99a-899c-4e0a-b2f2-40535a923d84"
+          ],
+          "document_id": "f70da9b3-779c-4670-957f-e2ff6fcf329d"
+        }
+      ],
+      "document_id": "f70da9b3-779c-4670-957f-e2ff6fcf329d",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "3caaf7ff-f155-4072-8f3d-a44d45ee7fbe",
+      "question": "Как звали богатого старика, который собирался молиться в Иерусалим?",
+      "gold_answers": [
+        {
+          "text": "Ефим Тарасыч Шевелев",
+          "chunk_id": "f7b047e3-816f-4107-bd9c-1c3b503743b2",
+          "chunk_ids": [
+            "f7b047e3-816f-4107-bd9c-1c3b503743b2"
+          ],
+          "document_id": "38e97506-ea8e-43c2-baf0-8989767235b4"
+        }
+      ],
+      "document_id": "38e97506-ea8e-43c2-baf0-8989767235b4",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "671a0010-c593-45e3-9d71-13db4bd416fa",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Где любовь там и бог\r\n# Автор: Толстой\r\n# Год: 1885\r\n# Жанр: рассказ\r\n# Источник: Wikisource\n# Где любовь там и бог\r\n#",
+          "chunk_id": "8d8669e6-4d40-4e1c-a5d7-f8bb47602b6c",
+          "chunk_ids": [
+            "8d8669e6-4d40-4e1c-a5d7-f8bb47602b6c"
+          ],
+          "document_id": "5702d494-ea0f-40ed-ba28-7bff5c0eb694"
+        }
+      ],
+      "document_id": "5702d494-ea0f-40ed-ba28-7bff5c0eb694",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "4a65364a-db3e-4fee-aa39-93aa827dfec6",
+      "question": "Какие цветы описывает автор в начале произведения?",
+      "gold_answers": [
+        {
+          "text": "Красные, белые, розовые, душистые, пушистые кашки; наглые маргаритки; молочно-белые с ярко-желтой серединой «любишь-не-любишь» с своей прелой пряной вонью; желтая сурепка с своим медовым запахом; высоко стоящие лиловые и белые тюльпановидные колокольчики; ползучие горошки; желтые, красные, розовые, лиловые, аккуратные скабиозы; с чуть розовым пухом и чуть слышным приятным запахом подорожник; васильки, ярко-синие на солнце и в молодости и голубые и краснеющие вечером и под старость; и нежные, с миндальным запахом, тотчас же вянущие, цветы повилики.",
+          "chunk_id": "f1140af9-d7fb-495b-a1c7-8da447c5dc69",
+          "chunk_ids": [
+            "f1140af9-d7fb-495b-a1c7-8da447c5dc69"
+          ],
+          "document_id": "c93a8af6-b78d-492d-95ae-b9ab3eb2c318"
+        }
+      ],
+      "document_id": "c93a8af6-b78d-492d-95ae-b9ab3eb2c318",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "adee3cb8-77ba-4abc-aa85-53708b4eea6d",
+      "question": "Где жил граф Толстой согласно рассказу Шмелева?",
+      "gold_answers": [
+        {
+          "text": "Он жил за Крымским мостом, в Хамовниках.",
+          "chunk_id": "30a26355-870f-4d7f-9a87-b222980d92e6",
+          "chunk_ids": [
+            "30a26355-870f-4d7f-9a87-b222980d92e6"
+          ],
+          "document_id": "81dfef21-f7d9-4214-9425-1e3426f0a95b"
+        }
+      ],
+      "document_id": "81dfef21-f7d9-4214-9425-1e3426f0a95b",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "46c40364-dda2-4808-a946-d8d2803f07e6",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Хозяин и работник\r\n# Автор: Толстой\r\n# Год: 1895\r\n# Жанр: рассказ\r\n# Источник: Wikisource\n\nХозяин и работник\n# Хозяин",
+          "chunk_id": "ab2786b5-126f-442b-b3d2-54e0dd56a303",
+          "chunk_ids": [
+            "ab2786b5-126f-442b-b3d2-54e0dd56a303"
+          ],
+          "document_id": "b25bec9b-192f-4777-9058-26d60cb3a68b"
+        }
+      ],
+      "document_id": "b25bec9b-192f-4777-9058-26d60cb3a68b",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "77a24ca3-be93-415e-b43c-ddc2dd351517",
+      "question": "Сколько лет Ильяс прожил в трудах, наживая большое имение?",
+      "gold_answers": [
+        {
+          "text": "Прожил так в трудах Ильяс 35 лет и нажил большое именье.",
+          "chunk_id": "57b05133-c2b6-4b17-b7a3-bd3afd64c6aa",
+          "chunk_ids": [
+            "57b05133-c2b6-4b17-b7a3-bd3afd64c6aa"
+          ],
+          "document_id": "d3735174-0188-4d76-bd5d-9687913229c5"
+        }
+      ],
+      "document_id": "d3735174-0188-4d76-bd5d-9687913229c5",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "62198e8d-abca-437b-8e4c-6d4fe0c32d0d",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Как чертёнок краюшку выкупал\r\n# Автор: Толстой\r\n# Год: 1886\r\n# Жанр: рассказ\r\n# Источник: Wikisource\n\nВыехал бедный му",
+          "chunk_id": "e883140d-ede6-4c8d-94e6-af56cde9c5f9",
+          "chunk_ids": [
+            "e883140d-ede6-4c8d-94e6-af56cde9c5f9"
+          ],
+          "document_id": "d3d5e642-fea3-42e5-bcab-c8f528f21efb"
+        }
+      ],
+      "document_id": "d3d5e642-fea3-42e5-bcab-c8f528f21efb",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "3853d665-8311-4661-857c-72eabc614946",
+      "question": "Где служил офицер Жилин?",
+      "gold_answers": [
+        {
+          "text": "На Кавказе офицер служил.",
+          "chunk_id": "1580243b-e28e-4feb-9d65-3c339de0f4ef",
+          "chunk_ids": [
+            "1580243b-e28e-4feb-9d65-3c339de0f4ef"
+          ],
+          "document_id": "09d9f7d9-b859-415a-b104-cc10ec5e3e05"
+        }
+      ],
+      "document_id": "09d9f7d9-b859-415a-b104-cc10ec5e3e05",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "a401ab31-eb2f-4045-9ee7-a89091be052b",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Казаки\r\n# Автор: Толстой\r\n# Год: 1863\r\n# Жанр: повесть\r\n# Источник: Wikisource\n\nСм.",
+          "chunk_id": "7c0d2fda-165a-43c1-9f8b-dcb90e06eed6",
+          "chunk_ids": [
+            "7c0d2fda-165a-43c1-9f8b-dcb90e06eed6"
+          ],
+          "document_id": "b4d65e17-d1c8-4756-ac04-63de5ef6cc72"
+        }
+      ],
+      "document_id": "b4d65e17-d1c8-4756-ac04-63de5ef6cc72",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "26fc3cbb-602e-4606-9891-22fa0ab2b8e7",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Корней Васильев\r\n# Автор: Толстой\r\n# Год: 1906\r\n# Жанр: рассказ\r\n# Источник: Wikisource\n\nКорней Васильев\n\n[H] I\r\nКорне",
+          "chunk_id": "d2c2bf04-5061-44ca-95ea-bcfad3ece6d0",
+          "chunk_ids": [
+            "d2c2bf04-5061-44ca-95ea-bcfad3ece6d0"
+          ],
+          "document_id": "9e0d403e-12b5-4465-96cb-4126993ccc09"
+        }
+      ],
+      "document_id": "9e0d403e-12b5-4465-96cb-4126993ccc09",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "8f85224e-d27a-4e17-9da0-b28ce5dd5cad",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Крестник\r\n# Автор: Толстой\r\n# Год: 1886\r\n# Жанр: рассказ\r\n# Источник: Wikisource\n\nКрестник\n\n[H] I\r\nРодился у бедного м",
+          "chunk_id": "9deac5a1-80f9-4a2d-9b84-db568f1bfed6",
+          "chunk_ids": [
+            "9deac5a1-80f9-4a2d-9b84-db568f1bfed6"
+          ],
+          "document_id": "972dfafc-5741-4631-b099-20a188ee9f1a"
+        }
+      ],
+      "document_id": "972dfafc-5741-4631-b099-20a188ee9f1a",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "cb019d70-c917-40f1-89d9-ef7b17b8327b",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Много ли человеку земли нужно\r\n# Автор: Толстой\r\n# Год: 1886\r\n# Жанр: рассказ\r\n# Источник: Wikisource\n\n[H] I\r\nПриехала",
+          "chunk_id": "8970f0b1-773c-47ac-9cc8-be79a61df2a8",
+          "chunk_ids": [
+            "8970f0b1-773c-47ac-9cc8-be79a61df2a8"
+          ],
+          "document_id": "87814f09-5586-4378-9222-1505353d780d"
+        }
+      ],
+      "document_id": "87814f09-5586-4378-9222-1505353d780d",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "3187a214-8892-4269-93fe-362fb9defc88",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Отец Сергий\r\n# Автор: Толстой\r\n# Год: 1911\r\n# Жанр: повесть\r\n# Источник: Wikisource\n\nОтец Сергий\n\n[H] I\r\nВ Петербурге",
+          "chunk_id": "e8177d05-e6ae-4203-870a-ab20187fc9c1",
+          "chunk_ids": [
+            "e8177d05-e6ae-4203-870a-ab20187fc9c1"
+          ],
+          "document_id": "43d70210-7fb3-457c-ac2d-770245d6fc3b"
+        }
+      ],
+      "document_id": "43d70210-7fb3-457c-ac2d-770245d6fc3b",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "ba938796-8c97-4ae6-aff3-dbfefc260679",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# После бала\r\n# Автор: Толстой\r\n# Год: 1911\r\n# Жанр: рассказ\r\n# Источник: Wikisource\n\nПОСЛЕ БАЛА\n\n— Вот вы говорите, что",
+          "chunk_id": "1a323699-48f5-4337-8b43-22fa27680226",
+          "chunk_ids": [
+            "1a323699-48f5-4337-8b43-22fa27680226"
+          ],
+          "document_id": "9e1db4ad-1d39-4948-bcb3-74fd8cc670ed"
+        }
+      ],
+      "document_id": "9e1db4ad-1d39-4948-bcb3-74fd8cc670ed",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "64a7a4d8-db41-4c71-85a0-2be64086058b",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Работник Емельян и пустой барабан\r\n# Автор: Толстой\r\n# Год: 1886\r\n# Жанр: рассказ\r\n# Источник: Wikisource\n\nЖил Емельян",
+          "chunk_id": "050e6830-654f-4e93-8597-8cd8ff1d3bee",
+          "chunk_ids": [
+            "050e6830-654f-4e93-8597-8cd8ff1d3bee"
+          ],
+          "document_id": "8ba66b72-3b2f-4220-9bf4-f76384cba66d"
+        }
+      ],
+      "document_id": "8ba66b72-3b2f-4220-9bf4-f76384cba66d",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "f1b10b8c-5ce5-4453-aafb-0d5a68c7dd04",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Севастополь в августе 1855 года\r\n# Автор: Толстой\r\n# Год: 1856\r\n# Жанр: рассказ\r\n# Источник: Wikisource\n\n[H] 1\r\nВ конц",
+          "chunk_id": "87aa3aa0-857a-49a5-8c57-f0a60f11ff38",
+          "chunk_ids": [
+            "87aa3aa0-857a-49a5-8c57-f0a60f11ff38"
+          ],
+          "document_id": "27b80717-17f3-4254-a4ac-ee9132d820d8"
+        }
+      ],
+      "document_id": "27b80717-17f3-4254-a4ac-ee9132d820d8",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "439edd9f-c77b-4177-a813-6cd377774d6e",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Севастополь в декабре месяце\r\n# Автор: Толстой\r\n# Год: 1855\r\n# Жанр: рассказ\r\n# Источник: Wikisource\n\nУтренняя заря то",
+          "chunk_id": "feb33281-dd9f-46f6-a456-cb2d63f1babe",
+          "chunk_ids": [
+            "feb33281-dd9f-46f6-a456-cb2d63f1babe"
+          ],
+          "document_id": "5960a115-8795-4be0-b893-e1a5d985e75e"
+        }
+      ],
+      "document_id": "5960a115-8795-4be0-b893-e1a5d985e75e",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "b8aba83a-d01e-4282-8cd6-3e4210d0cfb5",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Севастополь в мае\r\n# Автор: Толстой\r\n# Год: 1855\r\n# Жанр: рассказ\r\n# Источник: Wikisource\n\n[H] 1\r\nУже шесть месяцев пр",
+          "chunk_id": "c4eb1b18-4654-4713-b838-03fc440cfd8c",
+          "chunk_ids": [
+            "c4eb1b18-4654-4713-b838-03fc440cfd8c"
+          ],
+          "document_id": "ec3676ba-039c-4805-8d0f-bd2243cf983b"
+        }
+      ],
+      "document_id": "ec3676ba-039c-4805-8d0f-bd2243cf983b",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "d1e4eb0a-8358-4cd8-95a5-bd7109314638",
+      "question": "О ком говорится в документе?",
+      "gold_answers": [
+        {
+          "text": "Иван Ильич Головин, член Судебной палаты, умер 4 февраля 1882 года.",
+          "chunk_id": "28bd4529-9a57-42ae-9165-85671aa965bb",
+          "chunk_ids": [
+            "28bd4529-9a57-42ae-9165-85671aa965bb"
+          ],
+          "document_id": "ab414ffa-a75d-4db6-b3f2-e9aac828ef26"
+        }
+      ],
+      "document_id": "ab414ffa-a75d-4db6-b3f2-e9aac828ef26",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "09d2bd41-2c71-4ba1-8d01-6515700c2721",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Суратская кофейная\r\n# Автор: Толстой\r\n# Год: 1901\r\n# Жанр: рассказ\r\n# Источник: Wikisource\n\nБыла в индийском городе Су",
+          "chunk_id": "e9ce3eb3-25e7-4e29-a960-79c27e9bfe29",
+          "chunk_ids": [
+            "e9ce3eb3-25e7-4e29-a960-79c27e9bfe29"
+          ],
+          "document_id": "b6da40fb-b365-43f3-90db-bc35d0e0009b"
+        }
+      ],
+      "document_id": "b6da40fb-b365-43f3-90db-bc35d0e0009b",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "5a0931c8-c428-4e65-bbef-46d9f35243bf",
+      "question": "Какое отношение к крестьянам имел приказчик?",
+      "gold_answers": [
+        {
+          "text": "Забрал приказчик власть и сел на шею мужикам.",
+          "chunk_id": "12fa4f60-803f-46c3-ad00-d68845198905",
+          "chunk_ids": [
+            "12fa4f60-803f-46c3-ad00-d68845198905"
+          ],
+          "document_id": "e57e44e5-40be-42e5-806b-e61ecb7f607b"
+        }
+      ],
+      "document_id": "e57e44e5-40be-42e5-806b-e61ecb7f607b",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "9ae805e9-d267-4ce3-acd5-ec2e07c59dc8",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Три старца\r\n# Автор: Толстой\r\n# Год: 1886\r\n# Жанр: рассказ\r\n# Источник: Wikisource\n\nА молясь, не говорите лишнего, как",
+          "chunk_id": "a2aebbb1-eeb4-41ee-946f-9aa204ef6d01",
+          "chunk_ids": [
+            "a2aebbb1-eeb4-41ee-946f-9aa204ef6d01"
+          ],
+          "document_id": "c6f0ebf8-d61c-40eb-a9f3-13bf3a8f2c9d"
+        }
+      ],
+      "document_id": "c6f0ebf8-d61c-40eb-a9f3-13bf3a8f2c9d",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "8f37c969-409a-4c97-957f-20110d49fb25",
+      "question": "Какие у Ивана были дети?",
+      "gold_answers": [
+        {
+          "text": "Один женатый, другой жених, а третий, подросток, с лошадьми ездил и пахать зачинал.",
+          "chunk_id": "ebc966c8-b9a8-467d-83a2-da396d9d5aca",
+          "chunk_ids": [
+            "ebc966c8-b9a8-467d-83a2-da396d9d5aca"
+          ],
+          "document_id": "ffefedcc-4e17-4bda-8fe6-13c98489b029"
+        }
+      ],
+      "document_id": "ffefedcc-4e17-4bda-8fe6-13c98489b029",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "faf20b5a-01a8-4c8d-a294-03027ec08d74",
+      "question": "Какое состояние жизни описывает Толстой до веры в учение Христа?",
+      "gold_answers": [
+        {
+          "text": "Я прожил на свете 55 лет и, за исключением 14 или 15 детских, 35 лет я прожил нигилистом в настоящем значении этого слова, то есть не социалистом и революционером, как обыкновенно понимают это слово, а нигилистом в смысле отсутствия всякой веры.",
+          "chunk_id": "d32b01c5-e6ef-4800-b452-c3950bbdb43d",
+          "chunk_ids": [
+            "d32b01c5-e6ef-4800-b452-c3950bbdb43d"
+          ],
+          "document_id": "248c9eeb-59da-4b65-9395-b5bafb2dd399"
+        }
+      ],
+      "document_id": "248c9eeb-59da-4b65-9395-b5bafb2dd399",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "5da4ae41-286c-4bf7-bc08-4f77232a23c0",
+      "question": "Где и когда происходило действие, описанное в начале романа?",
+      "gold_answers": [
+        {
+          "text": "В июле 1805 года в доме Анны Павловны Шерер, фрейлины и приближенной императрицы Марии Феодоровны.",
+          "chunk_id": "e71781f7-e346-4c3a-b3a7-8dce40cd9991",
+          "chunk_ids": [
+            "e71781f7-e346-4c3a-b3a7-8dce40cd9991"
+          ],
+          "document_id": "18e99049-7c85-45ee-b3ea-fc0803269b9d"
+        }
+      ],
+      "document_id": "18e99049-7c85-45ee-b3ea-fc0803269b9d",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "862f9efc-8e8e-4709-83ab-d8deb6590159",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Зерно с куриное яйцо\r\n# Автор: Толстой\r\n# Год: 1886\r\n# Жанр: рассказ\r\n# Источник: Wikisource\n\nНашли раз ребята в овраг",
+          "chunk_id": "20ac4c25-2e7e-4c1c-8bfe-9a4f7e532bd9",
+          "chunk_ids": [
+            "20ac4c25-2e7e-4c1c-8bfe-9a4f7e532bd9"
+          ],
+          "document_id": "4f2f47a2-a3fd-45ac-9edd-1960b227d131"
+        }
+      ],
+      "document_id": "4f2f47a2-a3fd-45ac-9edd-1960b227d131",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "eb6ed9b8-2b10-424d-bd12-20401ff336b8",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Бежин луг\r\n# Автор: Тургенев\r\n# Год: 1851\r\n# Жанр: рассказ\r\n# Источник: Wikisource\n# Бежин луг\r\n# Автор: Тургенев\r\n# Г",
+          "chunk_id": "715d70a8-49e7-48c6-811a-f1da6b0cf1f1",
+          "chunk_ids": [
+            "715d70a8-49e7-48c6-811a-f1da6b0cf1f1"
+          ],
+          "document_id": "cdcd03fb-1f1e-40f6-b5a3-d7fddaf4ce5e"
+        }
+      ],
+      "document_id": "cdcd03fb-1f1e-40f6-b5a3-d7fddaf4ce5e",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "4d7a0e6d-545b-4dce-a986-f827de8aa3ea",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Бирюк\r\n# Автор: Тургенев\r\n# Год: 1848\r\n# Жанр: рассказ\r\n# Источник: Wikisource\n# Бирюк\r\n# Автор: Тургенев\r\n# Год: 1848",
+          "chunk_id": "be635604-992d-4f46-8d2d-4eefae531053",
+          "chunk_ids": [
+            "be635604-992d-4f46-8d2d-4eefae531053"
+          ],
+          "document_id": "1fbcea60-affb-4404-9f2c-4cf4a8d2653a"
+        }
+      ],
+      "document_id": "1fbcea60-affb-4404-9f2c-4cf4a8d2653a",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "59b6540f-9c9b-4f95-b154-7ffc360f3c1a",
+      "question": "Где находится избушка, прозванная «Притынным»?",
+      "gold_answers": [
+        {
+          "text": "У самой головы оврага, в нескольких шагах от той точки, где он начинается узкой трещиной, стоит небольшая четвероугольная избушка, стоит одна, отдельно от других.",
+          "chunk_id": "6e802cfd-7244-425a-a060-1b15d8323ba9",
+          "chunk_ids": [
+            "6e802cfd-7244-425a-a060-1b15d8323ba9"
+          ],
+          "document_id": "e467d800-c699-41f2-ad81-50ff7812cd58"
+        }
+      ],
+      "document_id": "e467d800-c699-41f2-ad81-50ff7812cd58",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "30dd4c8b-46b0-4b64-bec9-5bc5bd31e193",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Silentium!",
+          "chunk_id": "84feae33-5f5e-4863-b573-4c331688bffc",
+          "chunk_ids": [
+            "84feae33-5f5e-4863-b573-4c331688bffc"
+          ],
+          "document_id": "ee5874e7-75e2-461b-8543-780684b51558"
+        }
+      ],
+      "document_id": "ee5874e7-75e2-461b-8543-780684b51558",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "fc719933-625a-4fcd-b8f0-a05d5ade7fbf",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Умом Россию не понять\r\n# Автор: Тютчев\r\n# Год: 1866\r\n# Жанр: лирика\r\n# Источник: Wikisource\n\n[H] Примечания\r\nfr:« On n",
+          "chunk_id": "aec9362e-a352-44f6-a500-85a89a28b660",
+          "chunk_ids": [
+            "aec9362e-a352-44f6-a500-85a89a28b660"
+          ],
+          "document_id": "b267fbd6-3a4b-4bb0-9af9-ef61ea24e187"
+        }
+      ],
+      "document_id": "b267fbd6-3a4b-4bb0-9af9-ef61ea24e187",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "ac91c7de-1cd0-4e7f-b6fa-d73e99c1d3a0",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Вечер\r\n# Автор: Фет\r\n# Год: 1855\r\n# Жанр: лирика\r\n# Источник: Wikisource\n\nПрозвучало над ясной рекою,\r\nПрозвенело в по",
+          "chunk_id": "69263c08-b8cb-4639-8fed-a00aa1c7bb78",
+          "chunk_ids": [
+            "69263c08-b8cb-4639-8fed-a00aa1c7bb78"
+          ],
+          "document_id": "8ab962f0-9961-42ce-a69c-2ddb00b11a9a"
+        }
+      ],
+      "document_id": "8ab962f0-9961-42ce-a69c-2ddb00b11a9a",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "f976ccbc-fc9e-41da-8c35-23c3c84909d6",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Я пришёл к тебе с приветом\r\n# Автор: Фет\r\n# Год: 1843\r\n# Жанр: лирика\r\n# Источник: Wikisource\n\nЯ пришёл к тебе с приве",
+          "chunk_id": "5e8ab537-739c-4c8c-b0cf-7eea20d6e7d4",
+          "chunk_ids": [
+            "5e8ab537-739c-4c8c-b0cf-7eea20d6e7d4"
+          ],
+          "document_id": "095649f3-9cd2-4518-b680-43672e2dcffa"
+        }
+      ],
+      "document_id": "095649f3-9cd2-4518-b680-43672e2dcffa",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "e1d8ed25-b766-4d34-8b99-5fca909b1a65",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Человек в футляре\r\n# Автор: Чехов\r\n# Год: 1898\r\n# Жанр: рассказ\r\n# Источник: Wikisource\n\nНа самом краю села Мироносицк",
+          "chunk_id": "624ac6af-9198-42e9-b18e-752465a2d0e5",
+          "chunk_ids": [
+            "624ac6af-9198-42e9-b18e-752465a2d0e5"
+          ],
+          "document_id": "68492e65-9758-4e71-961b-93db10778956"
+        }
+      ],
+      "document_id": "68492e65-9758-4e71-961b-93db10778956",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "d189bbc4-0d90-47fa-b0b1-5f7525df90b5",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Дама с собачкой\r\n# Автор: Чехов\r\n# Год: 1899\r\n# Жанр: рассказ\r\n# Источник: Wikisource\n\n[H] I\r\nГоворили, что на набереж",
+          "chunk_id": "c024ce24-aec8-43f5-930d-f70b62e13c22",
+          "chunk_ids": [
+            "c024ce24-aec8-43f5-930d-f70b62e13c22"
+          ],
+          "document_id": "439da9ed-d4ab-44b9-b22b-3cfd0ca513dc"
+        }
+      ],
+      "document_id": "439da9ed-d4ab-44b9-b22b-3cfd0ca513dc",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "bd991d88-0725-4a65-811b-b93703aa4c50",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Хамелеон\r\n# Автор: Чехов\r\n# Год: 1884\r\n# Жанр: рассказ\r\n# Источник: Wikisource\n\n[H] Вариант ПСС Чехова 1974—1982\n\nЧере",
+          "chunk_id": "2b475ecf-1594-4a8c-8a75-9fe0e3424d9a",
+          "chunk_ids": [
+            "2b475ecf-1594-4a8c-8a75-9fe0e3424d9a"
+          ],
+          "document_id": "801fd5a6-0675-4983-bbdc-3c61c8946a02"
+        }
+      ],
+      "document_id": "801fd5a6-0675-4983-bbdc-3c61c8946a02",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "981a0c63-1e22-43e2-a82b-53a3056cfd49",
+      "question": "Что сказано в начале фрагмента?",
+      "gold_answers": [
+        {
+          "text": "# Смерть чиновника\r\n# Автор: Чехов\r\n# Год: 1883\r\n# Жанр: рассказ\r\n# Источник: Wikisource\n# Смерть чиновника\r\n# Автор: Че",
+          "chunk_id": "c5d18782-0b5a-4f39-af46-781cbeba18ee",
+          "chunk_ids": [
+            "c5d18782-0b5a-4f39-af46-781cbeba18ee"
+          ],
+          "document_id": "69180df3-8fae-4ac7-ae46-26ede124664e"
+        }
+      ],
+      "document_id": "69180df3-8fae-4ac7-ae46-26ede124664e",
+      "split": "calibration",
+      "method": "auto"
+    },
+    {
+      "id": "45c12055-64ed-45eb-a9a7-24edc8f85f0b",
+      "question": "Где встретились два приятеля в рассказе Чехова?",
+      "gold_answers": [
+        {
+          "text": "На вокзале Николаевской железной дороги.",
+          "chunk_id": "24b35a97-d909-4ceb-9a99-21c9db20dc77",
+          "chunk_ids": [
+            "24b35a97-d909-4ceb-9a99-21c9db20dc77"
+          ],
+          "document_id": "8f7c06a6-09d7-4ac7-a610-3c93a0d8b044"
+        }
+      ],
+      "document_id": "8f7c06a6-09d7-4ac7-a610-3c93a0d8b044",
+      "split": "calibration",
+      "method": "auto"
+    }
+  ]
+}

@@ -854,9 +854,19 @@ async function loadQuality() {
 
 function renderQuality() {
   const q = state.quality || {};
+  const comp = q.components || {};
+  const compLine = [
+    comp.mean_token_f1 != null ? `F1=${Number(comp.mean_token_f1).toFixed(2)}` : null,
+    comp["mean_hit@5"] != null ? `hit@5=${Number(comp["mean_hit@5"]).toFixed(2)}` : null,
+    comp.mean_embedding_cosine != null ? `emb=${Number(comp.mean_embedding_cosine).toFixed(2)}` : null,
+    comp.judge_agreement_proxy != null ? `judge=${Number(comp.judge_agreement_proxy).toFixed(2)}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   $("#quality-metrics").innerHTML = `
     <div class="card"><div class="label">Уровень</div><div class="value">${esc(q.level || "—")}</div></div>
     <div class="card"><div class="label">Score</div><div class="value">${q.score != null ? Number(q.score).toFixed(2) : "—"}</div></div>
+    <div class="card"><div class="label">Компоненты</div><div class="value" style="font-size:0.85rem">${esc(compLine || "—")}</div></div>
     <div class="card"><div class="label">Порог</div><div class="value">${q.threshold != null ? Number(q.threshold).toFixed(2) : "0.55"}</div></div>
     <div class="card"><div class="label">Статус</div><div class="value">${esc(q.status || "—")}${q.stale ? " · stale" : ""}</div></div>
     <div class="card"><div class="label">Документы</div><div class="value">${q.documents_active ?? "—"}</div></div>

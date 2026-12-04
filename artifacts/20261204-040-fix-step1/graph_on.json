@@ -1,0 +1,753 @@
+{
+  "variant": "graph_on",
+  "profile": {
+    "graph_assist_enabled": "1",
+    "lexical_ranker": "bm25"
+  },
+  "score": 0.2209386154479879,
+  "hits": 0,
+  "total": 10,
+  "components": {
+    "mean_token_f1": 0.0033584288052373157,
+    "mean_embedding_cosine": 0.6594574175387263,
+    "mean_hit@5": 0.0,
+    "mean_hit@10": 0.0,
+    "mean_doc_hit@5": 0.0,
+    "judge_correct": 0,
+    "judge_partial": 0,
+    "judge_agreement_proxy": 0.0
+  },
+  "by_type": {
+    "fact": {
+      "n": 10,
+      "mean": 0.2209386154479879
+    }
+  },
+  "item_ids": [
+    "45c12055-64ed-45eb-a9a7-24edc8f85f0b",
+    "981a0c63-1e22-43e2-a82b-53a3056cfd49",
+    "bd991d88-0725-4a65-811b-b93703aa4c50",
+    "d189bbc4-0d90-47fa-b0b1-5f7525df90b5",
+    "e1d8ed25-b766-4d34-8b99-5fca909b1a65",
+    "f976ccbc-fc9e-41da-8c35-23c3c84909d6",
+    "ac91c7de-1cd0-4e7f-b6fa-d73e99c1d3a0",
+    "fc719933-625a-4fcd-b8f0-a05d5ade7fbf",
+    "30dd4c8b-46b0-4b64-bec9-5bc5bd31e193",
+    "59b6540f-9c9b-4f95-b154-7ffc360f3c1a"
+  ],
+  "results": [
+    {
+      "id": "45c12055-64ed-45eb-a9a7-24edc8f85f0b",
+      "question": "Где встретились два приятеля в рассказе Чехова?",
+      "gold": [
+        {
+          "text": "На вокзале Николаевской железной дороги.",
+          "chunk_id": "24b35a97-d909-4ceb-9a99-21c9db20dc77",
+          "chunk_ids": [
+            "24b35a97-d909-4ceb-9a99-21c9db20dc77"
+          ],
+          "document_id": "8f7c06a6-09d7-4ac7-a610-3c93a0d8b044"
+        }
+      ],
+      "answer": "13 Два приятеля встретились в новой жизни после выезда из Москвы, где началась новая глава их существования. [13] Продолжение: 13 Они оба почувствовали, что их пути разошлись, и каждый из них стал жить по-своему, несмотря на прежние узы дружбы. [13] Продолжение: 13 Они не могли не задуматься о прошлом, но теперь их жизнь шла по-другому, и они уже не могли вернуться к старым временам. [13] Продолже",
+      "hit": false,
+      "outcome": "answer",
+      "quality_score": 0.19758556097933078,
+      "token_f1": 0.02127659574468085,
+      "embedding_cosine": 0.5714800871933114,
+      "retrieval": {
+        "hit@5": 0.0,
+        "recall@5": 0.0,
+        "doc_hit@5": 0.0,
+        "hit@10": 0.0,
+        "recall@10": 0.0,
+        "doc_hit@10": 0.0
+      },
+      "judge": {
+        "label": "skipped",
+        "score": null
+      },
+      "retrieved_chunk_ids": [
+        "479b8adc-2358-4e4b-a090-5bbf1534258a",
+        "1eb2f331-6c1c-45b2-886d-997b827562bc",
+        "bbff1f4f-c6bd-4330-8c7d-d1b9175a0443",
+        "f582c53f-e675-4cc7-b5f8-4fe6e94da3de",
+        "129a14a2-7efa-4778-ac90-fae420df9512",
+        "a0bc258a-adea-4775-9d23-7012de2874be",
+        "637b2f1e-8818-4839-a995-8a6b1269cf92",
+        "941d190e-3af2-424c-8d32-69e4863f46a1",
+        "c4eb1b18-4654-4713-b838-03fc440cfd8c",
+        "2ba24208-cb25-44a5-a532-5bb9fa9390a2",
+        "d8024195-2cff-4a17-8892-df34db0c916d",
+        "6433acb6-261d-48b2-9af4-4e6d61e7357a",
+        "7b8cd12d-de43-4d87-bc6a-2c17d94733fd",
+        "8f309d4c-4833-4e5f-93b3-de19874b7555",
+        "9cb8b4c9-ba37-4db2-aef2-57978b7b41ab",
+        "2bb562fb-acbd-4f87-a519-ddb6f5e119ce",
+        "fbc68d27-9549-48c7-bd6b-1dbb40eda75a",
+        "d006b56e-7255-471c-a6a2-727907ab0bfa",
+        "a041d380-1b32-4db7-bb8c-2034106fbc4d",
+        "f90f802b-70d9-47ec-84b3-413688a47f08",
+        "754b3b34-2dfb-4931-88af-4d9f25e2a72d",
+        "c959a5b8-fdcf-47fd-b10e-6f6acb25759e",
+        "67ecc7d0-8b14-42e1-9ebd-5df6f2ed7476",
+        "06e1612d-65a7-4513-8bfa-124617499ebd"
+      ],
+      "retrieved_doc_ids": [
+        "47ec1923-f9fd-407f-9d20-4fe5d9219994",
+        "b543b639-3b2d-4ae0-be0f-24379616419d",
+        "2f348b8d-b623-415f-a4b1-500efd5becf0",
+        "248c9eeb-59da-4b65-9395-b5bafb2dd399",
+        "43d70210-7fb3-457c-ac2d-770245d6fc3b",
+        "13a457aa-7b48-43b1-8d25-0b6bd21a8f67",
+        "18e99049-7c85-45ee-b3ea-fc0803269b9d",
+        "4b6c95e5-5aa0-4e9c-aec5-62bfdd5a6b67",
+        "ec3676ba-039c-4805-8d0f-bd2243cf983b",
+        "f4599af6-bc90-4e0a-8f53-89d4ba8141f8",
+        "c93a8af6-b78d-492d-95ae-b9ab3eb2c318",
+        "b4d65e17-d1c8-4756-ac04-63de5ef6cc72",
+        "c4d1f49b-654b-435e-991d-02e375c458bb",
+        "b25bec9b-192f-4777-9058-26d60cb3a68b"
+      ]
+    },
+    {
+      "id": "981a0c63-1e22-43e2-a82b-53a3056cfd49",
+      "question": "Что сказано в начале фрагмента?",
+      "gold": [
+        {
+          "text": "# Смерть чиновника\r\n# Автор: Чехов\r\n# Год: 1883\r\n# Жанр: рассказ\r\n# Источник: Wikisource\n# Смерть чиновника\r\n# Автор: Че",
+          "chunk_id": "c5d18782-0b5a-4f39-af46-781cbeba18ee",
+          "chunk_ids": [
+            "c5d18782-0b5a-4f39-af46-781cbeba18ee"
+          ],
+          "document_id": "69180df3-8fae-4ac7-ae46-26ede124664e"
+        }
+      ],
+      "answer": "E2E Probe Three The archive shelf holds COBALT_LEDGER volume seven.",
+      "hit": false,
+      "outcome": "extractive_fallback",
+      "quality_score": 0.22155738439079056,
+      "token_f1": 0.0,
+      "embedding_cosine": 0.6646721531723717,
+      "retrieval": {
+        "hit@5": 0.0,
+        "recall@5": 0.0,
+        "doc_hit@5": 0.0,
+        "hit@10": 0.0,
+        "recall@10": 0.0,
+        "doc_hit@10": 0.0
+      },
+      "judge": {
+        "label": "skipped",
+        "score": null
+      },
+      "retrieved_chunk_ids": [
+        "bbff1f4f-c6bd-4330-8c7d-d1b9175a0443",
+        "1eb2f331-6c1c-45b2-886d-997b827562bc",
+        "479b8adc-2358-4e4b-a090-5bbf1534258a",
+        "134f81f5-a79c-4c6a-af59-9918a2d15d93",
+        "ec3a073f-78b8-40f4-a98c-22d7d2d16cd7",
+        "f376451e-ec07-4d58-8328-20310f22654d",
+        "45191a44-c9c0-4e6e-b248-bd42810963a0",
+        "c6b787fe-fdb9-4bd0-9f8d-34fbc662dc6e",
+        "92aeea84-bd77-4480-83c4-eda08d81470b",
+        "cca312e3-b1ad-4067-8feb-cd2bc0128627",
+        "c514e14a-81cd-4acc-9644-24d6f0d5e7e6",
+        "62132e50-59d1-4b9d-b26e-cee6615072aa",
+        "a7f41981-861e-4541-a6dd-44644da5cd1f",
+        "1fb02763-7e9f-4cd6-834c-3167a63c7a4e",
+        "835f5316-5967-4903-8c3d-a5ea826ab1b4",
+        "bdb18c21-dcd0-468e-be68-d540d12d477c",
+        "37c04fa8-c996-4192-951c-ce87a7b9d43a",
+        "61eb6d0f-ee9e-439b-8150-7bb08f3ed130",
+        "3b31e111-f137-407c-a749-45d9cc9f0d69",
+        "28d581bc-25f2-46cf-a5b6-0122626f42c5",
+        "a041d380-1b32-4db7-bb8c-2034106fbc4d",
+        "34aea1be-4b3d-40ce-a001-b6db6dc74098",
+        "da64169d-6485-4507-aa08-ae483589dc0f",
+        "6653e760-8130-435e-872a-861888919561"
+      ],
+      "retrieved_doc_ids": [
+        "2f348b8d-b623-415f-a4b1-500efd5becf0",
+        "b543b639-3b2d-4ae0-be0f-24379616419d",
+        "47ec1923-f9fd-407f-9d20-4fe5d9219994",
+        "248c9eeb-59da-4b65-9395-b5bafb2dd399",
+        "c5e814a5-079d-4250-8214-258f23fda296",
+        "c1383fff-9076-402b-a759-38680e3639f2",
+        "13a457aa-7b48-43b1-8d25-0b6bd21a8f67",
+        "18e99049-7c85-45ee-b3ea-fc0803269b9d",
+        "bf89871e-49b6-451f-8a5c-6497c2251d10",
+        "43d70210-7fb3-457c-ac2d-770245d6fc3b",
+        "b25bec9b-192f-4777-9058-26d60cb3a68b",
+        "b4d65e17-d1c8-4756-ac04-63de5ef6cc72",
+        "2d937ad4-0764-4617-9411-36ed4766edb9"
+      ]
+    },
+    {
+      "id": "bd991d88-0725-4a65-811b-b93703aa4c50",
+      "question": "Что сказано в начале фрагмента?",
+      "gold": [
+        {
+          "text": "# Хамелеон\r\n# Автор: Чехов\r\n# Год: 1884\r\n# Жанр: рассказ\r\n# Источник: Wikisource\n\n[H] Вариант ПСС Чехова 1974—1982\n\nЧере",
+          "chunk_id": "2b475ecf-1594-4a8c-8a75-9fe0e3424d9a",
+          "chunk_ids": [
+            "2b475ecf-1594-4a8c-8a75-9fe0e3424d9a"
+          ],
+          "document_id": "801fd5a6-0675-4983-bbdc-3c61c8946a02"
+        }
+      ],
+      "answer": "E2E Probe Three The archive shelf holds COBALT_LEDGER volume seven.",
+      "hit": false,
+      "outcome": "extractive_fallback",
+      "quality_score": 0.2228373886624905,
+      "token_f1": 0.0,
+      "embedding_cosine": 0.6685121659874715,
+      "retrieval": {
+        "hit@5": 0.0,
+        "recall@5": 0.0,
+        "doc_hit@5": 0.0,
+        "hit@10": 0.0,
+        "recall@10": 0.0,
+        "doc_hit@10": 0.0
+      },
+      "judge": {
+        "label": "skipped",
+        "score": null
+      },
+      "retrieved_chunk_ids": [
+        "bbff1f4f-c6bd-4330-8c7d-d1b9175a0443",
+        "1eb2f331-6c1c-45b2-886d-997b827562bc",
+        "479b8adc-2358-4e4b-a090-5bbf1534258a",
+        "134f81f5-a79c-4c6a-af59-9918a2d15d93",
+        "ec3a073f-78b8-40f4-a98c-22d7d2d16cd7",
+        "f376451e-ec07-4d58-8328-20310f22654d",
+        "45191a44-c9c0-4e6e-b248-bd42810963a0",
+        "c6b787fe-fdb9-4bd0-9f8d-34fbc662dc6e",
+        "92aeea84-bd77-4480-83c4-eda08d81470b",
+        "cca312e3-b1ad-4067-8feb-cd2bc0128627",
+        "c514e14a-81cd-4acc-9644-24d6f0d5e7e6",
+        "62132e50-59d1-4b9d-b26e-cee6615072aa",
+        "a7f41981-861e-4541-a6dd-44644da5cd1f",
+        "1fb02763-7e9f-4cd6-834c-3167a63c7a4e",
+        "835f5316-5967-4903-8c3d-a5ea826ab1b4",
+        "bdb18c21-dcd0-468e-be68-d540d12d477c",
+        "37c04fa8-c996-4192-951c-ce87a7b9d43a",
+        "61eb6d0f-ee9e-439b-8150-7bb08f3ed130",
+        "3b31e111-f137-407c-a749-45d9cc9f0d69",
+        "28d581bc-25f2-46cf-a5b6-0122626f42c5",
+        "a041d380-1b32-4db7-bb8c-2034106fbc4d",
+        "34aea1be-4b3d-40ce-a001-b6db6dc74098",
+        "da64169d-6485-4507-aa08-ae483589dc0f",
+        "6653e760-8130-435e-872a-861888919561"
+      ],
+      "retrieved_doc_ids": [
+        "2f348b8d-b623-415f-a4b1-500efd5becf0",
+        "b543b639-3b2d-4ae0-be0f-24379616419d",
+        "47ec1923-f9fd-407f-9d20-4fe5d9219994",
+        "248c9eeb-59da-4b65-9395-b5bafb2dd399",
+        "c5e814a5-079d-4250-8214-258f23fda296",
+        "c1383fff-9076-402b-a759-38680e3639f2",
+        "13a457aa-7b48-43b1-8d25-0b6bd21a8f67",
+        "18e99049-7c85-45ee-b3ea-fc0803269b9d",
+        "bf89871e-49b6-451f-8a5c-6497c2251d10",
+        "43d70210-7fb3-457c-ac2d-770245d6fc3b",
+        "b25bec9b-192f-4777-9058-26d60cb3a68b",
+        "b4d65e17-d1c8-4756-ac04-63de5ef6cc72",
+        "2d937ad4-0764-4617-9411-36ed4766edb9"
+      ]
+    },
+    {
+      "id": "d189bbc4-0d90-47fa-b0b1-5f7525df90b5",
+      "question": "Что сказано в начале фрагмента?",
+      "gold": [
+        {
+          "text": "# Дама с собачкой\r\n# Автор: Чехов\r\n# Год: 1899\r\n# Жанр: рассказ\r\n# Источник: Wikisource\n\n[H] I\r\nГоворили, что на набереж",
+          "chunk_id": "c024ce24-aec8-43f5-930d-f70b62e13c22",
+          "chunk_ids": [
+            "c024ce24-aec8-43f5-930d-f70b62e13c22"
+          ],
+          "document_id": "439da9ed-d4ab-44b9-b22b-3cfd0ca513dc"
+        }
+      ],
+      "answer": "E2E Probe Three The archive shelf holds COBALT_LEDGER volume seven.",
+      "hit": false,
+      "outcome": "extractive_fallback",
+      "quality_score": 0.21654172031262228,
+      "token_f1": 0.0,
+      "embedding_cosine": 0.6496251609378668,
+      "retrieval": {
+        "hit@5": 0.0,
+        "recall@5": 0.0,
+        "doc_hit@5": 0.0,
+        "hit@10": 0.0,
+        "recall@10": 0.0,
+        "doc_hit@10": 0.0
+      },
+      "judge": {
+        "label": "skipped",
+        "score": null
+      },
+      "retrieved_chunk_ids": [
+        "bbff1f4f-c6bd-4330-8c7d-d1b9175a0443",
+        "1eb2f331-6c1c-45b2-886d-997b827562bc",
+        "479b8adc-2358-4e4b-a090-5bbf1534258a",
+        "134f81f5-a79c-4c6a-af59-9918a2d15d93",
+        "ec3a073f-78b8-40f4-a98c-22d7d2d16cd7",
+        "f376451e-ec07-4d58-8328-20310f22654d",
+        "45191a44-c9c0-4e6e-b248-bd42810963a0",
+        "c6b787fe-fdb9-4bd0-9f8d-34fbc662dc6e",
+        "92aeea84-bd77-4480-83c4-eda08d81470b",
+        "cca312e3-b1ad-4067-8feb-cd2bc0128627",
+        "c514e14a-81cd-4acc-9644-24d6f0d5e7e6",
+        "62132e50-59d1-4b9d-b26e-cee6615072aa",
+        "a7f41981-861e-4541-a6dd-44644da5cd1f",
+        "1fb02763-7e9f-4cd6-834c-3167a63c7a4e",
+        "835f5316-5967-4903-8c3d-a5ea826ab1b4",
+        "bdb18c21-dcd0-468e-be68-d540d12d477c",
+        "37c04fa8-c996-4192-951c-ce87a7b9d43a",
+        "61eb6d0f-ee9e-439b-8150-7bb08f3ed130",
+        "3b31e111-f137-407c-a749-45d9cc9f0d69",
+        "28d581bc-25f2-46cf-a5b6-0122626f42c5",
+        "a041d380-1b32-4db7-bb8c-2034106fbc4d",
+        "34aea1be-4b3d-40ce-a001-b6db6dc74098",
+        "da64169d-6485-4507-aa08-ae483589dc0f",
+        "6653e760-8130-435e-872a-861888919561"
+      ],
+      "retrieved_doc_ids": [
+        "2f348b8d-b623-415f-a4b1-500efd5becf0",
+        "b543b639-3b2d-4ae0-be0f-24379616419d",
+        "47ec1923-f9fd-407f-9d20-4fe5d9219994",
+        "248c9eeb-59da-4b65-9395-b5bafb2dd399",
+        "c5e814a5-079d-4250-8214-258f23fda296",
+        "c1383fff-9076-402b-a759-38680e3639f2",
+        "13a457aa-7b48-43b1-8d25-0b6bd21a8f67",
+        "18e99049-7c85-45ee-b3ea-fc0803269b9d",
+        "bf89871e-49b6-451f-8a5c-6497c2251d10",
+        "43d70210-7fb3-457c-ac2d-770245d6fc3b",
+        "b25bec9b-192f-4777-9058-26d60cb3a68b",
+        "b4d65e17-d1c8-4756-ac04-63de5ef6cc72",
+        "2d937ad4-0764-4617-9411-36ed4766edb9"
+      ]
+    },
+    {
+      "id": "e1d8ed25-b766-4d34-8b99-5fca909b1a65",
+      "question": "Что сказано в начале фрагмента?",
+      "gold": [
+        {
+          "text": "# Человек в футляре\r\n# Автор: Чехов\r\n# Год: 1898\r\n# Жанр: рассказ\r\n# Источник: Wikisource\n\nНа самом краю села Мироносицк",
+          "chunk_id": "624ac6af-9198-42e9-b18e-752465a2d0e5",
+          "chunk_ids": [
+            "624ac6af-9198-42e9-b18e-752465a2d0e5"
+          ],
+          "document_id": "68492e65-9758-4e71-961b-93db10778956"
+        }
+      ],
+      "answer": "В начале фрагмента говорится о том, что в архивной полке находится том COBALT_LEDGER под номером семь, а на каталоге указан год 1904-B. [1] Второй абзац: В другом фрагменте упоминается, что секретный речной камень называется VERMILION_QUARTZ и был найден возле северного причала в 1899 году. [3] Третий абзац: В третьем фрагменте говорится о том, что отпущение жены заставляет ее прелюбодействовать, ",
+      "hit": false,
+      "outcome": "answer",
+      "quality_score": 0.2304969200711894,
+      "token_f1": 0.01230769230769231,
+      "embedding_cosine": 0.6791830679058759,
+      "retrieval": {
+        "hit@5": 0.0,
+        "recall@5": 0.0,
+        "doc_hit@5": 0.0,
+        "hit@10": 0.0,
+        "recall@10": 0.0,
+        "doc_hit@10": 0.0
+      },
+      "judge": {
+        "label": "skipped",
+        "score": null
+      },
+      "retrieved_chunk_ids": [
+        "bbff1f4f-c6bd-4330-8c7d-d1b9175a0443",
+        "1eb2f331-6c1c-45b2-886d-997b827562bc",
+        "479b8adc-2358-4e4b-a090-5bbf1534258a",
+        "134f81f5-a79c-4c6a-af59-9918a2d15d93",
+        "ec3a073f-78b8-40f4-a98c-22d7d2d16cd7",
+        "f376451e-ec07-4d58-8328-20310f22654d",
+        "45191a44-c9c0-4e6e-b248-bd42810963a0",
+        "c6b787fe-fdb9-4bd0-9f8d-34fbc662dc6e",
+        "92aeea84-bd77-4480-83c4-eda08d81470b",
+        "cca312e3-b1ad-4067-8feb-cd2bc0128627",
+        "c514e14a-81cd-4acc-9644-24d6f0d5e7e6",
+        "62132e50-59d1-4b9d-b26e-cee6615072aa",
+        "a7f41981-861e-4541-a6dd-44644da5cd1f",
+        "1fb02763-7e9f-4cd6-834c-3167a63c7a4e",
+        "835f5316-5967-4903-8c3d-a5ea826ab1b4",
+        "bdb18c21-dcd0-468e-be68-d540d12d477c",
+        "37c04fa8-c996-4192-951c-ce87a7b9d43a",
+        "61eb6d0f-ee9e-439b-8150-7bb08f3ed130",
+        "3b31e111-f137-407c-a749-45d9cc9f0d69",
+        "28d581bc-25f2-46cf-a5b6-0122626f42c5",
+        "a041d380-1b32-4db7-bb8c-2034106fbc4d",
+        "34aea1be-4b3d-40ce-a001-b6db6dc74098",
+        "da64169d-6485-4507-aa08-ae483589dc0f",
+        "6653e760-8130-435e-872a-861888919561"
+      ],
+      "retrieved_doc_ids": [
+        "2f348b8d-b623-415f-a4b1-500efd5becf0",
+        "b543b639-3b2d-4ae0-be0f-24379616419d",
+        "47ec1923-f9fd-407f-9d20-4fe5d9219994",
+        "248c9eeb-59da-4b65-9395-b5bafb2dd399",
+        "c5e814a5-079d-4250-8214-258f23fda296",
+        "c1383fff-9076-402b-a759-38680e3639f2",
+        "13a457aa-7b48-43b1-8d25-0b6bd21a8f67",
+        "18e99049-7c85-45ee-b3ea-fc0803269b9d",
+        "bf89871e-49b6-451f-8a5c-6497c2251d10",
+        "43d70210-7fb3-457c-ac2d-770245d6fc3b",
+        "b25bec9b-192f-4777-9058-26d60cb3a68b",
+        "b4d65e17-d1c8-4756-ac04-63de5ef6cc72",
+        "2d937ad4-0764-4617-9411-36ed4766edb9"
+      ]
+    },
+    {
+      "id": "f976ccbc-fc9e-41da-8c35-23c3c84909d6",
+      "question": "Что сказано в начале фрагмента?",
+      "gold": [
+        {
+          "text": "# Я пришёл к тебе с приветом\r\n# Автор: Фет\r\n# Год: 1843\r\n# Жанр: лирика\r\n# Источник: Wikisource\n\nЯ пришёл к тебе с приве",
+          "chunk_id": "5e8ab537-739c-4c8c-b0cf-7eea20d6e7d4",
+          "chunk_ids": [
+            "5e8ab537-739c-4c8c-b0cf-7eea20d6e7d4"
+          ],
+          "document_id": "095649f3-9cd2-4518-b680-43672e2dcffa"
+        }
+      ],
+      "answer": "смотри. [14] Пятнадцатый фрагмент описывает, что в тексте говорится о том, что не гневайся напрасно, и что гнев не всегда несправедлив. [22] Шестнадцатый фрагмент описывает, что Бурмин вспоминает о том, как он спешил в Вильну, где находился его полк, и как он поехал в бурю, чтобы не опоздать. [23] Семнадцатый фрагмент описывает, что в диспозиции сказано, что Понятовский, направившись на деревню в ",
+      "hit": false,
+      "outcome": "answer",
+      "quality_score": 0.23022630122964904,
+      "token_f1": 0.0,
+      "embedding_cosine": 0.6906789036889471,
+      "retrieval": {
+        "hit@5": 0.0,
+        "recall@5": 0.0,
+        "doc_hit@5": 0.0,
+        "hit@10": 0.0,
+        "recall@10": 0.0,
+        "doc_hit@10": 0.0
+      },
+      "judge": {
+        "label": "skipped",
+        "score": null
+      },
+      "retrieved_chunk_ids": [
+        "bbff1f4f-c6bd-4330-8c7d-d1b9175a0443",
+        "1eb2f331-6c1c-45b2-886d-997b827562bc",
+        "479b8adc-2358-4e4b-a090-5bbf1534258a",
+        "134f81f5-a79c-4c6a-af59-9918a2d15d93",
+        "ec3a073f-78b8-40f4-a98c-22d7d2d16cd7",
+        "f376451e-ec07-4d58-8328-20310f22654d",
+        "45191a44-c9c0-4e6e-b248-bd42810963a0",
+        "c6b787fe-fdb9-4bd0-9f8d-34fbc662dc6e",
+        "92aeea84-bd77-4480-83c4-eda08d81470b",
+        "cca312e3-b1ad-4067-8feb-cd2bc0128627",
+        "c514e14a-81cd-4acc-9644-24d6f0d5e7e6",
+        "62132e50-59d1-4b9d-b26e-cee6615072aa",
+        "a7f41981-861e-4541-a6dd-44644da5cd1f",
+        "1fb02763-7e9f-4cd6-834c-3167a63c7a4e",
+        "835f5316-5967-4903-8c3d-a5ea826ab1b4",
+        "bdb18c21-dcd0-468e-be68-d540d12d477c",
+        "37c04fa8-c996-4192-951c-ce87a7b9d43a",
+        "61eb6d0f-ee9e-439b-8150-7bb08f3ed130",
+        "3b31e111-f137-407c-a749-45d9cc9f0d69",
+        "28d581bc-25f2-46cf-a5b6-0122626f42c5",
+        "a041d380-1b32-4db7-bb8c-2034106fbc4d",
+        "34aea1be-4b3d-40ce-a001-b6db6dc74098",
+        "da64169d-6485-4507-aa08-ae483589dc0f",
+        "6653e760-8130-435e-872a-861888919561"
+      ],
+      "retrieved_doc_ids": [
+        "2f348b8d-b623-415f-a4b1-500efd5becf0",
+        "b543b639-3b2d-4ae0-be0f-24379616419d",
+        "47ec1923-f9fd-407f-9d20-4fe5d9219994",
+        "248c9eeb-59da-4b65-9395-b5bafb2dd399",
+        "c5e814a5-079d-4250-8214-258f23fda296",
+        "c1383fff-9076-402b-a759-38680e3639f2",
+        "13a457aa-7b48-43b1-8d25-0b6bd21a8f67",
+        "18e99049-7c85-45ee-b3ea-fc0803269b9d",
+        "bf89871e-49b6-451f-8a5c-6497c2251d10",
+        "43d70210-7fb3-457c-ac2d-770245d6fc3b",
+        "b25bec9b-192f-4777-9058-26d60cb3a68b",
+        "b4d65e17-d1c8-4756-ac04-63de5ef6cc72",
+        "2d937ad4-0764-4617-9411-36ed4766edb9"
+      ]
+    },
+    {
+      "id": "ac91c7de-1cd0-4e7f-b6fa-d73e99c1d3a0",
+      "question": "Что сказано в начале фрагмента?",
+      "gold": [
+        {
+          "text": "# Вечер\r\n# Автор: Фет\r\n# Год: 1855\r\n# Жанр: лирика\r\n# Источник: Wikisource\n\nПрозвучало над ясной рекою,\r\nПрозвенело в по",
+          "chunk_id": "69263c08-b8cb-4639-8fed-a00aa1c7bb78",
+          "chunk_ids": [
+            "69263c08-b8cb-4639-8fed-a00aa1c7bb78"
+          ],
+          "document_id": "8ab962f0-9961-42ce-a69c-2ddb00b11a9a"
+        }
+      ],
+      "answer": "E2E Probe Three The archive shelf holds COBALT_LEDGER volume seven.",
+      "hit": false,
+      "outcome": "extractive_fallback",
+      "quality_score": 0.22476025265648633,
+      "token_f1": 0.0,
+      "embedding_cosine": 0.674280757969459,
+      "retrieval": {
+        "hit@5": 0.0,
+        "recall@5": 0.0,
+        "doc_hit@5": 0.0,
+        "hit@10": 0.0,
+        "recall@10": 0.0,
+        "doc_hit@10": 0.0
+      },
+      "judge": {
+        "label": "skipped",
+        "score": null
+      },
+      "retrieved_chunk_ids": [
+        "bbff1f4f-c6bd-4330-8c7d-d1b9175a0443",
+        "1eb2f331-6c1c-45b2-886d-997b827562bc",
+        "479b8adc-2358-4e4b-a090-5bbf1534258a",
+        "134f81f5-a79c-4c6a-af59-9918a2d15d93",
+        "ec3a073f-78b8-40f4-a98c-22d7d2d16cd7",
+        "f376451e-ec07-4d58-8328-20310f22654d",
+        "45191a44-c9c0-4e6e-b248-bd42810963a0",
+        "c6b787fe-fdb9-4bd0-9f8d-34fbc662dc6e",
+        "92aeea84-bd77-4480-83c4-eda08d81470b",
+        "cca312e3-b1ad-4067-8feb-cd2bc0128627",
+        "c514e14a-81cd-4acc-9644-24d6f0d5e7e6",
+        "62132e50-59d1-4b9d-b26e-cee6615072aa",
+        "a7f41981-861e-4541-a6dd-44644da5cd1f",
+        "1fb02763-7e9f-4cd6-834c-3167a63c7a4e",
+        "835f5316-5967-4903-8c3d-a5ea826ab1b4",
+        "bdb18c21-dcd0-468e-be68-d540d12d477c",
+        "37c04fa8-c996-4192-951c-ce87a7b9d43a",
+        "61eb6d0f-ee9e-439b-8150-7bb08f3ed130",
+        "3b31e111-f137-407c-a749-45d9cc9f0d69",
+        "28d581bc-25f2-46cf-a5b6-0122626f42c5",
+        "a041d380-1b32-4db7-bb8c-2034106fbc4d",
+        "34aea1be-4b3d-40ce-a001-b6db6dc74098",
+        "da64169d-6485-4507-aa08-ae483589dc0f",
+        "6653e760-8130-435e-872a-861888919561"
+      ],
+      "retrieved_doc_ids": [
+        "2f348b8d-b623-415f-a4b1-500efd5becf0",
+        "b543b639-3b2d-4ae0-be0f-24379616419d",
+        "47ec1923-f9fd-407f-9d20-4fe5d9219994",
+        "248c9eeb-59da-4b65-9395-b5bafb2dd399",
+        "c5e814a5-079d-4250-8214-258f23fda296",
+        "c1383fff-9076-402b-a759-38680e3639f2",
+        "13a457aa-7b48-43b1-8d25-0b6bd21a8f67",
+        "18e99049-7c85-45ee-b3ea-fc0803269b9d",
+        "bf89871e-49b6-451f-8a5c-6497c2251d10",
+        "43d70210-7fb3-457c-ac2d-770245d6fc3b",
+        "b25bec9b-192f-4777-9058-26d60cb3a68b",
+        "b4d65e17-d1c8-4756-ac04-63de5ef6cc72",
+        "2d937ad4-0764-4617-9411-36ed4766edb9"
+      ]
+    },
+    {
+      "id": "fc719933-625a-4fcd-b8f0-a05d5ade7fbf",
+      "question": "Что сказано в начале фрагмента?",
+      "gold": [
+        {
+          "text": "# Умом Россию не понять\r\n# Автор: Тютчев\r\n# Год: 1866\r\n# Жанр: лирика\r\n# Источник: Wikisource\n\n[H] Примечания\r\nfr:« On n",
+          "chunk_id": "aec9362e-a352-44f6-a500-85a89a28b660",
+          "chunk_ids": [
+            "aec9362e-a352-44f6-a500-85a89a28b660"
+          ],
+          "document_id": "b267fbd6-3a4b-4bb0-9af9-ef61ea24e187"
+        }
+      ],
+      "answer": "E2E Probe Three The archive shelf holds COBALT_LEDGER volume seven.",
+      "hit": false,
+      "outcome": "extractive_fallback",
+      "quality_score": 0.21987940289701055,
+      "token_f1": 0.0,
+      "embedding_cosine": 0.6596382086910316,
+      "retrieval": {
+        "hit@5": 0.0,
+        "recall@5": 0.0,
+        "doc_hit@5": 0.0,
+        "hit@10": 0.0,
+        "recall@10": 0.0,
+        "doc_hit@10": 0.0
+      },
+      "judge": {
+        "label": "skipped",
+        "score": null
+      },
+      "retrieved_chunk_ids": [
+        "bbff1f4f-c6bd-4330-8c7d-d1b9175a0443",
+        "1eb2f331-6c1c-45b2-886d-997b827562bc",
+        "479b8adc-2358-4e4b-a090-5bbf1534258a",
+        "134f81f5-a79c-4c6a-af59-9918a2d15d93",
+        "ec3a073f-78b8-40f4-a98c-22d7d2d16cd7",
+        "f376451e-ec07-4d58-8328-20310f22654d",
+        "45191a44-c9c0-4e6e-b248-bd42810963a0",
+        "c6b787fe-fdb9-4bd0-9f8d-34fbc662dc6e",
+        "92aeea84-bd77-4480-83c4-eda08d81470b",
+        "cca312e3-b1ad-4067-8feb-cd2bc0128627",
+        "c514e14a-81cd-4acc-9644-24d6f0d5e7e6",
+        "62132e50-59d1-4b9d-b26e-cee6615072aa",
+        "a7f41981-861e-4541-a6dd-44644da5cd1f",
+        "1fb02763-7e9f-4cd6-834c-3167a63c7a4e",
+        "835f5316-5967-4903-8c3d-a5ea826ab1b4",
+        "bdb18c21-dcd0-468e-be68-d540d12d477c",
+        "37c04fa8-c996-4192-951c-ce87a7b9d43a",
+        "61eb6d0f-ee9e-439b-8150-7bb08f3ed130",
+        "3b31e111-f137-407c-a749-45d9cc9f0d69",
+        "28d581bc-25f2-46cf-a5b6-0122626f42c5",
+        "a041d380-1b32-4db7-bb8c-2034106fbc4d",
+        "34aea1be-4b3d-40ce-a001-b6db6dc74098",
+        "da64169d-6485-4507-aa08-ae483589dc0f",
+        "6653e760-8130-435e-872a-861888919561"
+      ],
+      "retrieved_doc_ids": [
+        "2f348b8d-b623-415f-a4b1-500efd5becf0",
+        "b543b639-3b2d-4ae0-be0f-24379616419d",
+        "47ec1923-f9fd-407f-9d20-4fe5d9219994",
+        "248c9eeb-59da-4b65-9395-b5bafb2dd399",
+        "c5e814a5-079d-4250-8214-258f23fda296",
+        "c1383fff-9076-402b-a759-38680e3639f2",
+        "13a457aa-7b48-43b1-8d25-0b6bd21a8f67",
+        "18e99049-7c85-45ee-b3ea-fc0803269b9d",
+        "bf89871e-49b6-451f-8a5c-6497c2251d10",
+        "43d70210-7fb3-457c-ac2d-770245d6fc3b",
+        "b25bec9b-192f-4777-9058-26d60cb3a68b",
+        "b4d65e17-d1c8-4756-ac04-63de5ef6cc72",
+        "2d937ad4-0764-4617-9411-36ed4766edb9"
+      ]
+    },
+    {
+      "id": "30dd4c8b-46b0-4b64-bec9-5bc5bd31e193",
+      "question": "Что сказано в начале фрагмента?",
+      "gold": [
+        {
+          "text": "# Silentium!",
+          "chunk_id": "84feae33-5f5e-4863-b573-4c331688bffc",
+          "chunk_ids": [
+            "84feae33-5f5e-4863-b573-4c331688bffc"
+          ],
+          "document_id": "ee5874e7-75e2-461b-8543-780684b51558"
+        }
+      ],
+      "answer": "В начале фрагмента говорится о том, что в архивной полке находится том COBALT_LEDGER под номером семь, а на каталоге указан год 1904-B. [1] Второй фрагмент описывает локацию и погодные условия, но не содержит информации о начале текста. [2] Третий фрагмент говорит о секретном камне VERMILION_QUARTZ, найденном в 1899 году, но не о начале текста. [3] Четвертый фрагмент содержит анализ текста из Библ",
+      "hit": false,
+      "outcome": "answer",
+      "quality_score": 0.2064811938587492,
+      "token_f1": 0.0,
+      "embedding_cosine": 0.6194435815762476,
+      "retrieval": {
+        "hit@5": 0.0,
+        "recall@5": 0.0,
+        "doc_hit@5": 0.0,
+        "hit@10": 0.0,
+        "recall@10": 0.0,
+        "doc_hit@10": 0.0
+      },
+      "judge": {
+        "label": "skipped",
+        "score": null
+      },
+      "retrieved_chunk_ids": [
+        "bbff1f4f-c6bd-4330-8c7d-d1b9175a0443",
+        "1eb2f331-6c1c-45b2-886d-997b827562bc",
+        "479b8adc-2358-4e4b-a090-5bbf1534258a",
+        "134f81f5-a79c-4c6a-af59-9918a2d15d93",
+        "ec3a073f-78b8-40f4-a98c-22d7d2d16cd7",
+        "f376451e-ec07-4d58-8328-20310f22654d",
+        "45191a44-c9c0-4e6e-b248-bd42810963a0",
+        "c6b787fe-fdb9-4bd0-9f8d-34fbc662dc6e",
+        "92aeea84-bd77-4480-83c4-eda08d81470b",
+        "cca312e3-b1ad-4067-8feb-cd2bc0128627",
+        "c514e14a-81cd-4acc-9644-24d6f0d5e7e6",
+        "62132e50-59d1-4b9d-b26e-cee6615072aa",
+        "a7f41981-861e-4541-a6dd-44644da5cd1f",
+        "1fb02763-7e9f-4cd6-834c-3167a63c7a4e",
+        "835f5316-5967-4903-8c3d-a5ea826ab1b4",
+        "bdb18c21-dcd0-468e-be68-d540d12d477c",
+        "37c04fa8-c996-4192-951c-ce87a7b9d43a",
+        "61eb6d0f-ee9e-439b-8150-7bb08f3ed130",
+        "3b31e111-f137-407c-a749-45d9cc9f0d69",
+        "28d581bc-25f2-46cf-a5b6-0122626f42c5",
+        "a041d380-1b32-4db7-bb8c-2034106fbc4d",
+        "34aea1be-4b3d-40ce-a001-b6db6dc74098",
+        "da64169d-6485-4507-aa08-ae483589dc0f",
+        "6653e760-8130-435e-872a-861888919561"
+      ],
+      "retrieved_doc_ids": [
+        "2f348b8d-b623-415f-a4b1-500efd5becf0",
+        "b543b639-3b2d-4ae0-be0f-24379616419d",
+        "47ec1923-f9fd-407f-9d20-4fe5d9219994",
+        "248c9eeb-59da-4b65-9395-b5bafb2dd399",
+        "c5e814a5-079d-4250-8214-258f23fda296",
+        "c1383fff-9076-402b-a759-38680e3639f2",
+        "13a457aa-7b48-43b1-8d25-0b6bd21a8f67",
+        "18e99049-7c85-45ee-b3ea-fc0803269b9d",
+        "bf89871e-49b6-451f-8a5c-6497c2251d10",
+        "43d70210-7fb3-457c-ac2d-770245d6fc3b",
+        "b25bec9b-192f-4777-9058-26d60cb3a68b",
+        "b4d65e17-d1c8-4756-ac04-63de5ef6cc72",
+        "2d937ad4-0764-4617-9411-36ed4766edb9"
+      ]
+    },
+    {
+      "id": "59b6540f-9c9b-4f95-b154-7ffc360f3c1a",
+      "question": "Где находится избушка, прозванная «Притынным»?",
+      "gold": [
+        {
+          "text": "У самой головы оврага, в нескольких шагах от той точки, где он начинается узкой трещиной, стоит небольшая четвероугольная избушка, стоит одна, отдельно от других.",
+          "chunk_id": "6e802cfd-7244-425a-a060-1b15d8323ba9",
+          "chunk_ids": [
+            "6e802cfd-7244-425a-a060-1b15d8323ba9"
+          ],
+          "document_id": "e467d800-c699-41f2-ad81-50ff7812cd58"
+        }
+      ],
+      "answer": "E2E Probe One The secret river stone is called VERMILION_QUARTZ.",
+      "hit": false,
+      "outcome": "extractive_fallback",
+      "quality_score": 0.23902002942156034,
+      "token_f1": 0.0,
+      "embedding_cosine": 0.717060088264681,
+      "retrieval": {
+        "hit@5": 0.0,
+        "recall@5": 0.0,
+        "doc_hit@5": 0.0,
+        "hit@10": 0.0,
+        "recall@10": 0.0,
+        "doc_hit@10": 0.0
+      },
+      "judge": {
+        "label": "skipped",
+        "score": null
+      },
+      "retrieved_chunk_ids": [
+        "479b8adc-2358-4e4b-a090-5bbf1534258a",
+        "1eb2f331-6c1c-45b2-886d-997b827562bc",
+        "bbff1f4f-c6bd-4330-8c7d-d1b9175a0443",
+        "975160fa-14de-4a6f-a1ae-9080a0c3f93d",
+        "48c47353-f92b-4054-a7bf-69d998b2d7c6",
+        "9aad88c8-b534-4acb-8984-4f0d46f3a545",
+        "603091a6-ae28-40a6-ba03-2698517efb93",
+        "8b587ee2-80b5-4e3e-a8b0-d79c6d898d32",
+        "7e009705-b191-444e-b0da-954dddbb6e33",
+        "adcf4c3f-7e3f-4da0-ba98-90a98da1c221"
+      ],
+      "retrieved_doc_ids": [
+        "47ec1923-f9fd-407f-9d20-4fe5d9219994",
+        "b543b639-3b2d-4ae0-be0f-24379616419d",
+        "2f348b8d-b623-415f-a4b1-500efd5becf0",
+        "09d9f7d9-b859-415a-b104-cc10ec5e3e05",
+        "0d6b3a48-668e-492e-a5fe-4e3d83c1f982",
+        "8ba66b72-3b2f-4220-9bf4-f76384cba66d",
+        "b6da40fb-b365-43f3-90db-bc35d0e0009b",
+        "c93a8af6-b78d-492d-95ae-b9ab3eb2c318",
+        "13a457aa-7b48-43b1-8d25-0b6bd21a8f67"
+      ]
+    }
+  ]
+}

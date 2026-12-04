@@ -77,6 +77,7 @@ def set_level(
     threshold: float,
     fingerprint: str | None,
     run_id: str | None = None,
+    components: dict[str, Any] | None = None,
 ) -> None:
     _set(db, "quality_status", status)
     if score is not None:
@@ -88,6 +89,11 @@ def set_level(
         _set(db, "quality_corpus_fingerprint", fingerprint)
     if run_id:
         _set(db, "quality_last_run_id", run_id)
+    if components is not None:
+        try:
+            _set(db, "quality_components", json.dumps(components, ensure_ascii=False)[:4000])
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def get_level(db: Session, tenant_id: UUID) -> dict[str, Any]:
@@ -130,7 +136,19 @@ def get_level(db: Session, tenant_id: UUID) -> dict[str, Any]:
         "documents_active": int(docs),
         "offline": True,
         "detail": _get(db, "quality_detail", "") or None,
+        "components": _parse_components(_get(db, "quality_components", "")),
+        "graph_assist_enabled": _get(db, "graph_assist_enabled", "1") not in ("0", "false", "False", "no"),
     }
+
+
+def _parse_components(raw: str) -> dict[str, Any] | None:
+    if not raw:
+        return None
+    try:
+        obj = json.loads(raw)
+        return obj if isinstance(obj, dict) else None
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def snapshot_chat_config(db: Session) -> dict[str, Any]:

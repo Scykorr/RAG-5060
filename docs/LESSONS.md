@@ -1,5 +1,15 @@
 # Lessons
 
+## L-38 (2026-12-04) — Quality extractive gold ≠ answer exact-match
+
+- Сравнение ответа с цитатой чанка (часто `# Автор…`) даёт score 0.0 почти всегда.
+- Нужны retrieval metrics + token-F1/emb/judge; gold хранить как `{text,chunk_id,document_id}`.
+
+## L-37 (2026-12-04) — LLM judge on Coder may error → zero scores
+
+- Если judge label=`error`, не обнулять quality_score: fallback на blend (F1+emb+hit@5).
+- Валидацию метрики сначала гонять без judge.
+
 ## L-36 (2026-12-04) — Upgrade may reset admin password to admin
 
 - Live Setup 0.4.0: `rag.env` kept 24-char, DB accepted only `admin`; `admin-password.txt` regenerated.

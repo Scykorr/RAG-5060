@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -15,11 +16,12 @@ from apps.api.db import SessionLocal
 from apps.api.models import AppSetting, EvalItem, EvalSet, QualityRun
 from apps.api.services import ollama as ollama_svc
 from apps.api.services import quality_state as qstate
-from apps.api.services.quality_scoring import contain_hit, level_from_score
+from apps.api.services.quality_scoring import aggregate_run, level_from_score, score_item
 from apps.api.services.storage import data_root
 
 _LOCK = threading.Lock()
 _RUNNING: set[uuid.UUID] = set()
+_SYNTH_LOCK = threading.Lock()
 
 
 def _artifact_dir(run_id: uuid.UUID) -> Path:
@@ -42,7 +44,7 @@ def _artifact_dir(run_id: uuid.UUID) -> Path:
 def _answer_once(db: Session, tenant_id: uuid.UUID, question: str) -> dict[str, Any]:
     """Call local retrieve+generate (no HTTP egress)."""
     from apps.api.routers import chat as chat_mod
-
+    from apps.api.services.llm_adapter import generate_rag
     from apps.api.services.live_model import live_llm_model_ref
 
     model = live_llm_model_ref(fallback="qwen3:8b")
@@ -55,8 +57,16 @@ def _answer_once(db: Session, tenant_id: uuid.UUID, question: str) -> dict[str, 
         scan=cfg["scan"],
         filename_prefix=cfg["prefix"],
     )
+    empty = {
+        "answer": "не найдено в документах",
+        "outcome": "not_found",
+        "citations": [],
+        "retrieved_chunk_ids": [],
+        "retrieved_doc_ids": [],
+        "sources": [],
+    }
     if not chunks:
-        return {"answer": "не найдено в документах", "outcome": "not_found", "citations": []}
+        return empty
     numbered = [f"[{i}] {ch.text[:1200]}" for i, ch in enumerate(chunks, start=1)]
     citations = [
         {
@@ -66,16 +76,75 @@ def _answer_once(db: Session, tenant_id: uuid.UUID, question: str) -> dict[str, 
         }
         for ch in chunks
     ]
+    retrieved_chunk_ids = [str(ch.id) for ch in chunks]
+    retrieved_doc_ids = []
+    seen_d: set[str] = set()
+    for ch in chunks:
+        did = str(ch.document_id)
+        if did not in seen_d:
+            seen_d.add(did)
+            retrieved_doc_ids.append(did)
     if cfg["mode"] == "cloze":
         fb = chat_mod._cloze_fallback(question, chunks)
         if fb:
-            return {"answer": fb, "outcome": "answer", "citations": citations}
-    prompt = chat_mod._prompt_for_mode(cfg["mode"], question, numbered, candidates=None)
+            return {
+                "answer": fb,
+                "outcome": "answer",
+                "citations": citations,
+                "retrieved_chunk_ids": retrieved_chunk_ids,
+                "retrieved_doc_ids": retrieved_doc_ids,
+                "sources": numbered,
+                "model": model,
+            }
+    answer = ""
+    used_model = ""
     try:
-        answer = ollama_svc.generate(prompt, model, think=False)
+        gen = generate_rag(
+            question=question,
+            numbered_sources=numbered,
+            model=model,
+            think=False,
+            intent=cfg.get("mode") or "general",
+        )
+        answer = (gen.get("text") or "") if isinstance(gen, dict) else str(gen or "")
+        if isinstance(gen, dict):
+            used_model = (gen.get("model") or "").strip()
     except Exception as exc:  # noqa: BLE001
-        return {"answer": "", "outcome": "error", "citations": [], "error": str(exc)[:200]}
-    return {"answer": answer or "", "outcome": "answer", "citations": citations, "model": model}
+        # Fallback to legacy generate
+        try:
+            prompt = chat_mod._prompt_for_mode(cfg["mode"], question, numbered, candidates=None)
+            answer = ollama_svc.generate(prompt, model, think=False) or ""
+            used_model = model
+        except Exception as exc2:  # noqa: BLE001
+            return {
+                "answer": "",
+                "outcome": "error",
+                "citations": citations,
+                "retrieved_chunk_ids": retrieved_chunk_ids,
+                "retrieved_doc_ids": retrieved_doc_ids,
+                "sources": numbered,
+                "error": f"{type(exc).__name__}/{type(exc2).__name__}"[:200],
+            }
+    # Extractive fallback when the LLM returns an empty/whitespace answer but chunks exist.
+    if not (answer or "").strip():
+        top = (chunks[0].text or "").strip()
+        # Prefer a mid-body sentence over metadata headers.
+        body_lines = [ln for ln in top.splitlines() if ln.strip() and not ln.strip().startswith("#")]
+        body = " ".join(body_lines) if body_lines else top
+        sent = [s.strip() for s in re.split(r"(?<=[.!?])\s+", body) if len(s.strip()) >= 12]
+        answer = (sent[0] if sent else body[:240]).strip()
+        outcome = "extractive_fallback"
+    else:
+        outcome = "answer"
+    return {
+        "answer": answer or "",
+        "outcome": outcome,
+        "citations": citations,
+        "retrieved_chunk_ids": retrieved_chunk_ids,
+        "retrieved_doc_ids": retrieved_doc_ids,
+        "sources": numbered,
+        "model": used_model or model,
+    }
 
 
 def _ensure_eval_set(db: Session, tenant_id: uuid.UUID) -> EvalSet:
@@ -137,35 +206,61 @@ def import_eval_items(
     return {"eval_set_id": str(eset.id), "added": added, "total": total}
 
 
-def evaluate_once(db: Session, tenant_id: uuid.UUID, items: list[EvalItem]) -> dict[str, Any]:
+def evaluate_once(
+    db: Session,
+    tenant_id: uuid.UUID,
+    items: list[EvalItem],
+    *,
+    use_llm_judge: bool = True,
+    use_embeddings: bool = True,
+) -> dict[str, Any]:
     # Quality runs score against the full active corpus (old∪new), not a pack prefix.
     saved_prefix = qstate._get(db, "retrieval_filename_prefix", "")
     qstate._set(db, "retrieval_filename_prefix", "")
     db.commit()
     results = []
-    hits = 0
     try:
         for it in items:
             out = _answer_once(db, tenant_id, it.question)
-            ok = contain_hit(out.get("answer") or "", list(it.gold_answers or []))
-            if ok:
-                hits += 1
-            results.append(
-                {
-                    "id": str(it.id),
-                    "question": it.question[:200],
-                    "gold": it.gold_answers,
-                    "answer": (out.get("answer") or "")[:400],
-                    "hit": ok,
-                    "outcome": out.get("outcome"),
-                }
+            scored = score_item(
+                question=it.question,
+                answer=out.get("answer") or "",
+                golds=list(it.gold_answers or []),
+                retrieved_chunk_ids=list(out.get("retrieved_chunk_ids") or []),
+                retrieved_doc_ids=list(out.get("retrieved_doc_ids") or []),
+                gold_document_id=str(it.document_id) if it.document_id else None,
+                sources=list(out.get("sources") or []),
+                use_embeddings=use_embeddings,
+                use_llm_judge=use_llm_judge,
+                model=out.get("model"),
             )
+            row = {
+                "id": str(it.id),
+                "question": it.question[:200],
+                "gold": it.gold_answers,
+                "answer": (out.get("answer") or "")[:400],
+                "hit": float(scored.get("quality_score") or 0.0) >= 0.5,
+                "outcome": out.get("outcome"),
+                "quality_score": scored.get("quality_score"),
+                "token_f1": scored.get("token_f1"),
+                "embedding_cosine": scored.get("embedding_cosine"),
+                "retrieval": scored.get("retrieval"),
+                "judge": scored.get("judge"),
+                "retrieved_chunk_ids": out.get("retrieved_chunk_ids"),
+                "retrieved_doc_ids": out.get("retrieved_doc_ids"),
+            }
+            results.append(row)
     finally:
         qstate._set(db, "retrieval_filename_prefix", saved_prefix)
         db.commit()
-    n = len(items) or 1
-    score = hits / n if items else 0.0
-    return {"score": score, "hits": hits, "total": len(items), "results": results}
+    agg = aggregate_run(results)
+    return {
+        "score": float(agg["quality_score"]),
+        "hits": int(agg["hits"]),
+        "total": int(agg["total"]),
+        "components": agg.get("components") or {},
+        "results": results,
+    }
 
 
 def start_quality_run(
@@ -324,12 +419,20 @@ def _run_loop(db: Session, run_id: uuid.UUID, *, auto_synth_if_empty: bool) -> N
                 threshold=run.threshold,
                 fingerprint=fp,
                 run_id=str(run.id),
+                components=ev.get("components"),
             )
             db.commit()
             (art / "summary.json").write_text(
                 json.dumps(
-                    {"status": "ok", "score": score, "level": run.level, "attempts": attempt},
+                    {
+                        "status": "ok",
+                        "score": score,
+                        "level": run.level,
+                        "attempts": attempt,
+                        "components": ev.get("components"),
+                    },
                     indent=2,
+                    ensure_ascii=False,
                 ),
                 encoding="utf-8",
             )
@@ -345,6 +448,13 @@ def _run_loop(db: Session, run_id: uuid.UUID, *, auto_synth_if_empty: bool) -> N
     run.finished_at = datetime.now(timezone.utc)
     fp = qstate.corpus_fingerprint(db, run.tenant_id)
     run.corpus_fingerprint = fp
+    # components from last attempt already on disk in attemptN.json
+    last_components = None
+    try:
+        last_attempt = json.loads((art / f"attempt{run.max_attempts}.json").read_text(encoding="utf-8"))
+        last_components = (last_attempt.get("eval") or {}).get("components")
+    except Exception:  # noqa: BLE001
+        pass
     qstate.set_level(
         db,
         status="failed",
@@ -353,12 +463,20 @@ def _run_loop(db: Session, run_id: uuid.UUID, *, auto_synth_if_empty: bool) -> N
         threshold=run.threshold,
         fingerprint=fp,
         run_id=str(run.id),
+        components=last_components,
     )
     db.commit()
     (art / "summary.json").write_text(
         json.dumps(
-            {"status": "failed", "score": best_score, "level": run.level, "detail": run.detail},
+            {
+                "status": "failed",
+                "score": best_score,
+                "level": run.level,
+                "detail": run.detail,
+                "components": last_components,
+            },
             indent=2,
+            ensure_ascii=False,
         ),
         encoding="utf-8",
     )

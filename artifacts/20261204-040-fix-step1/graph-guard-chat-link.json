@@ -1,0 +1,97 @@
+{
+  "status": 200,
+  "question": "Какие произведения связаны темами с балладой Три пальмы? Краткий обзор связей.",
+  "outcome": "answer",
+  "intent": {
+    "intent": "summarize",
+    "author_ru": null,
+    "author_key": "lermontov",
+    "title": "связаны темами с балладой Три пальмы? Краткий обзор связей",
+    "work_stem": "tri",
+    "work_stems": [
+      "tri",
+      "palmy"
+    ],
+    "work_keys": [
+      "lermontov:три_пальмы"
+    ],
+    "missing_work": false,
+    "nearest_works": [],
+    "want_ending": false,
+    "want_titles": false,
+    "want_count": false,
+    "confidence": 0.88,
+    "notes": [
+      "work_index:quoted_title+title+character",
+      "summary_of_title"
+    ]
+  },
+  "answer": "недостаточно данных в найденных фрагментах",
+  "graph": {
+    "used_graph": true,
+    "related": [
+      "theme:classic_",
+      "author:Lermontov",
+      "work:classic|Lermontov|tri_palmy",
+      "20e45b0a-66d5-42dd-b6f8-9f44f66b5e15",
+      "b9e2f24f-3fe2-47d6-bab5-2297d080aefd",
+      "e073ecd5-ae4f-4a2f-be26-a838b9913d8c"
+    ],
+    "edges": [
+      {
+        "from": "1a016339-a893-4177-9ddf-be27a9cd5c94",
+        "to": "theme:classic_",
+        "weight": 1.0,
+        "type": "in_theme"
+      },
+      {
+        "from": "1a016339-a893-4177-9ddf-be27a9cd5c94",
+        "to": "author:Lermontov",
+        "weight": 1.0,
+        "type": "wrote"
+      },
+      {
+        "from": "1a016339-a893-4177-9ddf-be27a9cd5c94",
+        "to": "work:classic|Lermontov|tri_palmy",
+        "weight": 1.0,
+        "type": "part_of"
+      },
+      {
+        "from": "1a016339-a893-4177-9ddf-be27a9cd5c94",
+        "to": "20e45b0a-66d5-42dd-b6f8-9f44f66b5e15",
+        "weight": 4.5361,
+        "type": "shared_entity"
+      },
+      {
+        "from": "1a016339-a893-4177-9ddf-be27a9cd5c94",
+        "to": "b9e2f24f-3fe2-47d6-bab5-2297d080aefd",
+        "weight": 4.5361,
+        "type": "shared_entity"
+      },
+      {
+        "from": "1a016339-a893-4177-9ddf-be27a9cd5c94",
+        "to": "e073ecd5-ae4f-4a2f-be26-a838b9913d8c",
+        "weight": 0.054531,
+        "type": "lex_similar"
+      }
+    ]
+  },
+  "retrieval_keys": [
+    "expand",
+    "graph",
+    "rewrite",
+    "selfcheck"
+  ],
+  "quality_keys": [
+    "citation_labels",
+    "copy_overlap",
+    "endpoint",
+    "generation_path",
+    "model_ref",
+    "polish",
+    "raw_preview",
+    "retrieval",
+    "support_ratio",
+    "truncation"
+  ]
+}

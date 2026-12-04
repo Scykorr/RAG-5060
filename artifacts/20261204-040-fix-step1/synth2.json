@@ -1,0 +1,21 @@
+{
+    "added":  0,
+    "skipped_duplicates":  0,
+    "docs_considered":  0,
+    "eval_set_id":  "ff094aaf-046b-4aba-85bc-0ee4faabfac4",
+    "errors":  [
+
+               ],
+    "method":  "auto",
+    "offline":  true,
+    "progress":  {
+                     "status":  "done",
+                     "docs_done":  0,
+                     "docs_total":  0,
+                     "added":  0,
+                     "errors":  [
+
+                                ],
+                     "updated_at":  1796388666.3256867
+                 }
+}

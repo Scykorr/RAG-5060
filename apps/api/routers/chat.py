@@ -929,7 +929,8 @@ def chat(
         # Q8: graph neighbors for overview / link questions
         from apps.api.services.graph_assist import is_graph_intent, related_document_ids
 
-        if chunks and is_graph_intent(effective_mode, body.question):
+        graph_on = (_setting(db, "graph_assist_enabled", "1") not in {"0", "false", "False", "no"})
+        if chunks and graph_on and is_graph_intent(effective_mode, body.question):
             seeds = list({c.document_id for c in chunks[:6]})
             ginfo = related_document_ids(db, user.tenant_id, seeds, limit=6)
             retrieval_trace["graph"] = {

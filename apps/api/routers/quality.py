@@ -120,6 +120,39 @@ def synthesize(
     return synth.synthesize_for_new_docs(db, user.tenant_id, limit=body.limit)
 
 
+@router.post("/eval-set/dedupe")
+def dedupe_eval(
+    user: Annotated[AuthUser, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """Remove duplicate auto/synthetic questions (manual untouched)."""
+    return synth.dedupe_auto_items(db, user.tenant_id)
+
+
+@router.post("/eval-set/enrich-gold")
+def enrich_gold(
+    user: Annotated[AuthUser, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """Attach gold_chunk_id / document_id into JSONB gold_answers when missing."""
+    return synth.enrich_gold_chunk_ids(db, user.tenant_id)
+
+
+class ResynthIn(BaseModel):
+    document_id: uuid.UUID
+    per_doc: int = Field(default=1, ge=1, le=5)
+
+
+@router.post("/eval-set/resynth-document")
+def resynth_document(
+    body: ResynthIn,
+    user: Annotated[AuthUser, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """Replace auto eval items for one document (E2E replace / new version)."""
+    return synth.resynthesize_document(db, user.tenant_id, body.document_id, per_doc=body.per_doc)
+
+
 @router.get("/eval-set/synth-progress")
 def synth_progress(_: Annotated[AuthUser, Depends(require_admin)]):
     return synth.get_synth_progress()

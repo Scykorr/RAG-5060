@@ -21,7 +21,10 @@
 - Q10: системный промпт с форматом по intent (факт/обзор/сравнение/список).
 - F1: кликабельные источники в чате + `GET /api/documents/{id}/chunks/{chunk_id}` с подсветкой фрагмента.
 - Сборка: локальный `RAG5060-Setup-0.4.0.exe`; Leiden опционально (`requirements-leiden.txt`).
+- Quality metric fix: retrieval (hit@k/doc_hit) + RU token-F1 + emb cosine + LLM-judge (fallback blend); eval gold JSONB с chunk/doc ids; UI компоненты score.
+- Eval synth: дедуп по norm(q)+document_id, enrich gold, resynth-document, extractive fallback при пустом LLM-ответе в quality loop.
 - Известно: на upgrade живой установки пароль БД может сбрасываться на `admin` — чинить до публичного релиза.
+- Известно: LLM-judge на Qwen3-Coder часто error — primary score идёт через blend F1/emb/retrieval.
 
 ## 0.3.1 — G-fix + zero-touch admin + reprocess UI
 

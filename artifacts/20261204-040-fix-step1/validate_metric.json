@@ -1,0 +1,139 @@
+{
+  "n": 12,
+  "agree": 0,
+  "agree_rate": 0.0,
+  "rows": [
+    {
+      "id": "45c12055-64ed-45eb-a9a7-24edc8f85f0b",
+      "question": "Где встретились два приятеля в рассказе Чехова?",
+      "good_score": 0.0,
+      "good_f1": 0.7692307692307693,
+      "good_judge": "error",
+      "bad_score": 0.0,
+      "bad_f1": 0.0,
+      "bad_judge": "error",
+      "manual_ok": false
+    },
+    {
+      "id": "981a0c63-1e22-43e2-a82b-53a3056cfd49",
+      "question": "Что сказано в начале фрагмента?",
+      "good_score": 0.0,
+      "good_f1": 0.88,
+      "good_judge": "error",
+      "bad_score": 0.0,
+      "bad_f1": 0.0,
+      "bad_judge": "error",
+      "manual_ok": false
+    },
+    {
+      "id": "bd991d88-0725-4a65-811b-b93703aa4c50",
+      "question": "Что сказано в начале фрагмента?",
+      "good_score": 0.0,
+      "good_f1": 0.9090909090909091,
+      "good_judge": "error",
+      "bad_score": 0.0,
+      "bad_f1": 0.0,
+      "bad_judge": "error",
+      "manual_ok": false
+    },
+    {
+      "id": "d189bbc4-0d90-47fa-b0b1-5f7525df90b5",
+      "question": "Что сказано в начале фрагмента?",
+      "good_score": 0.0,
+      "good_f1": 0.9032258064516129,
+      "good_judge": "error",
+      "bad_score": 0.0,
+      "bad_f1": 0.0,
+      "bad_judge": "error",
+      "manual_ok": false
+    },
+    {
+      "id": "e1d8ed25-b766-4d34-8b99-5fca909b1a65",
+      "question": "Что сказано в начале фрагмента?",
+      "good_score": 0.0,
+      "good_f1": 0.9090909090909091,
+      "good_judge": "error",
+      "bad_score": 0.0,
+      "bad_f1": 0.0,
+      "bad_judge": "error",
+      "manual_ok": false
+    },
+    {
+      "id": "f976ccbc-fc9e-41da-8c35-23c3c84909d6",
+      "question": "Что сказано в начале фрагмента?",
+      "good_score": 0.0,
+      "good_f1": 0.888888888888889,
+      "good_judge": "error",
+      "bad_score": 0.0,
+      "bad_f1": 0.0,
+      "bad_judge": "error",
+      "manual_ok": false
+    },
+    {
+      "id": "ac91c7de-1cd0-4e7f-b6fa-d73e99c1d3a0",
+      "question": "Что сказано в начале фрагмента?",
+      "good_score": 0.0,
+      "good_f1": 0.9375,
+      "good_judge": "error",
+      "bad_score": 0.0,
+      "bad_f1": 0.0,
+      "bad_judge": "error",
+      "manual_ok": false
+    },
+    {
+      "id": "fc719933-625a-4fcd-b8f0-a05d5ade7fbf",
+      "question": "Что сказано в начале фрагмента?",
+      "good_score": 0.0,
+      "good_f1": 0.9090909090909091,
+      "good_judge": "error",
+      "bad_score": 0.0,
+      "bad_f1": 0.08,
+      "bad_judge": "error",
+      "manual_ok": false
+    },
+    {
+      "id": "30dd4c8b-46b0-4b64-bec9-5bc5bd31e193",
+      "question": "Что сказано в начале фрагмента?",
+      "good_score": 0.0,
+      "good_f1": 0.4,
+      "good_judge": "error",
+      "bad_score": 0.0,
+      "bad_f1": 0.0,
+      "bad_judge": "error",
+      "manual_ok": false
+    },
+    {
+      "id": "59b6540f-9c9b-4f95-b154-7ffc360f3c1a",
+      "question": "Где находится избушка, прозванная «Притынным»?",
+      "good_score": 0.0,
+      "good_f1": 0.7692307692307692,
+      "good_judge": "error",
+      "bad_score": 0.0,
+      "bad_f1": 0.06666666666666667,
+      "bad_judge": "error",
+      "manual_ok": false
+    },
+    {
+      "id": "4d7a0e6d-545b-4dce-a986-f827de8aa3ea",
+      "question": "Что сказано в начале фрагмента?",
+      "good_score": 0.0,
+      "good_f1": 0.8571428571428571,
+      "good_judge": "error",
+      "bad_score": 0.0,
+      "bad_f1": 0.0,
+      "bad_judge": "error",
+      "manual_ok": false
+    },
+    {
+      "id": "eb6ed9b8-2b10-424d-bd12-20401ff336b8",
+      "question": "Что сказано в начале фрагмента?",
+      "good_score": 0.0,
+      "good_f1": 0.8695652173913044,
+      "good_judge": "error",
+      "bad_score": 0.0,
+      "bad_f1": 0.0,
+      "bad_judge": "error",
+      "manual_ok": false
+    }
+  ]
+}

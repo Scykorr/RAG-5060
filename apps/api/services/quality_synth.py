@@ -148,6 +148,104 @@ def resynthesize_document(
     )
 
 
+def _norm_q(q: str) -> str:
+    s = (q or "").lower().replace("ё", "е")
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
+
+def _question_exists(
+    db: Session,
+    tenant_id: uuid.UUID,
+    *,
+    question: str,
+    document_id: uuid.UUID | None,
+) -> bool:
+    nq = _norm_q(question)
+    q = db.query(EvalItem).filter(EvalItem.tenant_id == tenant_id)
+    if document_id is not None:
+        q = q.filter(EvalItem.document_id == document_id)
+    for row in q.all():
+        if _norm_q(row.question) == nq:
+            return True
+    return False
+
+
+def dedupe_auto_items(db: Session, tenant_id: uuid.UUID) -> dict[str, Any]:
+    """Remove duplicate auto/synthetic items; keep earliest. Manual untouched."""
+    rows = (
+        db.query(EvalItem)
+        .filter(EvalItem.tenant_id == tenant_id, EvalItem.method.in_(("auto", "synthetic")))
+        .order_by(EvalItem.created_at.asc())
+        .all()
+    )
+    seen: set[tuple[str, str]] = set()
+    removed: list[str] = []
+    kept: list[str] = []
+    for r in rows:
+        key = (_norm_q(r.question), str(r.document_id or ""))
+        if key in seen:
+            removed.append(str(r.id))
+            db.delete(r)
+        else:
+            seen.add(key)
+            kept.append(str(r.id))
+    db.commit()
+    return {"removed": removed, "kept": kept, "removed_count": len(removed), "kept_count": len(kept)}
+
+
+def enrich_gold_chunk_ids(db: Session, tenant_id: uuid.UUID) -> dict[str, Any]:
+    """For string golds, locate best matching chunk in document and store ids in JSONB."""
+    updated = 0
+    rows = db.query(EvalItem).filter(EvalItem.tenant_id == tenant_id).all()
+    for r in rows:
+        golds = list(r.gold_answers or [])
+        if not golds:
+            continue
+        new_golds: list[Any] = []
+        changed = False
+        for g in golds:
+            if isinstance(g, dict) and g.get("chunk_id"):
+                new_golds.append(g)
+                continue
+            text = str(g.get("text") if isinstance(g, dict) else g or "").strip()
+            if not text or not r.document_id:
+                new_golds.append(g)
+                continue
+            needle = text[:80].lower()
+            chunks = (
+                db.query(Chunk)
+                .filter(Chunk.tenant_id == tenant_id, Chunk.document_id == r.document_id)
+                .order_by(Chunk.ordinal.asc())
+                .limit(40)
+                .all()
+            )
+            best = None
+            for c in chunks:
+                if needle and needle in (c.text or "").lower():
+                    best = c
+                    break
+            if not best and chunks:
+                best = chunks[0]
+            if not best:
+                new_golds.append(g)
+                continue
+            new_golds.append(
+                {
+                    "text": text,
+                    "chunk_id": str(best.id),
+                    "document_id": str(r.document_id),
+                    "chunk_ids": [str(best.id)],
+                }
+            )
+            changed = True
+        if changed:
+            r.gold_answers = new_golds
+            updated += 1
+    db.commit()
+    return {"updated": updated, "total": len(rows)}
+
+
 def synthesize_for_new_docs(
     db: Session,
     tenant_id: uuid.UUID,
@@ -157,6 +255,21 @@ def synthesize_for_new_docs(
     only_doc_ids: list[uuid.UUID] | None = None,
 ) -> dict[str, Any]:
     """Create auto calibration items for docs that lack eval coverage (idempotent)."""
+    # Do not overlap with a running quality evaluation.
+    try:
+        from apps.api.services import quality_loop as qloop
+
+        if getattr(qloop, "_RUNNING", None) and qloop._RUNNING:
+            return {
+                "added": 0,
+                "docs_considered": 0,
+                "errors": ["quality_run_busy"],
+                "method": "auto",
+                "blocked": True,
+            }
+    except Exception:  # noqa: BLE001
+        pass
+
     eset = _ensure_set(db, tenant_id)
     from apps.api.services.live_model import live_llm_model_ref
 
@@ -173,9 +286,10 @@ def synthesize_for_new_docs(
         errors=[],
     )
     added = 0
+    skipped_dup = 0
     errors: list[str] = []
     for i, did in enumerate(doc_ids):
-        # Skip if already has auto/synthetic items (idempotent)
+        # Skip if already has auto/synthetic items (idempotent by document)
         exists = (
             db.query(EvalItem.id)
             .filter(
@@ -212,22 +326,47 @@ def synthesize_for_new_docs(
             _set_progress(docs_done=i + 1, errors=errors[-8:])
             continue
         parsed = _parse_qa(raw or "", passage)
+        gold_chunk = chunks[0]
         if not parsed:
-            sent = re.split(r"(?<=[.!?])\s+", passage.strip())
-            a = (sent[0] if sent else passage[:80]).strip()[:120]
+            # Prefer a mid-passage sentence over metadata headers.
+            body = "\n".join((c.text or "") for c in chunks if not (c.text or "").lstrip().startswith("#"))
+            body = body or passage
+            sent = [s.strip() for s in re.split(r"(?<=[.!?])\s+", body.strip()) if len(s.strip()) >= 12]
+            a = (sent[0] if sent else body[:120]).strip()[:160]
             if len(a) < 8:
                 _set_progress(docs_done=i + 1)
                 continue
-            q = "Что сказано в начале фрагмента?"
+            q = "Что утверждается во фрагменте?"
             parsed = (q, a)
+            for c in chunks:
+                if a[:40].lower() in (c.text or "").lower():
+                    gold_chunk = c
+                    break
         q, a = parsed
+        for c in chunks:
+            if a[:40].lower() in (c.text or "").lower():
+                gold_chunk = c
+                break
+        if _question_exists(db, tenant_id, question=q, document_id=did):
+            skipped_dup += 1
+            _set_progress(docs_done=i + 1, added=added, errors=errors[-8:])
+            continue
+        gold_obj = {
+            "text": a,
+            "chunk_id": str(gold_chunk.id),
+            "document_id": str(did),
+            "chunk_ids": [str(gold_chunk.id)],
+        }
         for _ in range(max(1, per_doc)):
+            if _question_exists(db, tenant_id, question=q, document_id=did):
+                skipped_dup += 1
+                break
             db.add(
                 EvalItem(
                     tenant_id=tenant_id,
                     eval_set_id=eset.id,
                     question=q,
-                    gold_answers=[a],
+                    gold_answers=[gold_obj],
                     document_id=did,
                     split="calibration",
                     method="auto",
@@ -241,6 +380,7 @@ def synthesize_for_new_docs(
     _set_progress(status="done", added=added, errors=errors[-8:])
     return {
         "added": added,
+        "skipped_duplicates": skipped_dup,
         "docs_considered": len(doc_ids),
         "eval_set_id": str(eset.id),
         "errors": errors[:5],

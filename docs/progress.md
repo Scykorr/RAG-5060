@@ -1,3 +1,11 @@
+## 2026-12-04 — 0.4.0 fix step 1 (quality metric + eval E2E + A/B)
+
+- Метрика: retrieval hit@k/doc_hit + RU F1 + emb cosine + LLM-judge с fallback blend; gold JSONB chunk/doc ids.
+- Валидация 10/10 без judge (`validate_metric_noj.json`); judge на Coder — error → blend.
+- Synth идемпотентен (102→102); E2E +3/resynth/delete на test2 `:28082`.
+- Baseline/final/graph A/B на 10 id: score ≈0.22–0.23 (fact); graph-guard chat `used_graph=true` с обычным fallback.
+- Артефакты: `artifacts/20261204-040-fix-step1/`; отчёт `_prompts_0.4.0_fix/reports/step1.md`.
+
 ## 2026-12-04 — 0.4.0 step 5 (Q10/F1 + Setup + R1–R4)
 
 - Q10 intent-aware system prompt; F1 clickable citations + chunk API.
