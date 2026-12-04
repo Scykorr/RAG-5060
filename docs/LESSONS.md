@@ -1,5 +1,10 @@
 # Lessons
 
+## L-36 (2026-12-04) — Upgrade may reset admin password to admin
+
+- Live Setup 0.4.0: `rag.env` kept 24-char, DB accepted only `admin`; `admin-password.txt` regenerated.
+- Fix bootstrap before public release; always verify login with pre-upgrade password.
+
 ## L-35 (2026-12-04) — Entity LLM extract may return empty on Coder
 
 - Keep heuristic `extract_entity_candidates` fallback with chunk quotes as provenance.

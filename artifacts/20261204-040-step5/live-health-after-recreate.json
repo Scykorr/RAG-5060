@@ -1,0 +1,1 @@
+{"status":"ok","ready":true,"version":"0.4.0","llm_backend":"fastagg","llm_backend_reason":"fastagg reachable — Ollama container not required","hints":[],"warnings":[],"security_warnings":[],"ollama_profile_active":false,"ollama_host":null,"fastagg_u

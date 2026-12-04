@@ -599,3 +599,56 @@ pre.sys {
   .graph-side { width: 100%; }
   .graph-settings-panel { width: calc(100% - 1.2rem); }
 }
+
+.cite-list { margin: 0.55rem 0 0; padding-left: 0; list-style: none; display: grid; gap: 0.25rem; }
+.cite-link {
+  background: transparent;
+  border: 0;
+  color: var(--accent2);
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.cite-link:hover { color: var(--accent); }
+.cite-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(4, 8, 16, 0.55);
+  padding: 1rem;
+}
+.cite-modal.hidden { display: none; }
+.cite-modal-card {
+  width: min(720px, 100%);
+  max-height: min(80vh, 900px);
+  overflow: auto;
+  background: var(--bg1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 1rem 1.1rem;
+}
+.cite-modal-head { display: flex; justify-content: space-between; gap: 0.75rem; align-items: center; margin-bottom: 0.35rem; }
+.cite-modal-body {
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin: 0.75rem 0 0;
+  padding: 0.85rem;
+  background: var(--bg2);
+  border-radius: 10px;
+  font-family: var(--mono);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+.cite-hl {
+  background: rgba(240, 198, 116, 0.35);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 0.1em;
+}

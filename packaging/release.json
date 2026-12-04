@@ -8,5 +8,5 @@
   "images": {
     "api": "ghcr.io/scykorr/rag-5060-api:0.4.0"
   },
-  "notes_ru": "0.4.0 в работе: live model label, author aliases config, fastagg rediscovery, changelog 0.3.x."
+  "notes_ru": "0.4.0: BM25+rewrite/expand/graph/self-check, Leiden+entities, живой RU-ответ, кликабельные источники; B4/Q11 не входят."
 }

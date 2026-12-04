@@ -1,0 +1,2 @@
+backup_prepared=D:\RAG5060\backups\pre-0.4.0-20261204-130334
+pg_dump_ok size=90633349

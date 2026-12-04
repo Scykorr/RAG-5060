@@ -16,7 +16,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     zlib1g-dev \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt ./
+COPY requirements.txt requirements-leiden.txt ./
 # Prefer pre-vendored wheels (offline). If directory empty — fall back to PyPI (online build once).
 COPY vendor/python-wheels /wheels
 RUN pip install --upgrade pip \
@@ -26,7 +26,10 @@ RUN pip install --upgrade pip \
        else \
          echo "[deps] WARNING: vendor/python-wheels empty — installing from network (run scripts/vendor-python-wheels.sh)"; \
          pip install -r requirements.txt; \
-       fi
+       fi \
+    && (pip install --no-index --find-links=/wheels -r requirements-leiden.txt \
+        || pip install -r requirements-leiden.txt \
+        || echo "[deps] Leiden unavailable — Louvain fallback at runtime")
 
 COPY pyproject.toml README.md VERSION ./
 COPY apps ./apps

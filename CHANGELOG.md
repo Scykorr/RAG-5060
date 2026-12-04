@@ -18,6 +18,10 @@
 - Q2: Leiden (`python-igraph`/`leidenalg`) с fallback на Louvain; `/api/admin/system.graph_cluster`.
 - Q3: evidence items включают `quote` / `document_id` / `chunk_id`.
 - Q4: `GRAPH_AUTO_REBUILD` по умолчанию `true` (инкремент уже в graph_index/topics).
+- Q10: системный промпт с форматом по intent (факт/обзор/сравнение/список).
+- F1: кликабельные источники в чате + `GET /api/documents/{id}/chunks/{chunk_id}` с подсветкой фрагмента.
+- Сборка: локальный `RAG5060-Setup-0.4.0.exe`; Leiden опционально (`requirements-leiden.txt`).
+- Известно: на upgrade живой установки пароль БД может сбрасываться на `admin` — чинить до публичного релиза.
 
 ## 0.3.1 — G-fix + zero-touch admin + reprocess UI
 

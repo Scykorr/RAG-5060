@@ -235,6 +235,33 @@ def get_document(
     }
 
 
+@router.get("/documents/{document_id}/chunks/{chunk_id}")
+def get_document_chunk(
+    document_id: uuid.UUID,
+    chunk_id: uuid.UUID,
+    user: Annotated[AuthUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """F1: fetch a single chunk for citation preview / highlight."""
+    doc = db.get(Document, document_id)
+    if not doc or doc.tenant_id != user.tenant_id or doc.deleted_at:
+        raise HTTPException(status_code=404, detail="Not found")
+    ch = db.get(Chunk, chunk_id)
+    if not ch or ch.tenant_id != user.tenant_id or ch.document_id != document_id:
+        raise HTTPException(status_code=404, detail="Not found")
+    ver = db.get(DocumentVersion, ch.version_id) if ch.version_id else None
+    return {
+        "document_id": str(document_id),
+        "chunk_id": str(chunk_id),
+        "version_id": str(ch.version_id) if ch.version_id else None,
+        "ordinal": ch.ordinal,
+        "page": ch.page_start,
+        "section": ch.section_path,
+        "filename": (ver.original_name if ver else None),
+        "text": ch.text or "",
+    }
+
+
 @router.delete("/documents/{document_id}")
 def delete_document(
     document_id: uuid.UUID,

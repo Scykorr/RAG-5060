@@ -1,3 +1,11 @@
+## 2026-12-04 — 0.4.0 step 5 (Q10/F1 + Setup + R1–R4)
+
+- Q10 intent-aware system prompt; F1 clickable citations + chunk API.
+- Setup `RAG5060-Setup-0.4.0.exe` SHA256 `4107751a…`; API image `0.4.0` локально.
+- R1: test3 `:28083` clean OK (admin/admin); live upgrade exit 0, version 0.4.0 после recreate; **password preserve FAIL** (login admin/admin).
+- R2 not_run; R3/R4 passed; F5 score 0.0 = baseline. SUMMARY в `_prompts_0.4.0/reports/`.
+- **Стоп:** push/tag/GHCR только по решению Anton.
+
 ## 2026-12-04 — 0.4.0 step 4 (Q1–Q4 graph)
 
 - Leiden clustering + Louvain fallback; entity extract API; evidence quote fields; `GRAPH_AUTO_REBUILD=true`.

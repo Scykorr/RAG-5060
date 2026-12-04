@@ -1,0 +1,4 @@
+# Optional Q2 clustering (image build may pull from PyPI when vendor wheels lack them).
+# Runtime always falls back to apps/api/services/graph_louvain.py if import fails.
+python-igraph==0.11.8
+leidenalg==0.10.2

@@ -134,20 +134,32 @@ def fit_to_budget(prompt: str) -> str:
     return prompt[:cap].rstrip() + "\n…"
 
 
-def _system_prompt(*, strict: bool = False) -> str:
+def _system_prompt(*, strict: bool = False, intent: str | None = None) -> str:
     pol = _policy()
     # Keep system short: long anti-leak lines get echoed by some local GGUFs.
     # Never put the literal token "[n]" in prompts — small models copy it endlessly.
+    intent_n = (intent or "").strip().lower()
+    style = {
+        "catalog": "Формат: сначала число, затем нумерованный список названий.",
+        "author_overview": "Формат: краткий обзор по пунктам (темы, мотивы), без биографии вне выдержек.",
+        "summarize": "Формат: связный пересказ 1–2 абзаца своими словами.",
+        "extractive": "Формат: короткий фактический ответ одной-двумя фразами.",
+        "cloze": "Формат: только заполнение пропуска, без лишнего текста.",
+        "general": "Формат под вопрос: факт — коротко; сравнение — пунктами; список — списком.",
+    }.get(intent_n, "Пиши естественным связным русским, без канцелярита и без продолжения исходника.")
     base = str(
         pol.get("rag_system_prompt")
         or (
-            "Отвечай по-русски своими словами по нумерованным выдержкам. "
-            "Ссылайся номером выдержки в квадратных скобках. Без копирования."
+            "Отвечай по-русски своими словами только по нумерованным выдержкам. "
+            "После факта ставь номер выдержки в квадратных скобках. Не копируй исходник."
         )
     )
+    if style and style not in base:
+        base = (base.rstrip() + " " + style).strip()
     base = base.replace("[n]", "").replace("[N]", "")
-    if len(base) > 320:
-        base = base[:320].rstrip()
+    # Q10: slightly longer style guidance, still capped for small GGUFs.
+    if len(base) > 480:
+        base = base[:480].rstrip()
     if strict:
         base += " Только краткий ответ или «не найдено в документах»."
     probe = _probe_llm()
@@ -230,6 +242,7 @@ def generate_rag(
     strict: bool = False,
     max_retries: int = 3,
     legacy_user_blob: str | None = None,
+    intent: str | None = None,
 ) -> dict[str, Any]:
     """Chat-format generation driven by capability probe (system + excerpts + question last)."""
 
@@ -256,7 +269,7 @@ def generate_rag(
         if probe.get("supports_openai_chat"):
             supported_opts |= {"max_tokens", "frequency_penalty", "stop", "temperature"}
 
-    system = _system_prompt(strict=strict)
+    system = _system_prompt(strict=strict, intent=intent)
     if legacy_user_blob is not None and not numbered_sources:
         messages = [
             {"role": "system", "content": system},

@@ -1086,6 +1086,7 @@ def chat(
                         numbered_sources=src,
                         model=model_hint,
                         think=False,
+                        intent=effective_mode,
                     )
                     used_model = (
                         (gen.get("model") or "").strip()
@@ -1134,6 +1135,7 @@ def chat(
                         model=model_hint,
                         think=False,
                         strict=True,
+                        intent=effective_mode,
                     )
                     raw2 = gen2.get("text") or ""
                     quality_meta["endpoint"] = gen2.get("endpoint")

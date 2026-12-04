@@ -1,0 +1,31 @@
+{
+    "llm":  null,
+    "model":  null,
+    "emb":  null,
+    "roles":  {
+                  "llm":  {
+                              "available":  true,
+                              "state":  "available",
+                              "node":  "a2c9126a-c9eb-4a7f-9438-5823822c9b6d",
+                              "effective_ctx":  16384,
+                              "model_ref":  "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"
+                          },
+                  "embedding":  {
+                                    "available":  true,
+                                    "state":  "available",
+                                    "node":  "a2c9126a-c9eb-4a7f-9438-5823822c9b6d",
+                                    "dim":  1024,
+                                    "status":  "available",
+                                    "model_ref":  "bge-m3-Q8_0",
+                                    "detail":  "llama-server роли запущен",
+                                    "max_input_tokens":  8192,
+                                    "max_batch":  null
+                                },
+                  "reranker":  {
+                                   "available":  true,
+                                   "state":  "available",
+                                   "node":  "a2c9126a-c9eb-4a7f-9438-5823822c9b6d",
+                                   "model_ref":  "bge-reranker-v2-m3-Q8_0"
+                               }
+              }
+}

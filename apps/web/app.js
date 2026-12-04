@@ -535,13 +535,71 @@ function renderChatLog() {
     .map((m) => {
       const cls = m.role === "user" ? "user" : "bot";
       const cites = (m.citations || [])
-        .map((c) => `<li class="mono">${esc(c.document_id)} · ${esc(c.chunk_id)} · p.${esc(c.page ?? "—")}</li>`)
+        .map((c) => {
+          const label = c.section || c.document_id || "источник";
+          const meta = `p.${esc(c.page ?? "—")}`;
+          if (c.document_id && c.chunk_id) {
+            return `<li><button type="button" class="cite-link" data-doc="${esc(c.document_id)}" data-chunk="${esc(c.chunk_id)}" data-page="${esc(c.page ?? "")}" title="Открыть фрагмент">${esc(label)} · ${meta}</button></li>`;
+          }
+          return `<li class="mono">${esc(label)} · ${meta}</li>`;
+        })
         .join("");
       const pill = m.outcome ? `<div class="pill">${esc(m.outcome)}${m.model ? " · " + esc(m.model) : ""}</div>` : "";
-      return `<div class="bubble ${cls}">${pill}<div>${esc(m.content || "")}</div>${cites ? `<ul>${cites}</ul>` : ""}</div>`;
+      return `<div class="bubble ${cls}">${pill}<div>${esc(m.content || "")}</div>${cites ? `<ul class="cite-list">${cites}</ul>` : ""}</div>`;
     })
     .join("");
+  log.querySelectorAll(".cite-link").forEach((btn) => {
+    btn.addEventListener("click", () => openCitation(btn.dataset.doc, btn.dataset.chunk, btn.dataset.page));
+  });
   log.scrollTop = log.scrollHeight;
+}
+
+async function openCitation(documentId, chunkId, page) {
+  if (!documentId || !chunkId) return;
+  try {
+    const data = await api(`/api/documents/${documentId}/chunks/${chunkId}`);
+    const text = data.text || "";
+    const title = data.filename || data.section || documentId;
+    let body = esc(text);
+    // Soft highlight: first 120 chars of chunk (fragment itself is the citation).
+    if (text.length > 0) {
+      const head = text.slice(0, Math.min(160, text.length));
+      body = `<mark class="cite-hl">${esc(head)}</mark>${esc(text.slice(head.length))}`;
+    }
+    showCiteModal({
+      title: String(title),
+      page: page || data.page || "—",
+      html: body,
+    });
+  } catch (e) {
+    toast(e.message || "Фрагмент недоступен", "bad");
+  }
+}
+
+function showCiteModal({ title, page, html }) {
+  let root = document.getElementById("cite-modal");
+  if (!root) {
+    root = document.createElement("div");
+    root.id = "cite-modal";
+    root.className = "cite-modal hidden";
+    root.innerHTML = `<div class="cite-modal-card" role="dialog" aria-modal="true">
+      <div class="cite-modal-head">
+        <strong id="cite-modal-title"></strong>
+        <button type="button" class="btn ghost" id="cite-modal-close">Закрыть</button>
+      </div>
+      <div class="muted" id="cite-modal-meta"></div>
+      <pre class="cite-modal-body" id="cite-modal-body"></pre>
+    </div>`;
+    document.body.appendChild(root);
+    root.addEventListener("click", (ev) => {
+      if (ev.target === root) root.classList.add("hidden");
+    });
+    root.querySelector("#cite-modal-close").addEventListener("click", () => root.classList.add("hidden"));
+  }
+  root.querySelector("#cite-modal-title").textContent = title || "Источник";
+  root.querySelector("#cite-modal-meta").textContent = `Страница: ${page ?? "—"}`;
+  root.querySelector("#cite-modal-body").innerHTML = html || "";
+  root.classList.remove("hidden");
 }
 
 async function loadDispatcher() {
