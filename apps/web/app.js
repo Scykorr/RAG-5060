@@ -625,7 +625,11 @@ async function loadReprocessStatus() {
     }
     const pct = st.total ? Math.round((100 * (st.done || 0)) / st.total) : st.progress || 0;
     const errN = (st.errors && st.errors.length) || 0;
-    line.textContent = `${st.status}: ${st.done || 0}/${st.total || "?"} (${pct}%) · scope=${st.scope || "—"} · ошибок=${errN}${st.detail ? " · " + st.detail : ""}`;
+    if (st.ui_message) {
+      line.textContent = st.ui_message;
+    } else {
+      line.textContent = `${st.status}: ${st.done || 0}/${st.total || "?"} (${pct}%) · scope=${st.scope || "—"} · ошибок=${errN}${st.detail ? " · " + st.detail : ""}`;
+    }
     return st;
   } catch (e) {
     if (line) line.textContent = e.message || "статус недоступен";
@@ -1419,6 +1423,19 @@ function wire() {
     }
   });
 
+  $("#btn-reprocess-empty")?.addEventListener("click", async () => {
+    const btn = $("#btn-reprocess-empty");
+    if (btn) btn.disabled = true;
+    try {
+      const r = await api("/api/reprocess?scope=embeddings&where=empty", { method: "POST" });
+      toast(r.message || "Дообработка пустых запущена", "ok");
+      await loadReprocessStatus();
+    } catch (err) {
+      toast(err.message || "Не удалось запустить дообработку", "bad");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
   $("#btn-reprocess-embeddings")?.addEventListener("click", async () => {
     const btn = $("#btn-reprocess-embeddings");
     if (btn) btn.disabled = true;

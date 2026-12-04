@@ -1,3 +1,10 @@
+## 2026-12-04 — 0.4.0 fix step 3 (live password, Setup, zero-embed UX)
+
+- Live: restored rag.env password (admin→401); backup `backups\fix-step3-*`; API recreate with `rag5060-api:0.4.0` keeps password; docs 1059.
+- Setup rebuilt SHA256 `e8287b90…`; Inno `UsePreviousAppDir=yes`. Silent Setup exit 1 (elevation) — recreate path used.
+- Reprocess: retries, no zero upsert, `not_switched`+RU ui_message, `where=empty` + UI button.
+- SUMMARY: `_prompts_0.4.0_fix/reports/SUMMARY.md`. **Стоп:** push/tag только Anton.
+
 ## 2026-12-04 — 0.4.0 fix step 2 (R1 password, R2 feed, Q6, pytest)
 
 - R1: bootstrap never rewrites existing admin from ADMIN_PASSWORD; test3 restart proof custom→200 / admin→401.

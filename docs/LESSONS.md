@@ -1,5 +1,10 @@
 # Lessons
 
+## L-40 (2026-12-04) — zero_ratio sample ≠ failed without reason
+
+- Sample of 64 vectors can show zero_ratio=0.125 while errors=0; status must be `not_switched`+reason, not opaque `failed`.
+- Never upsert zero vectors; retry then mark `embedding_status=empty` and offer empty-only reprocess.
+
 ## L-39 (2026-12-04) — ADMIN_PASSWORD must not overwrite DB password
 
 - Upgrade/restart with stale `ADMIN_PASSWORD=admin` used to re-hash admin via bootstrap.

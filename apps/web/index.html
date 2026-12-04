@@ -258,6 +258,7 @@
             <p class="muted" style="margin:0.35rem 0 0.6rem">Без повторной загрузки файлов. Нужно, когда в агрегаторе появился/сменился embedding. После готовности эмбеддингов откройте «Граф» и нажмите ↻ Rebuild (порядок: reprocess → Rebuild).</p>
             <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center">
               <button class="btn primary" type="button" id="btn-reprocess-embeddings" title="POST /api/reprocess?scope=embeddings&amp;where=all">Пересчитать эмбеддинги</button>
+              <button class="btn ghost" type="button" id="btn-reprocess-empty" title="POST /api/reprocess?scope=embeddings&amp;where=empty">Дообработать пустые</button>
               <button class="btn ghost" type="button" id="btn-reprocess-refresh">Статус</button>
               <span class="muted" id="reprocess-line">—</span>
             </div>

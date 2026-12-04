@@ -6,8 +6,8 @@
 
 | ID | Условие | Статус |
 | --- | --- | --- |
-| R1 | Пароль админа при апгрейде сохраняется (БД = SoT) | **fixed in code** (fix step 2); Setup image rebuild → step 3 |
-| R2 | Обновление из программы (локальный feed E2E) | **partial** — local feed check + SHA gate; full apply 0.3→0.4 на test3 → step 3 / follow-up |
+| R1 | Пароль админа при апгрейде сохраняется (БД = SoT) | **done** (test3 + live recreate) |
+| R2 | Обновление из программы (локальный feed E2E) | **partial** — local feed check + SHA gate; full apply 0.3→0.4 still open |
 | R3 | Rediscovery fastagg без правки rag.env | done (прошлый прогон) |
 | R4 | Zero-touch (без ручных команд после Setup) | done / regression watch |
 

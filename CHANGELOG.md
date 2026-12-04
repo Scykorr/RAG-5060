@@ -28,6 +28,8 @@
 - R2: опциональный `UPDATE_FEED_URL` / AppSetting `update_feed_url` для локального GitHub-compatible feed.
 - Q6: `query_rewrite_mode=heuristic|llm` с LLM-переписыванием и heuristic fallback.
 - Dev: `requirements-dev.txt`, `Dockerfile.test` для unit pytest (не в prod-образе).
+- Reprocess embeddings: retries/backoff, нули не пишутся, статус `not_switched`+RU сообщение, `where=empty` + кнопка «Дообработать пустые».
+- Setup: `UsePreviousAppDir=yes`; локальный `RAG5060-Setup-0.4.0.exe` пересобран.
 - Известно: LLM-judge на Qwen3-Coder часто error — primary score идёт через blend F1/emb/retrieval.
 
 ## 0.3.1 — G-fix + zero-touch admin + reprocess UI

@@ -24,8 +24,10 @@ AppVersion={#MyAppVersionFull}
 VersionInfoVersion={#MyAppVersionQuad}
 AppPublisher=RAG5060
 DefaultDirName=D:\RAG5060
+; DisableDirPage not set → Inno shows folder page on clean install; upgrades reuse prior AppId path.
 DefaultGroupName=RAG5060
 DisableProgramGroupPage=yes
+UsePreviousAppDir=yes
 OutputDir=..\dist\installer
 OutputBaseFilename={#SetupBaseName}
 Compression=lzma2

@@ -1,0 +1,8 @@
+30053b3 0.4.0 fix step 2: keep admin password on upgrade, local-feed in-app update check, LLM query rewrite mode, unit pytest harness and roadmap.
+a319bd4 0.4.0 fix step 1: meaningful quality metric (retrieval + answer-level + LLM judge fallback), idempotent eval synthesis, baseline vs final and graph A/B.
+f559f8b 0.4.0 step 5: human-sounding answers, clickable sources, version 0.4.0 local build.
+4635f93 0.4.0 step 4: entity graph with Leiden clustering, provenance quotes, and auto incremental rebuild.
+c0b09b5 0.4.0 step 3: BM25 hybrid search, history-aware rewrite, chunk expansion, graph-assisted and self-checked retrieval.
+561e78e 0.4.0 step 3 partial: stdlib BM25 lexical ranker and chat history compress helper.
+e591698 0.4.0 step 2: automatic incremental eval set (B5) and quality baseline (F5).
+9d31ec1 0.4.0 step 1: CHANGELOG 0.3.x, live model label, author aliases config, fastagg rediscovery.

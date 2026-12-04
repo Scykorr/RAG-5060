@@ -1,0 +1,6 @@
+{
+    "config":  true,
+    "backup":  "D:\\RAG5060\\backups\\fix-step3-20261204-180043",
+    "pg":  true,
+    "app":  true
+}

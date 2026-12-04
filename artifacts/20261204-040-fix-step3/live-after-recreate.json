@@ -1,0 +1,10 @@
+{
+  "login_rag_env_pw": 200,
+  "login_admin": 401,
+  "docs_total": 1059,
+  "health_version": "0.4.0",
+  "model": "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
+  "bootstrap_has_unchanged": true,
+  "pw_len": 24,
+  "pw_sha256": "084c15284ef119bf799ee42bd429b636b8152e44400846bbf4a6331d0b43a4e0"
+}
