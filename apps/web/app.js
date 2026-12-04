@@ -1476,9 +1476,13 @@ function wire() {
     try {
       const r = await api("/api/admin/quality/eval-set/synthesize", {
         method: "POST",
-        body: { limit: 10 },
+        body: { limit: 40 },
       });
-      toast(`Синтез: +${r.added} (docs ${r.docs_considered})`, "ok");
+      toast(`Синтез авто: +${r.added} (docs ${r.docs_considered})`, "ok");
+      const prog = $("#quality-synth-progress");
+      if (prog && r.progress) {
+        prog.textContent = `Синтез: ${r.progress.status} · docs ${r.progress.docs_done}/${r.progress.docs_total} · +${r.progress.added}`;
+      }
       loadQuality();
     } catch (err) {
       toast(err.message, "bad");
@@ -1489,7 +1493,9 @@ function wire() {
       const raw = ($("#quality-eval-json") && $("#quality-eval-json").value) || "[]";
       const items = JSON.parse(raw);
       if (!Array.isArray(items)) throw new Error("Ожидается JSON-массив");
-      const r = await api("/api/admin/quality/eval-set/import", {
+      const looksRu = items.some((x) => x && (x["вопрос"] || x["ожидаемый ответ"]));
+      const path = looksRu ? "/api/admin/quality/eval-set/import-template" : "/api/admin/quality/eval-set/import";
+      const r = await api(path, {
         method: "POST",
         body: { items, replace: false },
       });
@@ -1498,6 +1504,21 @@ function wire() {
     } catch (err) {
       toast(err.message || String(err), "bad");
     }
+  });
+  $("#btn-quality-tpl-json")?.addEventListener("click", async () => {
+    try {
+      const r = await api("/api/admin/quality/eval-set/template.json");
+      const blob = new Blob([JSON.stringify(r.items || [], null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "eval-template.json";
+      a.click();
+    } catch (err) {
+      toast(err.message, "bad");
+    }
+  });
+  $("#btn-quality-tpl-csv")?.addEventListener("click", () => {
+    window.open("/api/admin/quality/eval-set/template.csv", "_blank");
   });
 }
 

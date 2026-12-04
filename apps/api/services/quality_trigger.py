@@ -58,6 +58,13 @@ def notify_corpus_changed(tenant_id: uuid.UUID, *, reason: str = "corpus_changed
             )
             if docs <= 0:
                 return
+            try:
+                from apps.api.services import quality_synth as qsynth
+
+                # B5: auto-fill ~30–50 questions for docs lacking coverage, then score.
+                qsynth.synthesize_for_new_docs(s, tenant_id, limit=40, per_doc=1)
+            except Exception:  # noqa: BLE001
+                pass
             qloop.start_quality_run(s, tenant_id=tenant_id, auto_synth_if_empty=True)
         except Exception:  # noqa: BLE001
             pass

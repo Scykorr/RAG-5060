@@ -128,7 +128,7 @@ def import_eval_items(
             gold_answers=golds,
             document_id=uuid.UUID(str(doc_id)) if doc_id else None,
             split=split,
-            method=method if method in ("import", "synthetic") else "import",
+            method=method if method in ("import", "synthetic", "auto", "manual") else "import",
         )
         db.add(row)
         added += 1
@@ -252,7 +252,7 @@ def _run_loop(db: Session, run_id: uuid.UUID, *, auto_synth_if_empty: bool) -> N
         from apps.api.services import quality_synth as synth
 
         try:
-            synth.synthesize_for_new_docs(db, run.tenant_id, limit=12)
+            synth.synthesize_for_new_docs(db, run.tenant_id, limit=40, per_doc=1)
             db.commit()
             items = db.query(EvalItem).filter(EvalItem.eval_set_id == run.eval_set_id).all()
         except Exception as exc:  # noqa: BLE001

@@ -1,3 +1,9 @@
+## 2026-12-04 — 0.4.0 step 2 (B5 auto eval + F5 baseline)
+
+- `quality_synth`: fastagg adapter, `method=auto`, limit≈40, progress API, templates JSON/CSV, delete-on-doc-remove.
+- test2 `:28082`: synth → **69** auto items; quality run still low score (extractive gold mismatch) — baseline saved for compare.
+- Artifacts: `artifacts/20261204-040-step2/` (`baseline.json`, `baseline-answers.md`, `eval-set.json`).
+
 ## 2026-12-04 — 0.4.0 step 1 (B1–B3, C3/R3, C4 prep)
 
 - VERSION → **0.4.0** (не выпущено). CHANGELOG: восстановлены `## 0.3.0` / `## 0.3.1`, добавлен `## 0.4.0`.

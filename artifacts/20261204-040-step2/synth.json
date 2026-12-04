@@ -1,0 +1,20 @@
+﻿{
+    "added":  40,
+    "docs_considered":  40,
+    "eval_set_id":  "ff094aaf-046b-4aba-85bc-0ee4faabfac4",
+    "errors":  [
+
+               ],
+    "method":  "auto",
+    "offline":  true,
+    "progress":  {
+                     "status":  "done",
+                     "docs_done":  40,
+                     "docs_total":  40,
+                     "added":  40,
+                     "errors":  [
+
+                                ],
+                     "updated_at":  1796371162.8847198
+                 }
+}

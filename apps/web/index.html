@@ -225,13 +225,16 @@
                 <button class="btn primary" type="button" id="btn-quality-run">Пересчитать качество</button>
                 <button class="btn" type="button" id="btn-quality-synth">Синтез вопросов из корпуса</button>
                 <button class="btn ghost" type="button" id="btn-quality-refresh">Обновить</button>
+                <button class="btn ghost" type="button" id="btn-quality-tpl-json" title="Скачать шаблон">Шаблон JSON</button>
+                <button class="btn ghost" type="button" id="btn-quality-tpl-csv" title="Скачать CSV">Шаблон CSV</button>
               </div>
               <div id="quality-run-status" class="muted" style="margin-top:0.75rem"></div>
+              <div id="quality-synth-progress" class="muted" style="margin-top:0.35rem"></div>
             </div>
             <div class="card">
               <strong>Импорт eval set (JSON)</strong>
-              <p class="muted">Массив объектов: question, gold_answers[]. Локальный файл.</p>
-              <textarea id="quality-eval-json" rows="6" placeholder='[{"question":"...","gold_answers":["..."]}]'></textarea>
+              <p class="muted">Массив: question/gold_answers[] или вопрос/ожидаемый ответ/документ. Автовопросы помечены method=auto.</p>
+              <textarea id="quality-eval-json" rows="6" placeholder='[{"вопрос":"...","ожидаемый ответ":"...","документ":""}]'></textarea>
               <button class="btn" type="button" id="btn-quality-import" style="margin-top:0.5rem">Импортировать</button>
             </div>
           </div>

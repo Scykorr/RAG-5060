@@ -258,6 +258,12 @@ def delete_document(
         soft_hide_document_edges(db, tenant_id=user.tenant_id, document_id=doc.id)
     except Exception:  # noqa: BLE001
         pass
+    try:
+        from apps.api.services import quality_synth as qsynth
+
+        qsynth.remove_eval_for_document(db, user.tenant_id, doc.id)
+    except Exception:  # noqa: BLE001
+        pass
     db.commit()
     return {"ok": True, "status": "tombstoned"}
 

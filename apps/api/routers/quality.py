@@ -34,7 +34,7 @@ class AutoImproveIn(BaseModel):
 
 
 class SynthIn(BaseModel):
-    limit: int = Field(default=10, ge=1, le=50)
+    limit: int = Field(default=40, ge=1, le=80)
 
 
 @router.get("/level")
@@ -118,6 +118,39 @@ def synthesize(
         if "ollama" not in host and "fastagg" not in host and "11435" not in host:
             raise HTTPException(status_code=400, detail="Synth only allowed against local LLM endpoint")
     return synth.synthesize_for_new_docs(db, user.tenant_id, limit=body.limit)
+
+
+@router.get("/eval-set/synth-progress")
+def synth_progress(_: Annotated[AuthUser, Depends(require_admin)]):
+    return synth.get_synth_progress()
+
+
+@router.get("/eval-set/template.json")
+def template_json(_: Annotated[AuthUser, Depends(require_admin)]):
+    return {"items": synth.empty_template_json(), "columns": ["вопрос", "ожидаемый ответ", "документ"]}
+
+
+@router.get("/eval-set/template.csv")
+def template_csv(_: Annotated[AuthUser, Depends(require_admin)]):
+    from fastapi.responses import PlainTextResponse
+
+    return PlainTextResponse(
+        synth.empty_template_csv(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="eval-template.csv"'},
+    )
+
+
+@router.post("/eval-set/import-template")
+def import_template(
+    body: ImportEvalIn,
+    user: Annotated[AuthUser, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """Accept rows with RU keys вопрос/ожидаемый ответ/документ or English aliases."""
+    if not body.items:
+        raise HTTPException(status_code=400, detail="items required")
+    return synth.import_template_rows(db, user.tenant_id, body.items)
 
 
 @router.post("/runs")
