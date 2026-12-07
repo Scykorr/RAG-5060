@@ -56,10 +56,20 @@ def test_digit_anchor_grounds_cross_lang_paraphrase():
     sources = [
         "[1] Счёт №42. Сумма к оплате: 12500 RUB. НДС: 20%.",
     ]
-    ans = "Invoice total is 12500 including VAT 20%. [1]"
+    # RU paraphrase sharing the long digit anchor (English-only lines are peeled by post_filter).
+    ans = "Итого к оплате 12500, НДС 20%. [1]"
     pol = polish_answer_citations(ans, sources, min_support=0.2, min_grounded_ratio=0.4)
     assert pol["refuse"] is False
     assert "12500" in pol["answer"]
+    # Cross-lang digit path still grounds at sentence level
+    from apps.api.services.answer_guard import sentence_is_grounded
+
+    ok, _, _ = sentence_is_grounded(
+        "Invoice total is 12500 including VAT 20%.",
+        sources,
+        token_min=0.12,
+    )
+    assert ok is True
 
 
 def test_clip_truncated_incomplete_list():

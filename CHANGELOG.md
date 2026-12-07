@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1 — не выпущено
+
+- EMB-01: честные статусы пересчёта эмбеддингов (`completed` / `completed_with_empty` / `failed`); `zero_ratio` по всей коллекции; нулевые векторы не пишутся; финальный проход по empty; исправление коллизий point-id при оконном upsert; coverage-guard перед переключением коллекции.
+- TEST-01: `scripts/run-unit-tests.cmd`, `requirements-dev.txt` / `tests/unit/conftest.py` — полный unit pytest в dev; продакшн-образ без pytest.
+
 ## 0.4.0 — в работе, не выпущено
 
 - B1: восстановлены записи CHANGELOG для 0.3.0 / 0.3.1.

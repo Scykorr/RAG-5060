@@ -47,7 +47,16 @@ def _qdrant_upsert_vectors(
     for i, (piece, vec) in enumerate(zip(pieces, vectors)):
         if not vec or all(float(x) == 0.0 for x in vec):
             raise ValueError(f"refusing zero vector at ordinal {i}")
-        point_id = str(uuid.uuid5(version_uuid, f"chunk:{i}"))
+        # Prefer stable chunk id / absolute ordinal. Batch index `i` alone is wrong for
+        # windowed reprocess (every window rewrote chunk:0..N-1 and collapsed the index).
+        ordinal = piece.get("ordinal")
+        if not isinstance(ordinal, int):
+            ordinal = i
+        chunk_key = piece.get("chunk_id") or piece.get("id")
+        if chunk_key:
+            point_id = str(uuid.uuid5(version_uuid, f"chunk_id:{chunk_key}"))
+        else:
+            point_id = str(uuid.uuid5(version_uuid, f"chunk:{ordinal}"))
         points.append(
             qmodels.PointStruct(
                 id=point_id,
@@ -56,7 +65,8 @@ def _qdrant_upsert_vectors(
                     "tenant_id": str(version.tenant_id),
                     "document_id": str(version.document_id),
                     "version_id": str(version.id),
-                    "ordinal": i,
+                    "ordinal": ordinal,
+                    "chunk_id": str(chunk_key) if chunk_key else None,
                     "embedding_model_id": model_ref,
                     "embedding_stub": False,
                     "text_preview": (piece.get("text") or "")[:180],

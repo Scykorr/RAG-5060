@@ -8,20 +8,27 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
+from apps.api.db import get_db
 from apps.api.main import app
 from apps.api.models import TenantMembership, User
 
 
 @pytest.fixture
-def client(monkeypatch):
-    monkeypatch.setattr("apps.api.main.init_db", lambda: None)
+def client(stub_api_lifespan):
     with TestClient(app) as test_client:
         yield test_client
+    app.dependency_overrides.clear()
 
 
 def test_login_invalid_credentials(client: TestClient):
-    with patch("apps.api.routers.auth.verify_password", return_value=False):
-        r = client.post("/api/auth/login", json={"login": "admin", "password": "wrong"})
+    mock_db = MagicMock()
+    mock_db.query.return_value.filter.return_value.first.return_value = None
+
+    def override_get_db():
+        yield mock_db
+
+    app.dependency_overrides[get_db] = override_get_db
+    r = client.post("/api/auth/login", json={"login": "admin", "password": "wrong"})
     assert r.status_code == 401
 
 
@@ -37,14 +44,10 @@ def test_login_success_sets_cookie(client: TestClient):
     def override_get_db():
         yield mock_db
 
-    from apps.api.db import get_db
-
     app.dependency_overrides[get_db] = override_get_db
-    try:
-        with patch("apps.api.routers.auth.verify_password", return_value=True):
+    with patch("apps.api.routers.auth.verify_password", return_value=True):
+        with patch("apps.api.routers.auth.membership_for", return_value=mem):
             r = client.post("/api/auth/login", json={"login": "admin", "password": "secret"})
-        assert r.status_code == 200
-        assert r.json()["login"] == "admin"
-        assert "rag5060_session" in r.cookies
-    finally:
-        app.dependency_overrides.clear()
+    assert r.status_code == 200
+    assert r.json()["login"] == "admin"
+    assert "rag5060_session" in r.cookies

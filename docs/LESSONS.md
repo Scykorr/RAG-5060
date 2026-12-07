@@ -1,5 +1,10 @@
 # Lessons
 
+## L-43 (2026-12-07) — windowed reprocess point-id collision
+
+- `_qdrant_upsert_vectors` keyed points as `chunk:{batch_index}`; windows of 8 rewrote the same IDs → ~1 window of points per doc while metadata said all ok.
+- Fix: stable `chunk_id` / absolute `ordinal` in point id; refuse switch unless Qdrant `points >= 0.95 * chunks_ok`.
+
 ## L-40 (2026-12-04) — zero_ratio sample ≠ failed without reason
 
 - Sample of 64 vectors can show zero_ratio=0.125 while errors=0; status must be `not_switched`+reason, not opaque `failed`.

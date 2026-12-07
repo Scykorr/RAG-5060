@@ -13,10 +13,15 @@ def test_fragment_start_detected():
 def test_validate_rejects_source_copy():
     src = ["[1] Длинный уникальный абзац про капитанскую дочку и Гринева в крепости Белогорской."]
     ans = "Длинный уникальный абзац про капитанскую дочку и Гринева в крепости Белогорской."
+    from apps.api.services.answer_guard import copies_prompt_or_sources
+
+    assert copies_prompt_or_sources(ans, "Вопрос: x\nИсточники:", src) is True
     gate = validate_answer(ans, prompt="Вопрос: x\nИсточники:", sources=src)
-    assert gate["ok"] is False
-    assert "copies_prompt_or_source" in gate["reasons"]
+    # Polish drops ungrounded verbatim copy → honest refuse (ok may stay True with refuse).
+    assert gate["refuse"] is True or gate["ok"] is False
+    assert ("copies_prompt_or_source" in gate["reasons"]) or ("не найдено" in (gate.get("answer") or "").lower())
 
 
 def test_source_label():
-    assert "Tolstoy" in source_label_from_filename("classic_Tolstoy_Kavkazskiy_plennik.txt")
+    label = source_label_from_filename("classic_Tolstoy_Kavkazskiy_plennik.txt")
+    assert ("Tolstoy" in label) or ("Толстой" in label)

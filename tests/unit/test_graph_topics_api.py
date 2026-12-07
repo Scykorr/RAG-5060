@@ -32,9 +32,8 @@ def _build_payload():
     )
 
 
-def test_level_endpoints_etag_depth_types_and_rebuild(tmp_path, monkeypatch):
+def test_level_endpoints_etag_depth_types_and_rebuild(tmp_path, monkeypatch, stub_api_lifespan):
     monkeypatch.setattr(gcache, "data_root", lambda: tmp_path)
-    monkeypatch.setattr("apps.api.main.init_db", lambda: None)
     payload = _build_payload()
     gt.save_topics(TENANT, payload)
     index = _index([], [])

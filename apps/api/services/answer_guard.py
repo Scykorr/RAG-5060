@@ -240,7 +240,8 @@ def copies_prompt_or_sources(answer: str, prompt: str, sources: list[str], *, ng
     if ngram_overlap_ratio(answer, sources, n=ngram) >= ratio:
         return True
     for src in sources[:3]:
-        body = _norm(re.sub(r"^\[\d+\].*?\n", "", src, count=1))[:180]
+        # Strip leading [n] cite whether or not a newline follows (UI sources are often one line).
+        body = _norm(re.sub(r"^\[\d+\]\s*", "", src, count=1))[:180]
         if len(body) >= 40 and body in an:
             return True
     for line in (prompt or "").splitlines():

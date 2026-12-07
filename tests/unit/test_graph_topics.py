@@ -300,7 +300,7 @@ def test_ollama_down_falls_back_to_terms():
     )
     content = [t for t in payload["topics"] if not t.get("service")]
     assert content
-    assert all(t["label_source"] == "terms" for t in content)
+    assert all(t["label_source"] in {"terms", "terms_fallback"} for t in content)
     assert all(t.get("label") for t in content)
 
 

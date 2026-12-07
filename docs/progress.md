@@ -1,3 +1,10 @@
+## 2026-12-07 — 0.4.1 quality step 1 (EMB-01 + TEST-01)
+
+- EMB-01: статусы `completed` / `completed_with_empty` / `failed`; `zero_ratio` полным scroll (`sampled=false`); нули не upsert; финальный empty-pass; point-id по `chunk_id` (фикс коллизий окон); coverage-guard перед switch.
+- test2 `:28082`: full reprocess → **9385/9385** points, `zero_ratio=0`, `switched=true`, status=`completed`. Артефакты `artifacts/20261207-041-step1/`.
+- TEST-01: `scripts/run-unit-tests.cmd` + `tests/unit/conftest.py`; **178 passed** в dev venv; prod image без pytest.
+- VERSION не трогали. **Стоп:** push/tag только Anton.
+
 ## 2026-12-04 — 0.4.0 fix step 3 (live password, Setup, zero-embed UX)
 
 - Live: restored rag.env password (admin→401); backup `backups\fix-step3-*`; API recreate with `rag5060-api:0.4.0` keeps password; docs 1059.

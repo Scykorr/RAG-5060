@@ -5,13 +5,23 @@ from apps.api.main import app
 
 
 @pytest.fixture
-def client(monkeypatch):
-    monkeypatch.setattr("apps.api.main.init_db", lambda: None)
+def client(stub_api_lifespan, monkeypatch):
+    monkeypatch.setattr(
+        "apps.api.services.capabilities.discover.resolve_llm_backend_status",
+        lambda timeout=2.0: {
+            "llm_backend": "fastagg",
+            "llm_backend_reason": "unit-test stub",
+            "warnings": [],
+            "ollama_profile_active": False,
+            "fastagg_url": "http://127.0.0.1:11435",
+        },
+    )
     with TestClient(app) as test_client:
         yield test_client
 
 
 def test_health(client: TestClient, monkeypatch):
+    monkeypatch.setattr("apps.api.main._active_collection_name", lambda: "chunks_test")
     monkeypatch.setattr(
         "apps.api.services.capabilities.runtime.get_capabilities_snapshot",
         lambda refresh_if_stale_sec=60.0: {

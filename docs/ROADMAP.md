@@ -42,12 +42,27 @@
 | F1 источники | step5 + chunk API |
 | F3 память | rewrite meta `history_turns` / compress flag |
 
+## §3.13 Беклог 0.4.1 (качество)
+
+| ID | Тема | Статус | Артефакт |
+| --- | --- | --- | --- |
+| EMB-01 | Полный reprocess без пустых векторов + статусы | **done** (step 1) | `artifacts/20261207-041-step1/` |
+| TEST-01 | `pytest tests/unit` в dev | **done** (178 passed) | `artifacts/20261207-041-step1/pytest-unit.txt` |
+| Q-01 | Eval ≥ 50 | open → step 2 | |
+| Q-02 | LLM-судья | open → step 2 | |
+| Q-03 | Graph-guard | open → step 2 | |
+| Citations | Универсальный формат + verify | open → step 2 | |
+| Top-5 | retrieved fragments in API | open → step 2 | |
+| UI-05 | Устаревшая оценка 0.0 | open → step 2 | |
+| UI-01…04 | System/launcher/graph labels | open → step 3 | |
+| R1-verify | Setup elevation | open → step 3 | |
+
 ## После 0.4.0
 
 - Graph-guard / UUID-only neighbors
 - Онтология 0.5
 - PDF/OCR
-- Скорость эмбеддингов / zero-ratio reprocess UX
+- Скорость эмбеддингов / zero-ratio reprocess UX — частично закрыто EMB-01
 - Выбор папки установки в Setup
 
 ## Заблокировано (ждёт Anton)

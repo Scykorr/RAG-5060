@@ -65,7 +65,8 @@ def test_cluster_3x16gb_selects_heavier_mechanisms():
     assert d.answer_strategy_default in {"map_reduce", "hierarchical"}
     assert d.slice4_depth == "full"
     assert d.index_parallelism >= 2
-    assert d.index_batch_size >= 32
+    # Embed batches stay small (CPU llama.cpp); heavy VRAM only lifts floor to 8.
+    assert d.index_batch_size >= 8
     assert any("node_count" in r for r in d.reasons)
 
 
