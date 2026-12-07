@@ -572,7 +572,7 @@
           document.getElementById("graph-banner-rebuild")?.addEventListener("click", () => rebuild());
         } else if (!(state.raw.nodes || []).length) {
           setBanner("", false);
-          document.getElementById("graph-empty")?.classList.remove("hidden");
+          showEmptyGuidance();
         } else {
           setBanner("", false);
         }
@@ -583,12 +583,33 @@
       syncSettingsForm();
     } catch (e) {
       setBanner(String(e.message || e), true);
-      document.getElementById("graph-empty")?.classList.remove("hidden");
+      showEmptyGuidance({ forceMsg: String(e.message || e) });
       window.toast?.(String(e.message || e), "bad");
     } finally {
       wrap?.classList.remove("is-loading");
       state.busy = false;
       state.view?.resize();
+    }
+  }
+
+  async function showEmptyGuidance(opts) {
+    const el = document.getElementById("graph-empty");
+    if (!el) return;
+    el.classList.remove("hidden");
+    const msg = document.getElementById("graph-empty-msg");
+    const st = document.getElementById("graph-empty-status");
+    if (msg) msg.textContent = (opts && opts.forceMsg) || t("empty");
+    if (st) st.textContent = t("buildStatusIdle");
+    try {
+      const stats = await api("/api/graph/index/stats");
+      if (!st) return;
+      if (stats && stats.status === "building") st.textContent = t("buildStatusBuilding");
+      else if (stats && stats.status === "missing") st.textContent = t("buildStatusMissing");
+      else if (stats && stats.stale) st.textContent = t("buildStatusStale");
+      else if (stats && stats.status === "ok") st.textContent = t("buildStatusOk");
+      else st.textContent = `Статус сборки: ${stats && stats.status ? stats.status : "неизвестно"}`;
+    } catch (_) {
+      if (st) st.textContent = t("buildStatusIdle");
     }
   }
 
@@ -1129,6 +1150,7 @@
       if (!panel.classList.contains("hidden")) buildSettingsPanel();
     });
     document.getElementById("btn-graph-rebuild")?.addEventListener("click", () => rebuild());
+    document.getElementById("btn-graph-build-topics")?.addEventListener("click", () => rebuild());
     document.getElementById("btn-graph-theme")?.addEventListener("click", () => {
       const root = document.documentElement;
       const next = root.getAttribute("data-theme") === "light" ? "dark" : "light";

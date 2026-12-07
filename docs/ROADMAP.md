@@ -1,4 +1,4 @@
-# ROADMAP (local RAG 0.4.0)
+﻿# ROADMAP (local RAG 0.4.0)
 
 Статус: **0.4.0 в работе, не выпущено**. Источник решений: `ROADMAP_local_RAG_RTX5060Ti_16GB.md` + прогон `_prompts_0.4.0_fix`.
 
@@ -47,15 +47,15 @@
 | ID | Тема | Статус | Артефакт |
 | --- | --- | --- | --- |
 | EMB-01 | Полный reprocess без пустых векторов + статусы | **done** (step 1) | `artifacts/20261207-041-step1/` |
-| TEST-01 | `pytest tests/unit` в dev | **done** (178 passed) | `artifacts/20261207-041-step1/pytest-unit.txt` |
+| TEST-01 | `pytest tests/unit` в dev | **done** (199+ unit incl. admin system) | `artifacts/20261207-041-step1/pytest-unit.txt` |
 | Q-01 | Eval ≥ 50 | **done** (134 typed) | `artifacts/20261207-041-step2/eval-manifest.json` |
 | Q-02 | LLM-судья | **partial** (parser+fallback; live 503) | `artifacts/20261207-041-step2/` |
 | Q-03 | Graph-guard | **partial** (code; A/B not_run) | `graph_guard.py` |
 | Citations | Универсальный формат + verify | **partial** (code+unit; live 503) | `citation_format.py` |
 | Top-5 | retrieved fragments in API | **partial** (code+unit; live 503) | chat `retrieved` |
 | UI-05 | Устаревшая оценка 0.0 | **done** (UI) / recompute not_run | `apps/web/app.js` |
-| UI-01…04 | System/launcher/graph labels | open → step 3 | |
-| R1-verify | Setup elevation | open → step 3 | |
+| UI-01…04 | System/launcher/graph labels | **done** (step 3) | `artifacts/20261207-041-step3/` |
+| R1-verify | Setup elevation | **partial**/blocked UAC | `artifacts/20261207-041-step3/r1-*` |
 
 ## После 0.4.0
 
@@ -77,3 +77,4 @@
 - 2026-12-04: граф — помощник; пустой граф → обычный поиск
 - 2026-12-04: автономный прогон fix steps 1–3 без push/tag
 - 2026-12-04: Leiden разрешён; прочие новые prod deps/migrations — нет
+

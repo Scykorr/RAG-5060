@@ -657,6 +657,20 @@ async function loadSystem() {
   }
 }
 
+function updateGraphOrderHint(autoRebuild) {
+  const el = $("#graph-order-hint");
+  if (!el) return;
+  const autoTxt =
+    autoRebuild === true
+      ? "Авто-Rebuild включён: после готовности эмбеддингов темы пересобираются сами; при пустом графе можно нажать «Построить темы» / ↻."
+      : autoRebuild === false
+        ? "Авто-Rebuild выключен: после эмбеддингов нажмите «Построить темы» / ↻ Rebuild, иначе граф останется пустым."
+        : "Статус Авто-Rebuild уточняется после загрузки System.";
+  el.textContent =
+    "Порядок: сначала дождитесь пересчёта эмбеддингов (System → «Пересчитать эмбеддинги» / авто), затем при необходимости ↻ Rebuild. Пока векторы не готовы, граф тем будет пустым. " +
+    autoTxt;
+}
+
 function renderSystem() {
   const s = state.system || {};
   const disk = s.disk || {};
@@ -674,6 +688,8 @@ function renderSystem() {
     : qHasScore
       ? Number(qScoreRaw).toFixed(3)
       : "не пересчитано";
+  const gc = s.graph_cluster || {};
+  updateGraphOrderHint(typeof gc.auto_rebuild === "boolean" ? gc.auto_rebuild : null);
   $("#system-metrics").innerHTML = `
     <div class="card"><div class="label">Offline</div><div class="value">${s.offline !== false ? "yes" : "no"}</div></div>
     <div class="card"><div class="label">Compose profile</div><div class="value">${esc(s.compose_profile || "core")}</div></div>
@@ -783,8 +799,15 @@ function renderDispatcher() {
   const services = d.services || {};
   $("#dispatcher-services").innerHTML = Object.entries(services)
     .map(([k, v]) => {
+      const disabled = !!(v && v.disabled);
       const ok = v && v.ok;
-      return `<div class="card svc ${ok ? "ok" : "bad"}"><div class="svc-name">${esc(k)}</div><div class="svc-st">${ok ? "healthy" : esc((v && (v.error || v.status_code)) || "down")}</div></div>`;
+      const cls = disabled ? "ok" : ok ? "ok" : "bad";
+      const st = disabled
+        ? "не используется"
+        : ok
+          ? "healthy"
+          : esc((v && (v.error || v.status_code)) || "down");
+      return `<div class="card svc ${cls}"><div class="svc-name">${esc(k)}</div><div class="svc-st">${st}</div></div>`;
     })
     .join("");
 

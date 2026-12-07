@@ -1,3 +1,8 @@
+﻿## L-45 (2026-12-07) — Ollama UnsupportedProtocol ≠ core outage
+
+- With `COMPOSE_PROFILE=core` and empty/invalid `OLLAMA_HOST`, health threw UnsupportedProtocol and flipped `services_ok=false`.
+- Off-profile Ollama must be `disabled` and excluded from dependency_errors; only fail when profile includes ollama.
+
 # Lessons
 
 ## L-44 (2026-12-07) — fastagg generate 503 blocks chat/quality evidence
@@ -58,3 +63,4 @@
 ## L-07 — CHANGELOG must track released minors
 
 Пропуск 0.3.0/0.3.1 в CHANGELOG при VERSION>0.2 ломает аудит. Писать разделы при bump VERSION.
+

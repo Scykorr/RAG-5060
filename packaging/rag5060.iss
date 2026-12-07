@@ -34,7 +34,9 @@ Compression=lzma2
 SolidCompression=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+; Always request UAC elevation (install to D:\, Docker/services). Do not allow lowest override.
 PrivilegesRequired=admin
+; No PrivilegesRequiredOverridesAllowed → silent/lowest cannot skip elevation.
 WizardStyle=modern
 UninstallDisplayName=RAG5060
 InfoBeforeFile=README-SMARTSCREEN.txt
@@ -158,6 +160,23 @@ begin
     Result := '-Silent -SkipPrereqGui'
   else
     Result := '';
+end;
+
+function InitializeSetup(): Boolean;
+var
+  LogPath: String;
+begin
+  { PrivilegesRequired=admin normally elevates before this; keep a clear fail + log if not. }
+  Result := True;
+  if not IsAdminInstallMode then
+  begin
+    LogPath := ExpandConstant('{src}\RAG5060-setup-needs-admin.log');
+    SaveStringToFile(LogPath,
+      'RAG5060 Setup requires administrator rights (UAC). Re-run the installer and accept the elevation prompt. Exit without elevated rights.' + #13#10,
+      False);
+    MsgBox('Для установки RAG5060 нужны права администратора. Примите запрос UAC и повторите запуск.', mbError, MB_OK);
+    Result := False;
+  end;
 end;
 
 function LoadPreviousSettings: Boolean;

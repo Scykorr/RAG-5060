@@ -178,7 +178,7 @@
         </section>
 
         <section id="panel-graph" class="panel hidden">
-          <p class="muted" id="graph-order-hint" style="margin:0 0 0.75rem">Порядок: сначала дождитесь пересчёта эмбеддингов (System → «Пересчитать эмбеддинги» / авто), затем нажмите ↻ Rebuild. Пока векторы не готовы, граф тем будет пустым. Авто-Rebuild по умолчанию выключен.</p>
+          <p class="muted" id="graph-order-hint" style="margin:0 0 0.75rem">Порядок: сначала дождитесь пересчёта эмбеддингов (System → «Пересчитать эмбеддинги» / авто), затем при необходимости ↻ Rebuild. Пока векторы не готовы, граф тем будет пустым.</p>
           <div id="graph-stage" class="graph-stage">
             <div class="graph-topbar">
               <nav id="graph-crumbs" class="graph-crumbs" aria-label="Навигация графа"></nav>
@@ -193,7 +193,11 @@
             <div id="graph-truncated" class="graph-truncated muted hidden"></div>
             <div id="graph-local-bar" class="graph-local-bar hidden"></div>
             <div id="graph-canvas" class="graph-canvas" aria-label="Холст графа"></div>
-            <div id="graph-empty" class="graph-empty muted hidden">Нет данных уровня. Постройте индекс и темы.</div>
+            <div id="graph-empty" class="graph-empty muted hidden">
+              <p id="graph-empty-msg" style="margin:0 0 0.75rem">Граф пуст: индекс тем ещё не собран или уровень без узлов.</p>
+              <button type="button" class="btn primary" id="btn-graph-build-topics">Построить темы</button>
+              <p class="muted" id="graph-empty-status" style="margin:0.6rem 0 0">Статус сборки: —</p>
+            </div>
             <div class="graph-zoom-controls">
               <button type="button" class="graph-icon-btn" id="btn-graph-zoom-in" title="Крупнее">+</button>
               <button type="button" class="graph-icon-btn" id="btn-graph-zoom-out" title="Мельче">−</button>

@@ -1,3 +1,13 @@
+﻿## 2026-12-07 — 0.4.1 quality step 3 (UI-01…04, R1-verify, SUMMARY)
+
+- UI-01: Ollama `disabled` off-profile `core`; `services_ok=true` on test2 — `artifacts/20261207-041-step3/system-after-ui01.json`.
+- UI-02: graph hint from `graph_cluster.auto_rebuild` (true/false probes) — `ui02-auto-rebuild-*.json`.
+- UI-03: empty graph CTA «Построить темы» + build status; index missing→ok after rebuild — `ui03-*.json`.
+- UI-04: `launcher_hints.ui` from `RAG_UI_PORT` (`:28082` on test2); unit port swap.
+- R1: `PrivilegesRequired=admin` + `InitializeSetup` admin log; Setup `RAG5060-Setup-0.4.0.exe` SHA256 in `r1-sha256.txt`; live UAC/test3 upgrade **blocked** (agent cannot accept UAC).
+- pytest: `tests/unit/test_admin_system_status.py` + full suite evidence under step3; prod image without pytest.
+- Live `:28080` not written. **Стоп:** push/tag/release только Anton.
+
 ## 2026-12-07 — 0.4.1 quality step 2 (eval/judge/guard/citations/UI-05)
 
 - Q-01: eval **134** (fact/overview/link/dialog minima ok), manifest+manual 35% — `artifacts/20261207-041-step2/`.
@@ -682,3 +692,4 @@ Implemented offline quality loop + doc search + incremental reload:
 
 **Constraint**
 - C: ≥50 GB; heavy data on D: / WSL VHDX; `OLLAMA_NO_CLOUD=1`
+

@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     embedding_device: str | None = Field(default=None, validation_alias="EMBEDDING_DEVICE")
     ollama_context_length: int = Field(default=4096, validation_alias="OLLAMA_CONTEXT_LENGTH")
     compose_profile: str = Field(default="core", validation_alias="COMPOSE_PROFILE")
+    # Host-published UI port (nginx); used in launcher_hints, not for bind inside container.
+    rag_ui_port: int = Field(default=18080, validation_alias="RAG_UI_PORT")
     offline_mode: bool = Field(default=True, validation_alias="OFFLINE_MODE")
     # Connectivity index: after ingestion mark stale; rebuild when true (Q4 / C4 empty-graph fix).
     graph_auto_rebuild: bool = Field(default=True, validation_alias="GRAPH_AUTO_REBUILD")

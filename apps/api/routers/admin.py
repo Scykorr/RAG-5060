@@ -59,6 +59,37 @@ def _graph_cluster_status(settings) -> dict:
         return {"algorithm": "unknown", "error": type(exc).__name__}
 
 
+def _profile_includes_ollama(profile: str | None) -> bool:
+    parts = {
+        p.strip().lower()
+        for p in (profile or "").replace(";", ",").split(",")
+        if p.strip()
+    }
+    return "ollama" in parts
+
+
+def _ollama_service_status(settings) -> dict[str, Any]:
+    """Ollama is optional (compose profile). Off-profile → disabled, not an error."""
+    if not _profile_includes_ollama(getattr(settings, "compose_profile", None)):
+        return {"ok": True, "disabled": True, "status": "disabled"}
+    return ollama_svc.health()
+
+
+def _services_ok(services: dict[str, Any]) -> bool:
+    return all(bool(v.get("ok")) or bool(v.get("disabled")) for v in services.values())
+
+
+def _dependency_errors(services: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in services.items() if not v.get("ok") and not v.get("disabled")}
+
+
+def _launcher_ui_hint(settings) -> str:
+    port = int(getattr(settings, "rag_ui_port", None) or 18080)
+    if port <= 0:
+        port = 18080
+    return f"http://127.0.0.1:{port}"
+
+
 @router.get("/system")
 def system(
     _: Annotated[AuthUser, Depends(require_admin)],
@@ -81,7 +112,7 @@ def system(
     services = {
         "valkey": _probe_valkey(settings.valkey_url),
         "qdrant": _http_ok(f"{settings.qdrant_url.rstrip('/')}/readyz"),
-        "ollama": ollama_svc.health(),
+        "ollama": _ollama_service_status(settings),
         "api": {"ok": True},
     }
     try:
@@ -91,7 +122,7 @@ def system(
         services["postgres"] = {"ok": False, "error": type(exc).__name__}
 
     gpu = {"note": "host nvidia-smi via launcher; container sees GPU through ollama"}
-    ps = ollama_svc.ps()
+    ps = {"ok": False, "disabled": True} if services["ollama"].get("disabled") else ollama_svc.ps()
     if ps.get("ok") and ps.get("data"):
         models = (ps["data"] or {}).get("models") or []
         if models:
@@ -103,7 +134,7 @@ def system(
                 "raw": m0,
             }
 
-    bad = {k: v for k, v in services.items() if not v.get("ok")}
+    bad = _dependency_errors(services)
     quality = {}
     try:
         from apps.api.services import quality_state as qstate
@@ -146,7 +177,7 @@ def system(
 
     return {
         "services": services,
-        "services_ok": len(bad) == 0,
+        "services_ok": _services_ok(services),
         "dependency_errors": bad,
         "disk": disk_stats(),
         "active_model": active_model_for_api(db, ollama_default=settings.ollama_model),
@@ -162,7 +193,7 @@ def system(
             "start": "RAG5060 start   # or: docker compose --profile core up -d",
             "stop": "RAG5060 stop    # compose down; volumes kept",
             "status": "RAG5060 status",
-            "ui": "http://127.0.0.1:18080",
+            "ui": _launcher_ui_hint(settings),
             "data_root_env": "DATA_ROOT / RAG_DATA_ROOT (host) → mounted as /var/lib/rag",
         },
         "graph_cluster": _graph_cluster_status(settings),
@@ -253,7 +284,7 @@ def dispatcher(
         "postgres": {"ok": False},
         "valkey": _probe_valkey(settings.valkey_url),
         "qdrant": _http_ok(f"{settings.qdrant_url.rstrip('/')}/readyz"),
-        "ollama": ollama_svc.health(),
+        "ollama": _ollama_service_status(settings),
         "api": {"ok": True},
     }
     try:
@@ -294,7 +325,7 @@ def dispatcher(
         db.query(func.count(OutboxEvent.id)).filter(OutboxEvent.published_at.is_(None)).scalar() or 0
     )
 
-    ps = ollama_svc.ps()
+    ps = {"ok": False, "disabled": True} if services["ollama"].get("disabled") else ollama_svc.ps()
     loaded = []
     if ps.get("ok") and ps.get("data"):
         for m in (ps["data"] or {}).get("models") or []:
@@ -314,7 +345,7 @@ def dispatcher(
         "generated_at": now,
         "offline": True,
         "services": services,
-        "services_ok": all(bool(v.get("ok")) for v in services.values()),
+        "services_ok": _services_ok(services),
         "active_model": active_model_for_api(db, ollama_default=settings.ollama_model),
         "ollama_loaded": loaded,
         "disk": disk,

@@ -1,6 +1,11 @@
-# Changelog
+﻿# Changelog
 
 ## 0.4.1 — не выпущено
+- UI-01: Ollama disabled вне профиля ollama; не портит services_ok.
+- UI-02: подсказка Графа по фактическому uto_rebuild.
+- UI-03: пустой граф с CTA «Построить темы» и статусом сборки (вариант b).
+- UI-04: launcher_hints.ui из RAG_UI_PORT (+ env в compose API).
+- R1-verify: Inno PrivilegesRequired=admin + лог при отсутствии elevation; локальный Setup 0.4.0 пересобран.
 
 - EMB-01: честные статусы пересчёта эмбеддингов (`completed` / `completed_with_empty` / `failed`); `zero_ratio` по всей коллекции; нулевые векторы не пишутся; финальный проход по empty; исправление коллизий point-id при оконном upsert; coverage-guard перед переключением коллекции.
 - TEST-01: `scripts/run-unit-tests.cmd`, `requirements-dev.txt` / `tests/unit/conftest.py` — полный unit pytest в dev; продакшн-образ без pytest.
@@ -70,3 +75,4 @@
 
 - Quality gate L1g (citations, support, catalog).
 - PowerShell install-root / move-data / uninstall.
+
