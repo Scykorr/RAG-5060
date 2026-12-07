@@ -665,6 +665,15 @@ function renderSystem() {
   const secCard = secWarn.length
     ? `<div class="card bad"><div class="label">Security</div><div class="value">⚠ defaults</div></div>`
     : `<div class="card"><div class="label">Security</div><div class="value">ok</div></div>`;
+  const qq = s.quality || {};
+  const qStale = !!qq.stale;
+  const qScoreRaw = qq.score;
+  const qHasScore = typeof qScoreRaw === "number" && !qStale && qq.status !== "failed";
+  const qValue = qStale
+    ? `устарело${qq.stale_reason ? " (" + esc(qq.stale_reason) + ")" : ""}`
+    : qHasScore
+      ? Number(qScoreRaw).toFixed(3)
+      : "не пересчитано";
   $("#system-metrics").innerHTML = `
     <div class="card"><div class="label">Offline</div><div class="value">${s.offline !== false ? "yes" : "no"}</div></div>
     <div class="card"><div class="label">Compose profile</div><div class="value">${esc(s.compose_profile || "core")}</div></div>
@@ -674,6 +683,7 @@ function renderSystem() {
     <div class="card"><div class="label">LLM slot</div><div class="value">${s.llm_slot ?? 1}</div></div>
     <div class="card"><div class="label">Disk free</div><div class="value">${disk.free_gb ?? "—"} GB</div></div>
     <div class="card"><div class="label">GPU / VRAM</div><div class="value">${esc((s.gpu && (s.gpu.loaded || s.gpu.note)) || "—")}</div></div>
+    <div class="card${qStale || !qHasScore ? " bad" : ""}"><div class="label">Quality</div><div class="value">${qValue}</div></div>
     ${secCard}`;
   if (secWarn.length) {
     const hints = $("#system-hints");

@@ -1,5 +1,9 @@
 # Lessons
 
+## L-44 (2026-12-07) — fastagg generate 503 blocks chat/quality evidence
+
+- Tags OK but `POST /api/generate` may 503; chat currently raises HTTP 503 instead of extractive fallback — document as blocked and keep unit contracts green.
+
 ## L-43 (2026-12-07) — windowed reprocess point-id collision
 
 - `_qdrant_upsert_vectors` keyed points as `chunk:{batch_index}`; windows of 8 rewrote the same IDs → ~1 window of points per doc while metadata said all ok.

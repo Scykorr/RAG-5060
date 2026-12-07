@@ -1,3 +1,11 @@
+## 2026-12-07 — 0.4.1 quality step 2 (eval/judge/guard/citations/UI-05)
+
+- Q-01: eval **134** (fact/overview/link/dialog minima ok), manifest+manual 35% — `artifacts/20261207-041-step2/`.
+- Q-02: robust judge JSON parser + explicit fallback status; live judge/control **not_run** (fastagg generate 503).
+- Q-03: `graph_guard` by type (tol −0.02); A/B live not_run.
+- Citations `quote_verified` + chat `retrieved` top-5; UI-05 System «устарело» instead of bare 0.0.
+- Live chat sample blocked on LLM 503. **Стоп:** push/tag только Anton.
+
 ## 2026-12-07 — 0.4.1 quality step 1 (EMB-01 + TEST-01)
 
 - EMB-01: статусы `completed` / `completed_with_empty` / `failed`; `zero_ratio` полным scroll (`sampled=false`); нули не upsert; финальный empty-pass; point-id по `chunk_id` (фикс коллизий окон); coverage-guard перед switch.

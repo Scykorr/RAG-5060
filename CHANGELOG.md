@@ -4,6 +4,11 @@
 
 - EMB-01: честные статусы пересчёта эмбеддингов (`completed` / `completed_with_empty` / `failed`); `zero_ratio` по всей коллекции; нулевые векторы не пишутся; финальный проход по empty; исправление коллизий point-id при оконном upsert; coverage-guard перед переключением коллекции.
 - TEST-01: `scripts/run-unit-tests.cmd`, `requirements-dev.txt` / `tests/unit/conftest.py` — полный unit pytest в dev; продакшн-образ без pytest.
+- Q-01: типизированный eval-набор (fact/overview/link/dialog) в `gold_answers` без миграций; split seed.
+- Q-02: устойчивый разбор JSON LLM-судьи + явный `judge_status=fallback`.
+- Q-03: graph-guard по типу вопроса (`AppSetting` policy, допуск −0.02).
+- Цитаты: формат документ·раздел·цитата + `quote_verified`; chat `retrieved` top-5.
+- UI-05: в System «устарело/не пересчитано» вместо голого 0.0 при stale.
 
 ## 0.4.0 — в работе, не выпущено
 

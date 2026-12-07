@@ -48,12 +48,12 @@
 | --- | --- | --- | --- |
 | EMB-01 | Полный reprocess без пустых векторов + статусы | **done** (step 1) | `artifacts/20261207-041-step1/` |
 | TEST-01 | `pytest tests/unit` в dev | **done** (178 passed) | `artifacts/20261207-041-step1/pytest-unit.txt` |
-| Q-01 | Eval ≥ 50 | open → step 2 | |
-| Q-02 | LLM-судья | open → step 2 | |
-| Q-03 | Graph-guard | open → step 2 | |
-| Citations | Универсальный формат + verify | open → step 2 | |
-| Top-5 | retrieved fragments in API | open → step 2 | |
-| UI-05 | Устаревшая оценка 0.0 | open → step 2 | |
+| Q-01 | Eval ≥ 50 | **done** (134 typed) | `artifacts/20261207-041-step2/eval-manifest.json` |
+| Q-02 | LLM-судья | **partial** (parser+fallback; live 503) | `artifacts/20261207-041-step2/` |
+| Q-03 | Graph-guard | **partial** (code; A/B not_run) | `graph_guard.py` |
+| Citations | Универсальный формат + verify | **partial** (code+unit; live 503) | `citation_format.py` |
+| Top-5 | retrieved fragments in API | **partial** (code+unit; live 503) | chat `retrieved` |
+| UI-05 | Устаревшая оценка 0.0 | **done** (UI) / recompute not_run | `apps/web/app.js` |
 | UI-01…04 | System/launcher/graph labels | open → step 3 | |
 | R1-verify | Setup elevation | open → step 3 | |
 

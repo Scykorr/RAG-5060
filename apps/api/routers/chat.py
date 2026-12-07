@@ -930,40 +930,76 @@ def chat(
                 }
             except Exception as exc:  # noqa: BLE001
                 retrieval_trace["expand"] = {"error": str(exc)[:200]}
-        # Q8: graph neighbors for overview / link questions
+        # Q8 + Q-03: graph neighbors with type guard (fallback to plain search)
         from apps.api.services.graph_assist import is_graph_intent, related_document_ids
+        from apps.api.services.graph_guard import decide_graph_use, load_type_policy
 
         graph_on = (_setting(db, "graph_assist_enabled", "1") not in {"0", "false", "False", "no"})
-        if chunks and graph_on and is_graph_intent(effective_mode, body.question):
+        type_policy = load_type_policy(_setting(db, "graph_guard_type_policy", ""))
+        guard_meta = decide_graph_use(
+            intent_mode=effective_mode,
+            question=body.question,
+            type_policy=type_policy,
+            graph_assist_enabled=graph_on and is_graph_intent(effective_mode, body.question),
+            related_count=0,
+        )
+        if chunks and guard_meta.get("graph_guard") not in {
+            "disabled_global",
+            "disabled_for_type",
+        }:
             seeds = list({c.document_id for c in chunks[:6]})
             ginfo = related_document_ids(db, user.tenant_id, seeds, limit=6)
+            related = ginfo.get("document_ids") or []
+            edges = (ginfo.get("edges") or [])[:6]
+            weak = bool(edges) and all(float((e or {}).get("score") or 0) < 0.15 for e in edges if isinstance(e, dict))
+            guard_meta = decide_graph_use(
+                intent_mode=effective_mode,
+                question=body.question,
+                type_policy=type_policy,
+                graph_assist_enabled=graph_on and is_graph_intent(effective_mode, body.question),
+                related_count=len(related),
+                weak_edge=weak,
+            )
             retrieval_trace["graph"] = {
-                "used_graph": ginfo.get("used_graph"),
-                "related": ginfo.get("document_ids") or [],
-                "edges": (ginfo.get("edges") or [])[:6],
+                "used_graph": guard_meta.get("graph_used"),
+                "related": related,
+                "edges": edges,
+                "graph_guard": guard_meta.get("graph_guard"),
+                "fallback": guard_meta.get("fallback"),
+                "question_type": guard_meta.get("question_type"),
             }
-            extra_ids = []
-            for rid in ginfo.get("document_ids") or []:
-                try:
-                    extra_ids.append(uuid.UUID(str(rid)))
-                except Exception:  # noqa: BLE001
-                    continue
-            if extra_ids:
-                extra_chunks = (
-                    db.query(Chunk)
-                    .filter(
-                        Chunk.tenant_id == user.tenant_id,
-                        Chunk.document_id.in_(extra_ids[:4]),
-                        Chunk.ordinal < 3,
+            if guard_meta.get("graph_used") and related:
+                extra_ids = []
+                for rid in related:
+                    try:
+                        extra_ids.append(uuid.UUID(str(rid)))
+                    except Exception:  # noqa: BLE001
+                        continue
+                if extra_ids:
+                    extra_chunks = (
+                        db.query(Chunk)
+                        .filter(
+                            Chunk.tenant_id == user.tenant_id,
+                            Chunk.document_id.in_(extra_ids[:4]),
+                            Chunk.ordinal < 3,
+                        )
+                        .order_by(Chunk.ordinal.asc())
+                        .limit(8)
+                        .all()
                     )
-                    .order_by(Chunk.ordinal.asc())
-                    .limit(8)
-                    .all()
-                )
-                for ch in extra_chunks:
-                    if ch.id not in seen_ids:
-                        seen_ids.add(ch.id)
-                        chunks.append(ch)
+                    for ch in extra_chunks:
+                        if ch.id not in seen_ids:
+                            seen_ids.add(ch.id)
+                            chunks.append(ch)
+        else:
+            retrieval_trace["graph"] = {
+                "used_graph": False,
+                "related": [],
+                "edges": [],
+                "graph_guard": guard_meta.get("graph_guard"),
+                "fallback": True,
+                "question_type": guard_meta.get("question_type"),
+            }
         if not chunks:
             answer = "не найдено в документах"
             outcome = "not_found"
@@ -1013,23 +1049,38 @@ def chat(
                 filenames=name_by_ver,
                 return_chunks=True,
             )
-            # Re-number citations to packed (non-boilerplate) sources
+            # Re-number citations to packed (non-boilerplate) sources + verified quotes
+            from apps.api.services.citation_format import build_citation_entry, retrieved_top5
+
             citations = []
             for i, ch in enumerate(packed_chunks, start=1):
                 pref = None
+                section_meta = None
                 if isinstance(ch.metadata_json, dict):
                     pref = ch.metadata_json.get("preferred_author_key")
-                label = source_label_from_filename(name_by_ver.get(ch.version_id, ""), preferred_author=pref)
-                citations.append(
-                    {
-                        "document_id": str(ch.document_id),
-                        "version_id": str(ch.version_id),
-                        "chunk_id": str(ch.id),
-                        "page": ch.page_start,
-                        "section": label or None,
-                        "label": i,
-                    }
+                    section_meta = (
+                        ch.metadata_json.get("section")
+                        or ch.metadata_json.get("heading")
+                        or ch.metadata_json.get("title")
+                    )
+                doc_name = source_label_from_filename(
+                    name_by_ver.get(ch.version_id, "") or "", preferred_author=pref
+                ) or (name_by_ver.get(ch.version_id) or str(ch.document_id))
+                entry = build_citation_entry(
+                    document=doc_name,
+                    section=section_meta,
+                    quote=(ch.text or "")[:180],
+                    source_text=ch.text or "",
+                    chunk_id=str(ch.id),
+                    document_id=str(ch.document_id),
+                    page=ch.page_start,
+                    version_id=str(ch.version_id),
                 )
+                entry["label_index"] = i
+                citations.append(entry)
+            retrieved_payload = retrieved_top5(
+                packed_chunks, name_by_ver=name_by_ver, stage="packed_for_generation"
+            )
 
             quality_meta: dict[str, Any] = {
                 "generation_path": None,
@@ -1374,16 +1425,22 @@ def chat(
             # Only return citations that appear in the polished answer — never dump the whole pack.
             labels_from_meta = set()
             if isinstance(quality_meta.get("citation_labels"), list):
-                labels_from_meta = {int(x) for x in quality_meta["citation_labels"] if str(x).isdigit() or isinstance(x, int)}
+                labels_from_meta = {
+                    int(x) for x in quality_meta["citation_labels"] if str(x).isdigit() or isinstance(x, int)
+                }
             for c in citations:
-                lab = c.get("label")
-                in_text = f"[{lab}]" in (answer or "")
-                if in_text or (labels_from_meta and lab in labels_from_meta):
-                    used.append({k: v for k, v in c.items() if k != "label"})
+                lab = c.get("label_index") if c.get("label_index") is not None else c.get("label")
+                try:
+                    lab_i = int(lab)
+                except Exception:  # noqa: BLE001
+                    lab_i = None
+                in_text = lab_i is not None and f"[{lab_i}]" in (answer or "")
+                if in_text or (labels_from_meta and lab_i in labels_from_meta):
+                    used.append(c)
             if not used and answer and "не найдено" not in (answer or "").lower():
                 # Keep at most top-2 packed sources when model omitted markers but answer is grounded.
                 for c in citations[:2]:
-                    used.append({k: v for k, v in c.items() if k != "label"})
+                    used.append(c)
             low = (answer or "").lower()
             refuse = any(
                 x in low
@@ -1425,6 +1482,23 @@ def chat(
         "message_id": str(asst.id),
         "intent": intent.to_dict(),
     }
+    if "retrieved_payload" in locals() and retrieved_payload is not None:
+        out["retrieved"] = retrieved_payload
+    elif "chunks" in locals() and chunks:
+        try:
+            from apps.api.services.citation_format import retrieved_top5
+
+            out["retrieved"] = retrieved_top5(chunks[:5], stage="pre_pack")
+        except Exception:  # noqa: BLE001
+            out["retrieved"] = None
+            out["retrieved_reason"] = "build_failed"
+    else:
+        out["retrieved"] = None
+        out["retrieved_reason"] = "no_search"
+    if "guard_meta" in locals() and isinstance(guard_meta, dict):
+        out["graph_used"] = bool(guard_meta.get("graph_used"))
+        out["graph_guard"] = guard_meta.get("graph_guard")
+        out["fallback"] = bool(guard_meta.get("fallback"))
     if "quality_meta" in locals() and isinstance(quality_meta, dict):
         out["quality"] = quality_meta
         # Compact source bodies for offline metrics (support/copy) — truncated.

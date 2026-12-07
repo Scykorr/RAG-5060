@@ -228,47 +228,74 @@ def llm_judge(
     model: str | None = None,
 ) -> dict[str, Any]:
     """
-    Returns {label: correct|partial|incorrect|honest_refusal|error, score: 0..1, raw, supported}.
+    Returns {label, score, raw, supported, judge_status, judge_reason}.
+    judge_status: ok | fallback | error
     """
+    from apps.api.services.judge_parse import extract_json_object, normalize_judge_obj
+
     if is_honest_refusal(answer):
-        # Caller decides if refusal is correct for this item.
-        return {"label": "honest_refusal", "score": None, "raw": "", "supported": True}
+        return {
+            "label": "honest_refusal",
+            "score": None,
+            "raw": "",
+            "supported": True,
+            "judge_status": "ok",
+            "judge_reason": None,
+        }
     gold_blob = "\n".join(f"- {t}" for t in gold_texts(golds)[:3])
     src_blob = "\n".join((sources or [])[:4])[:2500]
-    prompt = (
-        "Ты локальный судья качества RAG. Оцени ответ модели.\n"
-        "Верни строго JSON: "
-        '{"label":"correct|partial|incorrect","supported":true|false,"reason":"..."}.\n'
-        "correct — смысл совпадает с эталоном и опирается на источники; "
-        "partial — частично верно; incorrect — неверно или выдумка.\n"
-        "Температура 0. Без лишнего текста.\n\n"
+    base_prompt = (
+        "Ты локальный судья качества RAG. Оцени ответ модели по шкале:\n"
+        "correct=1.0 (смысл совпадает с эталоном и опирается на источники),\n"
+        "partial=0.5 (частично верно), incorrect=0.0 (неверно или выдумка).\n"
+        "Верни ТОЛЬКО один JSON-объект без markdown и без рассуждений:\n"
+        '{"label":"correct|partial|incorrect","supported":true|false,"reason":"кратко"}.\n\n'
         f"Вопрос: {question}\n"
         f"Эталон:\n{gold_blob}\n"
         f"Ответ модели:\n{(answer or '')[:1200]}\n"
         f"Фрагменты:\n{src_blob}"
     )
+    strict_prompt = (
+        base_prompt
+        + "\n\nПОВТОР: выведи только JSON одной строкой. Пример: "
+        '{"label":"partial","supported":true,"reason":"неполное совпадение"}.'
+    )
     try:
         from apps.api.services.llm_adapter import generate_rag
 
-        raw = generate_rag(question=prompt, numbered_sources=[], model=model, think=False)
-        text = (raw.get("text") or "") if isinstance(raw, dict) else str(raw or "")
-        m = re.search(r"\{[\s\S]*\}", text)
-        if not m:
-            return {"label": "error", "score": 0.0, "raw": text[:400], "supported": False}
-        obj = json.loads(m.group(0))
-        label = str(obj.get("label") or "incorrect").lower().strip()
-        if label not in {"correct", "partial", "incorrect"}:
-            label = "incorrect"
-        score = {"correct": 1.0, "partial": 0.5, "incorrect": 0.0}[label]
+        last_raw = ""
+        for attempt, prompt in enumerate((base_prompt, strict_prompt)):
+            raw = generate_rag(question=prompt, numbered_sources=[], model=model, think=False)
+            text = (raw.get("text") or "") if isinstance(raw, dict) else str(raw or "")
+            last_raw = text
+            obj = extract_json_object(text)
+            if obj:
+                norm = normalize_judge_obj(obj)
+                return {
+                    **norm,
+                    "raw": text[:600],
+                    "judge_status": "ok",
+                    "judge_reason": None,
+                    "attempts": attempt + 1,
+                }
         return {
-            "label": label,
-            "score": score,
-            "raw": text[:600],
-            "supported": bool(obj.get("supported")),
-            "reason": str(obj.get("reason") or "")[:240],
+            "label": "error",
+            "score": 0.0,
+            "raw": last_raw[:600],
+            "supported": False,
+            "judge_status": "fallback",
+            "judge_reason": "unparseable_json",
+            "attempts": 2,
         }
     except Exception as exc:  # noqa: BLE001
-        return {"label": "error", "score": 0.0, "raw": str(exc)[:200], "supported": False}
+        return {
+            "label": "error",
+            "score": 0.0,
+            "raw": str(exc)[:200],
+            "supported": False,
+            "judge_status": "fallback",
+            "judge_reason": type(exc).__name__,
+        }
 
 
 def score_item(
@@ -311,25 +338,33 @@ def score_item(
             parts.append(1.0)
         return sum(parts) / max(1, len(parts))
 
+    judge_status = str(judge.get("judge_status") or "ok")
     # Primary quality_score: prefer LLM judge; on judge error fall back to F1/emb/retrieval.
     if expect_refusal:
         primary = 1.0 if is_honest_refusal(answer) else 0.0
         judge_score = primary
+        judge_status = "ok"
     elif is_formulation_failure(answer):
         primary = 0.0
         judge_score = 0.0
+        judge_status = "ok"
     elif judge.get("label") == "honest_refusal":
         # Refusal when gold exists → wrong
         primary = 0.0 if gold_texts(golds) else 1.0
         judge_score = primary
+        judge_status = "ok"
     elif judge.get("label") in {"correct", "partial", "incorrect"} and isinstance(
         judge.get("score"), (int, float)
-    ):
+    ) and judge_status == "ok":
         primary = float(judge["score"])
         judge_score = primary
     else:
         primary = _blend()
         judge_score = None
+        if judge_status != "fallback":
+            judge_status = "fallback"
+            judge["judge_status"] = "fallback"
+            judge["judge_reason"] = judge.get("judge_reason") or "judge_unavailable"
 
     return {
         "quality_score": primary,
@@ -339,6 +374,8 @@ def score_item(
         "retrieval": ret,
         "judge": judge,
         "judge_score": judge_score,
+        "judge_status": judge_status,
+        "judge_reason": judge.get("judge_reason"),
         "gold_chunk_ids": g_cids,
         "gold_document_ids": g_dids,
     }
