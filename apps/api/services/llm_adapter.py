@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import threading
 import time
 from typing import Any
 
@@ -12,6 +13,16 @@ import structlog
 from apps.api.services.answer_guard import post_filter_answer
 from apps.api.services.capabilities.discover import fastagg_base_url
 from apps.api.services.capabilities.runtime import get_capabilities_snapshot
+from apps.api.services.token_budget import (
+    LLMCallError,
+    clip_text_to_tokens,
+    compute_prompt_budget,
+    estimate_tokens,
+    invalidate_context_cache,
+    is_context_overflow_body,
+    parse_retry_after,
+    resolve_context_length,
+)
 from apps.api.settings import get_settings
 
 # re-export for callers
@@ -22,9 +33,13 @@ __all__ = [
     "fit_to_budget",
     "estimate_tokens",
     "clip_truncated_answer",
+    "LLMCallError",
 ]
 
 log = structlog.get_logger()
+
+# MVP: one LLM generation at a time across chat/judge/map-reduce/self-check.
+_GEN_SEM = threading.Semaphore(1)
 
 
 def _probe_llm() -> dict[str, Any]:
@@ -50,20 +65,24 @@ def pack_sources_for_budget(
     chunks: list[Any],
     *,
     budget_tokens: int,
-    chars_per_token: float = 4.0,
+    chars_per_token: float = 2.5,
     filenames: dict | None = None,
     return_chunks: bool = False,
+    max_fragments: int = 4,
+    max_fragment_tokens: int = 1000,
 ) -> list[str] | tuple[list[str], list[Any]]:
-    """Fit numbered excerpts with author/title labels into the token budget."""
+    """Fit ≤4 numbered excerpts (each ≤~1000 tok) into the token budget; renumber [1]…[n]."""
 
     from apps.api.services.answer_guard import _BOILERPLATE_LINE, is_boilerplate_text, source_label_from_filename
 
-    budget_chars = max(400, int(budget_tokens * chars_per_token))
+    budget = max(256, int(budget_tokens))
     out: list[str] = []
     used_chunks: list[Any] = []
-    used = 0
+    used_tok = 0
     n = 0
     for ch in chunks:
+        if n >= max_fragments:
+            break
         name = ""
         if filenames and getattr(ch, "version_id", None) in filenames:
             name = filenames[ch.version_id]
@@ -89,7 +108,8 @@ def pack_sources_for_budget(
             or re.search(r"автор:|источник:|wikisource|произведение|жанр:", lines[0], flags=re.I)
         ):
             lines.pop(0)
-        body = "\n".join(lines).strip()[:1100]
+        body = "\n".join(lines).strip()
+        body = clip_text_to_tokens(body, max_fragment_tokens)
         label = (
             source_label_from_filename(
                 name,
@@ -108,30 +128,35 @@ def pack_sources_for_budget(
         elif name:
             header += f" ({name})"
         block = f"{header}\n{body}"
-        if used + len(block) > budget_chars and out:
+        block_tok = estimate_tokens(block, chars_per_token=chars_per_token)
+        if used_tok + block_tok > budget and out:
             break
         out.append(block)
         used_chunks.append(ch)
-        used += len(block)
+        used_tok += block_tok
     if return_chunks:
         return out, used_chunks
     return out
 
 
-def estimate_tokens(text: str, chars_per_token: float = 3.5) -> int:
-    return max(1, int(len(text or "") / max(1.0, chars_per_token)))
-
-
-def fit_to_budget(prompt: str) -> str:
+def fit_to_budget(prompt: str, *, budget_tokens: int | None = None) -> str:
     probe = _probe_llm()
     policy = _policy()
-    budget = int(policy.get("context_budget_tokens") or probe.get("effective_ctx") or 2048)
-    cpt = float(probe.get("chars_per_token_est") or 3.5)
-    cap = max(400, int(budget * cpt))
-    if len(prompt) <= cap:
+    ctx, _src = resolve_context_length(
+        probe_ctx=int(probe.get("effective_ctx") or 0) or None,
+        fallback=8192,
+    )
+    caps = compute_prompt_budget(
+        ctx,
+        answer_reserve=policy.get("answer_reserve_tokens"),
+        system_reserve=policy.get("system_reserve_tokens"),
+    )
+    budget = int(budget_tokens or policy.get("context_budget_tokens") or caps["prompt_limit"])
+    est = estimate_tokens(prompt)
+    if est <= budget:
         return prompt
-    log.info("llm_prompt_clamped", tokens_est=estimate_tokens(prompt, cpt), budget=budget)
-    return prompt[:cap].rstrip() + "\n…"
+    log.info("llm_prompt_clamped", tokens_est=est, budget=budget, ctx=ctx)
+    return clip_text_to_tokens(prompt, budget)
 
 
 def _system_prompt(*, strict: bool = False, intent: str | None = None) -> str:
@@ -162,10 +187,9 @@ def _system_prompt(*, strict: bool = False, intent: str | None = None) -> str:
         base = base[:480].rstrip()
     if strict:
         base += " Только краткий ответ или «не найдено в документах»."
-    probe = _probe_llm()
-    if probe.get("supports_think_flag") and not bool(probe.get("think_default")):
-        if "/no_think" not in base:
-            base = base.rstrip() + "\n/no_think"
+    # Always disable Qwen3 thinking on 1.1.4 and 1.1.5+ (do not rely on server default).
+    if "/no_think" not in base:
+        base = base.rstrip() + "\n/no_think"
     return base
 
 
@@ -229,8 +253,55 @@ def generate(
 ) -> str:
     """Legacy single-string entry: treat whole prompt as user content with default system."""
 
-    result = generate_rag(question=prompt, numbered_sources=[], model=model, think=think, max_retries=max_retries, legacy_user_blob=prompt)
+    result = generate_rag(
+        question=prompt,
+        numbered_sources=[],
+        model=model,
+        think=False,
+        max_retries=max_retries,
+        legacy_user_blob=prompt,
+    )
     return result.get("text") or ""
+
+
+def _fastagg_health(base: str) -> dict[str, Any]:
+    try:
+        with httpx.Client(timeout=5.0) as client:
+            r = client.get(f"{base.rstrip('/')}/api/health")
+            if r.status_code >= 400:
+                return {"ok": False, "status_code": r.status_code}
+            return r.json() if r.content else {"ok": True}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": type(exc).__name__}
+
+
+def _role_restarting(health: dict[str, Any]) -> bool:
+    roles = health.get("roles") if isinstance(health, dict) else None
+    if not isinstance(roles, dict):
+        return False
+    llm = roles.get("llm") if isinstance(roles.get("llm"), dict) else {}
+    if llm.get("replacing") or llm.get("state") in {"starting", "stopping", "loading", "restarting"}:
+        return True
+    if llm.get("available") is False:
+        return True
+    return False
+
+
+def _drop_last_excerpt(messages: list[dict[str, str]], numbered_sources: list[str]) -> list[str]:
+    """Drop the last numbered excerpt and rebuild the excerpts user turn."""
+    if len(numbered_sources) <= 1:
+        return numbered_sources
+    shortened = numbered_sources[:-1]
+    # renumber
+    renumbered: list[str] = []
+    for i, block in enumerate(shortened, start=1):
+        body = re.sub(r"^\[\d+\]", f"[{i}]", block, count=1)
+        renumbered.append(body)
+    for msg in messages:
+        if msg.get("role") == "user" and str(msg.get("content") or "").startswith("Выдержки"):
+            msg["content"] = fit_to_budget(build_excerpts_message(renumbered))
+            break
+    return renumbered
 
 
 def generate_rag(
@@ -246,40 +317,55 @@ def generate_rag(
 ) -> dict[str, Any]:
     """Chat-format generation driven by capability probe (system + excerpts + question last)."""
 
+    del think  # always false toward fastagg; keep param for call-site compat
     settings = get_settings()
     base = fastagg_base_url() or (settings.ollama_host or "").rstrip("/")
+    if not base:
+        raise LLMCallError("LLM недоступен: нет URL агрегатора", kind="unavailable")
+
     probe = _probe_llm()
     pol = _policy()
-    # Prefer live probe (fastagg/ollama) over stale AppSetting / caller hint.
     model_ref = probe.get("model_ref") or model or settings.ollama_model
     prefer_chat = bool(probe.get("prefer_chat_messages", True)) and probe.get("supports_chat_messages") is not False
     stops = list(probe.get("stop_sequences") or [])
     for s in pol.get("generation_stop_sequences") or []:
         if s and s not in stops:
             stops.append(s)
-    ctx = int(probe.get("effective_ctx") or pol.get("context_budget_tokens") or settings.ollama_context_length)
-    think_flag = False if not think else bool(probe.get("supports_think_flag"))
-    max_predict = max(64, int(pol.get("answer_reserve_tokens") or 256))
-    # Capability-gated sampling knobs (never assume; only when probe advertises).
+
+    ctx, ctx_src = resolve_context_length(
+        probe_ctx=int(probe.get("effective_ctx") or 0) or None,
+        fallback=8192,
+        fetch_show=True,
+        base_url=base,
+    )
+    caps = compute_prompt_budget(
+        ctx,
+        answer_reserve=pol.get("answer_reserve_tokens"),
+        system_reserve=pol.get("system_reserve_tokens"),
+    )
+    think_flag = False
+    max_predict = min(1024, max(64, int(caps["answer_reserve"])))
     supported_opts = set(probe.get("supported_options") or [])
     if not supported_opts:
-        # Conservative defaults for llama.cpp / Ollama-style backends that accepted /api/chat.
         if probe.get("supports_chat_messages") or probe.get("supports_generate"):
             supported_opts = {"num_predict", "repeat_penalty", "stop", "temperature", "num_ctx"}
         if probe.get("supports_openai_chat"):
             supported_opts |= {"max_tokens", "frequency_penalty", "stop", "temperature"}
 
     system = _system_prompt(strict=strict, intent=intent)
-    if legacy_user_blob is not None and not numbered_sources:
+    sources_live = list(numbered_sources or [])
+    if legacy_user_blob is not None and not sources_live:
         messages = [
             {"role": "system", "content": system},
-            {"role": "user", "content": fit_to_budget(legacy_user_blob)},
+            {"role": "user", "content": fit_to_budget(legacy_user_blob, budget_tokens=caps["prompt_limit"])},
         ]
         user_blob = messages[-1]["content"]
     else:
-        excerpts = fit_to_budget(build_excerpts_message(numbered_sources))
+        excerpts = fit_to_budget(
+            build_excerpts_message(sources_live),
+            budget_tokens=caps["excerpts_budget"],
+        )
         qmsg = build_question_message(question, strict=strict)
-        # Question is the last user turn; assistant prefill steers away from CoT dumps.
         messages = [
             {"role": "system", "content": system},
             {"role": "user", "content": excerpts},
@@ -288,155 +374,300 @@ def generate_rag(
         ]
         user_blob = excerpts + "\n\n" + qmsg
 
+    prompt_tokens = estimate_tokens(system + "\n" + user_blob)
+    # Keep answer within remaining context after prompt.
+    remain = max(64, ctx - prompt_tokens - caps["safety"])
+    max_predict = min(max_predict, remain)
+
     out: dict[str, Any] = {
         "ok": False,
         "text": "",
         "raw": "",
         "endpoint": None,
         "request": {"model": model_ref, "messages": messages, "think": think_flag},
+        "budget": {
+            "context_length": ctx,
+            "context_source": ctx_src,
+            "prompt_tokens": prompt_tokens,
+            "prompt_limit": caps["prompt_limit"],
+            "num_predict": max_predict,
+            "fragments": len(sources_live),
+        },
+        "retries": 0,
     }
 
+    acquired = _GEN_SEM.acquire(timeout=320.0)
+    if not acquired:
+        raise LLMCallError("LLM занят: очередь генерации", kind="busy_429", retries=0)
+
+    retries_done = 0
+    overflow_retried = False
     last_err: Exception | None = None
-    for attempt in range(max_retries):
-        try:
-            with httpx.Client(timeout=300.0) as client:
-                text = ""
-                endpoint = None
-                finish_reason: str | None = None
-                opts: dict[str, Any] = {"temperature": 0.2}
-                if "num_ctx" in supported_opts:
-                    opts["num_ctx"] = ctx
-                if "stop" in supported_opts and stops:
-                    opts["stop"] = stops[:8]
-                if "num_predict" in supported_opts:
-                    opts["num_predict"] = max_predict
-                if "repeat_penalty" in supported_opts and pol.get("repeat_penalty") is not None:
-                    opts["repeat_penalty"] = float(pol["repeat_penalty"])
-
-                if prefer_chat:
-                    payload: dict[str, Any] = {
-                        "model": model_ref,
-                        "messages": messages,
-                        "stream": False,
-                        "think": think_flag,
-                        "options": opts,
-                    }
-                    if probe.get("supports_think_flag") and not think_flag:
-                        payload["chat_template_kwargs"] = {"enable_thinking": False}
-                    r = client.post(f"{base}/api/chat", json=payload)
-                    endpoint = f"{base}/api/chat"
-                    if r.status_code == 404:
-                        prefer_chat = False
-                    else:
-                        r.raise_for_status()
-                        body = r.json()
-                        msg = body.get("message") or {}
-                        text = msg.get("content") if isinstance(msg, dict) else ""
-                        finish_reason = body.get("done_reason") or body.get("finish_reason")
-                        if body.get("done") is False:
-                            finish_reason = finish_reason or "length"
-                        # Prefer model string actually returned by fastagg/ollama.
-                        actual = (body.get("model") or "").strip()
-                        if actual:
-                            model_ref = actual
-                            payload["model"] = actual
-                        out["request"] = payload
-                        out["finish_reason"] = finish_reason
-                if not prefer_chat or not text and endpoint is None:
-                    payload_v1: dict[str, Any] = {
-                        "model": model_ref,
-                        "messages": messages,
-                        "stream": False,
-                        "temperature": 0.2,
-                    }
-                    if "max_tokens" in supported_opts or "num_predict" in supported_opts:
-                        payload_v1["max_tokens"] = min(max_predict, max(64, ctx // 8))
-                    if "frequency_penalty" in supported_opts and pol.get("frequency_penalty") is not None:
-                        payload_v1["frequency_penalty"] = float(pol["frequency_penalty"])
+    try:
+        for attempt in range(max(1, max_retries)):
+            try:
+                with httpx.Client(timeout=300.0) as client:
+                    text = ""
+                    endpoint = None
+                    finish_reason: str | None = None
+                    opts: dict[str, Any] = {"temperature": 0.2}
+                    if "num_ctx" in supported_opts:
+                        opts["num_ctx"] = ctx
                     if "stop" in supported_opts and stops:
-                        payload_v1["stop"] = stops[:8]
-                    if probe.get("supports_think_flag") and not think_flag:
-                        payload_v1["chat_template_kwargs"] = {"enable_thinking": False}
-                    r = client.post(f"{base}/v1/chat/completions", json=payload_v1)
-                    if r.status_code == 200:
-                        endpoint = f"{base}/v1/chat/completions"
-                        body = r.json()
-                        choices = body.get("choices") or []
-                        finish_reason = None
-                        if choices and isinstance(choices[0], dict):
-                            msg = choices[0].get("message") or {}
-                            text = (msg.get("content") if isinstance(msg, dict) else "") or ""
-                            finish_reason = choices[0].get("finish_reason")
-                        actual = (body.get("model") or "").strip()
-                        if actual:
-                            model_ref = actual
-                            payload_v1["model"] = actual
-                        out["request"] = payload_v1
-                        out["finish_reason"] = finish_reason
-                        probe["supports_openai_chat"] = True
-                    else:
-                        payload_g = {
-                            "model": model_ref,
-                            "prompt": f"System: {system}\n\nUser: {user_blob}\n\nAssistant:",
-                            "stream": False,
-                            "think": think_flag,
-                            "options": opts,
-                        }
-                        r = client.post(f"{base}/api/generate", json=payload_g)
-                        r.raise_for_status()
-                        endpoint = f"{base}/api/generate"
-                        body_g = r.json()
-                        text = body_g.get("response", "")
-                        actual = (body_g.get("model") or "").strip()
-                        if actual:
-                            model_ref = actual
-                            payload_g["model"] = actual
-                        out["finish_reason"] = body_g.get("done_reason") or body_g.get("finish_reason")
-                        out["request"] = payload_g
+                        opts["stop"] = stops[:8]
+                    if "num_predict" in supported_opts:
+                        opts["num_predict"] = max_predict
+                    if "repeat_penalty" in supported_opts and pol.get("repeat_penalty") is not None:
+                        opts["repeat_penalty"] = float(pol["repeat_penalty"])
 
-                raw = text or ""
-                cleaned = strip_reasoning(raw, probe.get("reasoning_tag_pairs"))
-                cleaned = post_filter_answer(cleaned)
-                clipped, trunc_meta = clip_truncated_answer(
-                    cleaned, finish_reason=out.get("finish_reason")
-                )
-                out.update(
-                    {
-                        "ok": True,
-                        "text": clipped,
-                        "raw": raw,
-                        "endpoint": endpoint,
-                        "truncation": trunc_meta,
-                        "model": model_ref,
-                    }
-                )
-                # Keep request.model aligned with what we report to chat.
-                if isinstance(out.get("request"), dict):
-                    out["request"]["model"] = model_ref
-                return out
-        except httpx.HTTPStatusError as exc:
-            last_err = exc
-            code = exc.response.status_code if exc.response is not None else 0
-            if code in {503, 429, 502} and attempt + 1 < max_retries:
-                # Cluster model may be restarting — brief pause then retry same request.
-                if len(messages) >= 2 and messages[1].get("role") == "user":
-                    messages[1]["content"] = fit_to_budget(messages[1]["content"][: max(400, len(messages[1]["content"]) // 2)])
-                    user_blob = messages[1]["content"]
-                time.sleep(1.5 * (2**attempt))
-                continue
-            if code == 503:
-                raise httpx.HTTPStatusError(
-                    "модель кластера перезапускается",
-                    request=exc.request,
-                    response=exc.response,
+                    r: httpx.Response | None = None
+                    if prefer_chat:
+                        payload: dict[str, Any] = {
+                            "model": model_ref,
+                            "messages": messages,
+                            "stream": False,
+                            "think": False,
+                            "options": opts,
+                            "chat_template_kwargs": {"enable_thinking": False},
+                        }
+                        r = client.post(f"{base}/api/chat", json=payload)
+                        endpoint = f"{base}/api/chat"
+                        if r.status_code == 404:
+                            prefer_chat = False
+                            r = None
+                        elif r.status_code >= 400:
+                            r.raise_for_status()
+                        else:
+                            body = r.json()
+                            msg = body.get("message") or {}
+                            text = msg.get("content") if isinstance(msg, dict) else ""
+                            finish_reason = body.get("done_reason") or body.get("finish_reason")
+                            if body.get("done") is False:
+                                finish_reason = finish_reason or "length"
+                            actual = (body.get("model") or "").strip()
+                            if actual:
+                                model_ref = actual
+                                payload["model"] = actual
+                            out["request"] = payload
+                            out["finish_reason"] = finish_reason
+                    if r is None or (not prefer_chat and not text):
+                        payload_v1: dict[str, Any] = {
+                            "model": model_ref,
+                            "messages": messages,
+                            "stream": False,
+                            "temperature": 0.2,
+                            "think": False,
+                            "chat_template_kwargs": {"enable_thinking": False},
+                        }
+                        if "max_tokens" in supported_opts or "num_predict" in supported_opts:
+                            payload_v1["max_tokens"] = max_predict
+                        if "frequency_penalty" in supported_opts and pol.get("frequency_penalty") is not None:
+                            payload_v1["frequency_penalty"] = float(pol["frequency_penalty"])
+                        if "stop" in supported_opts and stops:
+                            payload_v1["stop"] = stops[:8]
+                        r = client.post(f"{base}/v1/chat/completions", json=payload_v1)
+                        if r.status_code == 200:
+                            endpoint = f"{base}/v1/chat/completions"
+                            body = r.json()
+                            choices = body.get("choices") or []
+                            finish_reason = None
+                            if choices and isinstance(choices[0], dict):
+                                msg = choices[0].get("message") or {}
+                                text = (msg.get("content") if isinstance(msg, dict) else "") or ""
+                                finish_reason = choices[0].get("finish_reason")
+                            actual = (body.get("model") or "").strip()
+                            if actual:
+                                model_ref = actual
+                                payload_v1["model"] = actual
+                            out["request"] = payload_v1
+                            out["finish_reason"] = finish_reason
+                            probe["supports_openai_chat"] = True
+                        else:
+                            payload_g = {
+                                "model": model_ref,
+                                "prompt": f"System: {system}\n\nUser: {user_blob}\n\nAssistant:",
+                                "stream": False,
+                                "think": False,
+                                "options": opts,
+                                "chat_template_kwargs": {"enable_thinking": False},
+                            }
+                            r = client.post(f"{base}/api/generate", json=payload_g)
+                            r.raise_for_status()
+                            endpoint = f"{base}/api/generate"
+                            body_g = r.json()
+                            text = body_g.get("response", "")
+                            actual = (body_g.get("model") or "").strip()
+                            if actual:
+                                model_ref = actual
+                                payload_g["model"] = actual
+                            out["finish_reason"] = body_g.get("done_reason") or body_g.get("finish_reason")
+                            out["request"] = payload_g
+
+                    raw = text or ""
+                    cleaned = strip_reasoning(raw, probe.get("reasoning_tag_pairs"))
+                    cleaned = post_filter_answer(cleaned)
+                    clipped, trunc_meta = clip_truncated_answer(
+                        cleaned, finish_reason=out.get("finish_reason")
+                    )
+                    out.update(
+                        {
+                            "ok": True,
+                            "text": clipped,
+                            "raw": raw,
+                            "endpoint": endpoint,
+                            "truncation": trunc_meta,
+                            "model": model_ref,
+                            "retries": retries_done,
+                        }
+                    )
+                    out["budget"]["prompt_tokens"] = estimate_tokens(
+                        system + "\n" + (user_blob or "")
+                    )
+                    out["budget"]["num_predict"] = max_predict
+                    out["budget"]["fragments"] = len(sources_live)
+                    if isinstance(out.get("request"), dict):
+                        out["request"]["model"] = model_ref
+                        out["request"]["think"] = False
+                    return out
+            except httpx.HTTPStatusError as exc:
+                last_err = exc
+                code = exc.response.status_code if exc.response is not None else 0
+                resp_text = ""
+                try:
+                    resp_text = exc.response.text if exc.response is not None else ""
+                except Exception:  # noqa: BLE001
+                    resp_text = ""
+                retry_after = parse_retry_after(exc.response.headers if exc.response is not None else None)
+
+                low = (resp_text or "").lower()
+                if "узел роли embedding" in low or ("embedding" in low and "узел" in low):
+                    raise LLMCallError(
+                        "Узел роли embedding недоступен",
+                        kind="embedding_node",
+                        status_code=code,
+                        prompt_tokens=prompt_tokens,
+                        prompt_limit=caps["prompt_limit"],
+                        retries=retries_done,
+                        detail=resp_text[:400],
+                    ) from exc
+
+                if code == 429:
+                    if attempt + 1 >= max_retries:
+                        raise LLMCallError(
+                            "Модель занята (очередь). Повторите через несколько секунд.",
+                            kind="busy_429",
+                            status_code=429,
+                            prompt_tokens=prompt_tokens,
+                            prompt_limit=caps["prompt_limit"],
+                            retries=retries_done,
+                            detail=resp_text[:400],
+                        ) from exc
+                    wait = retry_after if retry_after is not None else 2.0
+                    retries_done += 1
+                    out["retries"] = retries_done
+                    time.sleep(min(30.0, max(0.5, wait)))
+                    continue
+
+                if code == 503 and retry_after is not None:
+                    if attempt + 1 >= max_retries:
+                        raise LLMCallError(
+                            "модель кластера перезапускается",
+                            kind="restarting",
+                            status_code=503,
+                            prompt_tokens=prompt_tokens,
+                            prompt_limit=caps["prompt_limit"],
+                            retries=retries_done,
+                            detail=resp_text[:400],
+                        ) from exc
+                    retries_done += 1
+                    out["retries"] = retries_done
+                    time.sleep(min(30.0, max(0.5, retry_after)))
+                    continue
+
+                if code == 503 or (code >= 400 and is_context_overflow_body(resp_text)):
+                    if is_context_overflow_body(resp_text) or code in {400, 413}:
+                        invalidate_context_cache()
+                        if not overflow_retried and len(sources_live) > 1:
+                            overflow_retried = True
+                            sources_live = _drop_last_excerpt(messages, sources_live)
+                            # refresh user_blob / prompt_tokens
+                            for msg in messages:
+                                if msg.get("role") == "user" and str(msg.get("content") or "").startswith("Выдержки"):
+                                    user_blob = msg["content"] + "\n\n" + build_question_message(question, strict=strict)
+                                    break
+                            prompt_tokens = estimate_tokens(system + "\n" + (user_blob or ""))
+                            remain = max(64, ctx - prompt_tokens - caps["safety"])
+                            max_predict = min(max_predict, remain)
+                            retries_done += 1
+                            out["retries"] = retries_done
+                            log.info(
+                                "llm_context_overflow_shrink",
+                                fragments=len(sources_live),
+                                prompt_tokens=prompt_tokens,
+                            )
+                            continue
+                        raise LLMCallError(
+                            (
+                                f"Запрос слишком длинный для модели: промпт {prompt_tokens} токенов, "
+                                f"лимит {caps['prompt_limit']}. Уменьшено число фрагментов / "
+                                "попробуйте короче вопрос"
+                            ),
+                            kind="context_overflow",
+                            status_code=code,
+                            prompt_tokens=prompt_tokens,
+                            prompt_limit=caps["prompt_limit"],
+                            retries=retries_done,
+                            detail=resp_text[:400],
+                        ) from exc
+
+                    # 503 without Retry-After: check health; retry only if restarting
+                    health = _fastagg_health(base)
+                    if _role_restarting(health) and attempt + 1 < max_retries:
+                        retries_done += 1
+                        out["retries"] = retries_done
+                        time.sleep(2.0)
+                        continue
+                    if _role_restarting(health):
+                        raise LLMCallError(
+                            "модель кластера перезапускается",
+                            kind="restarting",
+                            status_code=503,
+                            prompt_tokens=prompt_tokens,
+                            prompt_limit=caps["prompt_limit"],
+                            retries=retries_done,
+                            detail=resp_text[:400],
+                        ) from exc
+                    raise LLMCallError(
+                        f"Модель недоступна (HTTP {code})",
+                        kind="unavailable",
+                        status_code=code,
+                        prompt_tokens=prompt_tokens,
+                        prompt_limit=caps["prompt_limit"],
+                        retries=retries_done,
+                        detail=resp_text[:400],
+                    ) from exc
+
+                raise
+            except LLMCallError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                last_err = exc
+                if attempt + 1 < max_retries:
+                    retries_done += 1
+                    out["retries"] = retries_done
+                    time.sleep(0.6 * (2**attempt))
+                    continue
+                raise LLMCallError(
+                    f"Ошибка LLM: {type(exc).__name__}",
+                    kind="unavailable",
+                    prompt_tokens=prompt_tokens,
+                    prompt_limit=caps["prompt_limit"],
+                    retries=retries_done,
+                    detail=str(exc)[:400],
                 ) from exc
-            raise
-        except Exception as exc:  # noqa: BLE001
-            last_err = exc
-            if attempt + 1 < max_retries:
-                time.sleep(0.6 * (2**attempt))
-                continue
-            raise
-    if last_err:
-        raise last_err
-    return out
+        if last_err:
+            raise last_err
+        return out
+    finally:
+        _GEN_SEM.release()
+

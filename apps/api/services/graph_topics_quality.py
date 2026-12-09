@@ -275,23 +275,9 @@ def _ollama_short(prompt: str, model: str, generate: Callable[[str, str], str] |
             return None
     else:
         try:
-            import httpx
-
             from apps.api.services import ollama as oll
 
-            host = oll._host()  # noqa: SLF001
-            payload = {
-                "model": model,
-                "prompt": prompt,
-                "stream": False,
-                "think": False,
-                "options": {"num_predict": 48, "temperature": 0.2},
-            }
-            with httpx.Client(timeout=90.0) as client:
-                r = client.post(f"{host}/api/generate", json=payload)
-                r.raise_for_status()
-                data = r.json() if r.content else {}
-                raw = str(data.get("response") or data.get("thinking") or "")
+            raw = oll.generate(prompt, model, think=False) or ""
         except Exception:
             return None
     return _parse_llm_label(raw)

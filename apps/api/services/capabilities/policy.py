@@ -67,10 +67,14 @@ _THRESHOLDS = {
     "ctx_hierarchical_min": 16384,
     "vram_heavy_gb": 24.0,
     "nodes_heavy": 3,
-    "answer_reserve_ratio": 0.20,
+    "answer_reserve_ratio": 0.15,
+    "answer_reserve_cap": 1024,
+    "prompt_share_num": 6000,
+    "prompt_share_den": 8192,
+    "safety_ratio": 0.12,
     "system_reserve_floor": 256,
     "system_reserve_ratio": 0.08,
-    "default_ctx_if_unknown": 4096,
+    "default_ctx_if_unknown": 8192,  # fastagg fallback when /api/show unavailable
     "retrieve_limit_floor": 4,
     "retrieve_limit_ceil": 24,
     "scan_floor": 400,
@@ -79,14 +83,11 @@ _THRESHOLDS = {
 
 
 def _budget(effective_ctx: int) -> tuple[int, int, int]:
-    """budget = effective_ctx − answer − system."""
-    answer = max(128, int(effective_ctx * _THRESHOLDS["answer_reserve_ratio"]))
-    system = max(
-        int(_THRESHOLDS["system_reserve_floor"]),
-        int(effective_ctx * _THRESHOLDS["system_reserve_ratio"]),
-    )
-    budget = max(256, effective_ctx - answer - system)
-    return budget, answer, system
+    """Excerpts budget from live ctx: ≤~6000/8192 share, answer≤1024, safety≥12%."""
+    from apps.api.services.token_budget import compute_prompt_budget
+
+    caps = compute_prompt_budget(effective_ctx)
+    return caps["excerpts_budget"], caps["answer_reserve"], caps["system_reserve"]
 
 
 def _parallelism(free_slots: int, node_count: int) -> int:

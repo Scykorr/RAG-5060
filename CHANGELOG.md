@@ -1,7 +1,8 @@
 ﻿# Changelog
 
 ## 0.4.1 — не выпущено
-- fix2: при 503 LLM — повтор с паузой и сообщение «модель кластера перезапускается» (рестарт модели на кластере fastagg).
+- fix3 step1: бюджет промпта от live `context_length` (~6000/8192), ≤4 фрагмента, `num_predict≤1024`, `think:false`, gen semaphore=1; 429/`Retry-After`, 503 restart vs context_overflow (честный текст); unit coverage.
+- fix2: при 503 LLM — повтор с паузой и сообщение «модель кластера перезапускается» (рестарт модели на кластере fastagg); уточнено в fix3 для overflow.
 - UI-01: Ollama disabled вне профиля ollama; не портит services_ok.
 - UI-02: подсказка Графа по фактическому uto_rebuild.
 - UI-03: пустой граф с CTA «Построить темы» и статусом сборки (вариант b).

@@ -1,8 +1,16 @@
-﻿## L-46 (2026-12-09) — 503 generate ≠ сломанный RAG endpoint
+﻿## L-47 (2026-12-09) — fastagg 503 без Retry-After часто = overflow контекста
+
+- llama-server ≥400 (в т.ч. «exceeds context» / «ответил 400») fastagg отдаёт как **503 без Retry-After**.
+- Слепой retry `1.5*2^n` бесполезен; нужен бюджет от live `context_length` (~6000/8192), ≤4 фрагмента, `num_predict≤1024`, `think:false`.
+- 429 / 503+`Retry-After` — ждать заголовок; 503 без него — health, иначе честный `context_overflow` / `unavailable`.
+- Версия fastagg на стенде: **1.1.7** (промпт ждал 1.1.4/1.1.5) — защиты RAG всё равно свои.
+
+## L-46 (2026-12-09) — 503 generate ≠ сломанный RAG endpoint
 
 - Tags/health и короткий /api/chat могут быть 200, а полный RAG-generate — 503, когда на кластере перезапускают/гружают модель (или VRAM занят embeddings).
 - Не переписывать цепочку endpoint’ов под это: retry + пауза + явное «модель кластера перезапускается».
 - Отдельно: recreate compose volumes обнуляет Qdrant при живом PG dump — lexical может жить, dense — нет.
+- Уточнение (L-47): часть «стабильных» 503 на полном RAG — overflow, не рестарт.
 
 ## L-45 (2026-12-07) — Ollama UnsupportedProtocol ≠ core outage
 

@@ -119,28 +119,10 @@ def maybe_llm_label(
     )
 
     def _default_generate(prompt_text: str, model_name: str) -> str:
-        # Short timeout: topic labels must not block a full rebuild for minutes each.
-        import httpx
-
+        # Unified LLM client (budget + 429/503 + gen semaphore=1).
         from apps.api.services import ollama as oll
 
-        host = oll._host()  # noqa: SLF001 — same local Ollama endpoint
-        payload = {
-            "model": model_name,
-            "prompt": prompt_text,
-            "stream": False,
-            "think": False,
-            "options": {"num_predict": 48, "temperature": 0.2},
-        }
-        with httpx.Client(timeout=90.0) as client:
-            r = client.post(f"{host}/api/generate", json=payload)
-            r.raise_for_status()
-            data = r.json() if r.content else {}
-            text = str(data.get("response") or "")
-            if not text.strip():
-                # Some qwen3 builds put the short answer only in thinking.
-                text = str(data.get("thinking") or "")
-            return text
+        return oll.generate(prompt_text, model_name, think=False) or ""
 
     fn = generate or _default_generate
     try:

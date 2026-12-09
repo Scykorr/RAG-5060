@@ -1,4 +1,11 @@
-﻿## 2026-12-09 — 0.4.1 fix2 step 2 (measurements / UI-03 / SUMMARY)
+﻿## 2026-12-09 — 0.4.1 fix3 step 1 (token budget / 503 semantics)
+
+- Fastagg **1.1.7**, `context_length=8192`; heavy generate → 503 `llama-server ответил 400` (overflow); light → 200.
+- Бюджет от live ctx (~6000/8192), ≤4×≤1000 tok, `num_predict≤1024`, `think:false`, gen sem=1; 429/503+Retry-After vs overflow/health.
+- pytest **212 passed**; test2 API rebuild; полный факт-чат **200** (`prompt_tokens=1547`, `fragments=4`). Артефакты `artifacts/20261209-041-fix3-step1/`.
+- Live не трогали. **Стоп push/tag.**
+
+## 2026-12-09 — 0.4.1 fix2 step 2 (measurements / UI-03 / SUMMARY)
 
 - Q-02/Q-03/цитаты/UI-05 live: **not_run** (RAG generate 503 «модель кластера перезапускается»).
 - UI-03: /api/graph/overview = corpus stats (102 docs, DEGRADED_NO_VECTOR_SEARCH); CTA «Построить темы» на месте; Qdrant пуст.

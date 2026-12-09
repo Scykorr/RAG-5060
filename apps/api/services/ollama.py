@@ -39,18 +39,19 @@ def pull_model(name: str) -> None:
 
 
 def generate(prompt: str, model: str, *, think: bool = False) -> str:
-    payload = {
-        "model": model,
-        "prompt": prompt,
-        "stream": False,
-        "options": {"num_ctx": get_settings().ollama_context_length},
-    }
-    # think=false for short RAG answers when supported
-    payload["think"] = think
-    with httpx.Client(timeout=300.0) as client:
-        r = client.post(f"{_host()}/api/generate", json=payload)
-        r.raise_for_status()
-        return r.json().get("response", "")
+    """Route through llm_adapter so budget / 429 / 503 semantics stay unified."""
+
+    del think
+    from apps.api.services.llm_adapter import generate_rag
+
+    out = generate_rag(
+        question=prompt,
+        numbered_sources=[],
+        model=model,
+        think=False,
+        legacy_user_blob=prompt,
+    )
+    return out.get("text") or ""
 
 
 def ps() -> dict:

@@ -1155,9 +1155,16 @@ def chat(
                     quality_meta["raw_preview"] = (gen.get("raw") or "")[:600]
                     quality_meta["truncation"] = gen.get("truncated")
                     quality_meta["model_ref"] = model
+                    quality_meta["budget"] = gen.get("budget")
+                    quality_meta["retries"] = gen.get("retries")
                     if (gen.get("truncated") or {}).get("truncated") and not (raw or "").strip():
                         return _extractive_fallback()
                 except Exception as exc:  # noqa: BLE001
+                    from apps.api.services.token_budget import LLMCallError
+
+                    if isinstance(exc, LLMCallError):
+                        quality_meta["llm_error"] = exc.as_meta()
+                        raise HTTPException(status_code=503, detail=exc.message) from exc
                     raise HTTPException(
                         status_code=503,
                         detail="модель кластера перезапускается",
@@ -1199,7 +1206,14 @@ def chat(
                     raw2 = gen2.get("text") or ""
                     quality_meta["endpoint"] = gen2.get("endpoint")
                     quality_meta["raw_preview"] = (gen2.get("raw") or "")[:600]
+                    quality_meta["budget"] = gen2.get("budget")
+                    quality_meta["retries"] = gen2.get("retries")
                 except Exception as exc:  # noqa: BLE001
+                    from apps.api.services.token_budget import LLMCallError
+
+                    if isinstance(exc, LLMCallError):
+                        quality_meta["llm_error"] = exc.as_meta()
+                        raise HTTPException(status_code=503, detail=exc.message) from exc
                     raise HTTPException(
                         status_code=503,
                         detail="модель кластера перезапускается",
