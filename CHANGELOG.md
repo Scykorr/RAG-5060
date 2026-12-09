@@ -1,6 +1,7 @@
 ﻿# Changelog
 
 ## 0.4.1 — не выпущено
+- fix2: при 503 LLM — повтор с паузой и сообщение «модель кластера перезапускается» (рестарт модели на кластере fastagg).
 - UI-01: Ollama disabled вне профиля ollama; не портит services_ok.
 - UI-02: подсказка Графа по фактическому uto_rebuild.
 - UI-03: пустой граф с CTA «Построить темы» и статусом сборки (вариант b).
@@ -75,4 +76,5 @@
 
 - Quality gate L1g (citations, support, catalog).
 - PowerShell install-root / move-data / uninstall.
+
 

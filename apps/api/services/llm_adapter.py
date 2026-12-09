@@ -418,12 +418,18 @@ def generate_rag(
             last_err = exc
             code = exc.response.status_code if exc.response is not None else 0
             if code in {503, 429, 502} and attempt + 1 < max_retries:
-                # Shrink excerpts on pressure
+                # Cluster model may be restarting — brief pause then retry same request.
                 if len(messages) >= 2 and messages[1].get("role") == "user":
                     messages[1]["content"] = fit_to_budget(messages[1]["content"][: max(400, len(messages[1]["content"]) // 2)])
                     user_blob = messages[1]["content"]
-                time.sleep(0.6 * (2**attempt))
+                time.sleep(1.5 * (2**attempt))
                 continue
+            if code == 503:
+                raise httpx.HTTPStatusError(
+                    "модель кластера перезапускается",
+                    request=exc.request,
+                    response=exc.response,
+                ) from exc
             raise
         except Exception as exc:  # noqa: BLE001
             last_err = exc

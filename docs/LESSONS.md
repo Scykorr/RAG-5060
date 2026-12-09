@@ -1,4 +1,10 @@
-﻿## L-45 (2026-12-07) — Ollama UnsupportedProtocol ≠ core outage
+﻿## L-46 (2026-12-09) — 503 generate ≠ сломанный RAG endpoint
+
+- Tags/health и короткий /api/chat могут быть 200, а полный RAG-generate — 503, когда на кластере перезапускают/гружают модель (или VRAM занят embeddings).
+- Не переписывать цепочку endpoint’ов под это: retry + пауза + явное «модель кластера перезапускается».
+- Отдельно: recreate compose volumes обнуляет Qdrant при живом PG dump — lexical может жить, dense — нет.
+
+## L-45 (2026-12-07) — Ollama UnsupportedProtocol ≠ core outage
 
 - With `COMPOSE_PROFILE=core` and empty/invalid `OLLAMA_HOST`, health threw UnsupportedProtocol and flipped `services_ok=false`.
 - Off-profile Ollama must be `disabled` and excluded from dependency_errors; only fail when profile includes ollama.
@@ -63,4 +69,5 @@
 ## L-07 — CHANGELOG must track released minors
 
 Пропуск 0.3.0/0.3.1 в CHANGELOG при VERSION>0.2 ломает аудит. Писать разделы при bump VERSION.
+
 

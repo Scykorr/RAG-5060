@@ -1158,7 +1158,10 @@ def chat(
                     if (gen.get("truncated") or {}).get("truncated") and not (raw or "").strip():
                         return _extractive_fallback()
                 except Exception as exc:  # noqa: BLE001
-                    raise HTTPException(status_code=503, detail=f"LLM unavailable: {exc}") from exc
+                    raise HTTPException(
+                        status_code=503,
+                        detail="модель кластера перезапускается",
+                    ) from exc
                 gate = validate_answer(
                     raw or "",
                     prompt=prompt,
@@ -1197,7 +1200,10 @@ def chat(
                     quality_meta["endpoint"] = gen2.get("endpoint")
                     quality_meta["raw_preview"] = (gen2.get("raw") or "")[:600]
                 except Exception as exc:  # noqa: BLE001
-                    raise HTTPException(status_code=503, detail=f"LLM unavailable: {exc}") from exc
+                    raise HTTPException(
+                        status_code=503,
+                        detail="модель кластера перезапускается",
+                    ) from exc
                 gate2 = validate_answer(
                     raw2 or "",
                     prompt=prompt,

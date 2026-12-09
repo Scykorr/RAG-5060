@@ -1,4 +1,12 @@
-﻿## 2026-12-07 — 0.4.1 quality step 3 (UI-01…04, R1-verify, SUMMARY)
+﻿## 2026-12-09 — 0.4.1 fix2 step 1 (LLM 503 message + pytest)
+
+- Диагностика: health/llm ok; raw fastagg /api/chat+/api/generate 200; RAG факт-чат → 503 с текстом «модель кластера перезапускается» (занятость/рестарт кластера, не выбор URL).
+- Минимальный retry 503 с паузой; без multi-endpoint fallback.
+- Корпус test2: PG восстановлен из backup; Qdrant пуст (collections=[]), reprocess embedding_pending.
+- pytest unit: **199 passed** (rtifacts/20261207-041-fix2-step1/pytest-unit.txt).
+- Live не трогали. **Стоп push/tag.**
+
+## 2026-12-07 — 0.4.1 quality step 3 (UI-01…04, R1-verify, SUMMARY)
 
 - UI-01: Ollama `disabled` off-profile `core`; `services_ok=true` on test2 — `artifacts/20261207-041-step3/system-after-ui01.json`.
 - UI-02: graph hint from `graph_cluster.auto_rebuild` (true/false probes) — `ui02-auto-rebuild-*.json`.
@@ -692,4 +700,5 @@ Implemented offline quality loop + doc search + incremental reload:
 
 **Constraint**
 - C: ≥50 GB; heavy data on D: / WSL VHDX; `OLLAMA_NO_CLOUD=1`
+
 
