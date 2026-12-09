@@ -1,4 +1,11 @@
-﻿## 2026-12-09 — 0.4.1 fix2 step 1 (LLM 503 message + pytest)
+﻿## 2026-12-09 — 0.4.1 fix2 step 2 (measurements / UI-03 / SUMMARY)
+
+- Q-02/Q-03/цитаты/UI-05 live: **not_run** (RAG generate 503 «модель кластера перезапускается»).
+- UI-03: /api/graph/overview = corpus stats (102 docs, DEGRADED_NO_VECTOR_SEARCH); CTA «Построить темы» на месте; Qdrant пуст.
+- SUMMARY: _prompts_0.4.1_fix2/reports/SUMMARY.md. Артефакты rtifacts/20261207-041-fix2-step2/.
+- **Стоп:** push/tag/release только Anton.
+
+## 2026-12-09 — 0.4.1 fix2 step 1 (LLM 503 message + pytest)
 
 - Диагностика: health/llm ok; raw fastagg /api/chat+/api/generate 200; RAG факт-чат → 503 с текстом «модель кластера перезапускается» (занятость/рестарт кластера, не выбор URL).
 - Минимальный retry 503 с паузой; без multi-endpoint fallback.
@@ -700,5 +707,6 @@ Implemented offline quality loop + doc search + incremental reload:
 
 **Constraint**
 - C: ≥50 GB; heavy data on D: / WSL VHDX; `OLLAMA_NO_CLOUD=1`
+
 
 

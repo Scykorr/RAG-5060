@@ -56,6 +56,7 @@
 | UI-05 | Устаревшая оценка 0.0 | **done** (UI) / recompute not_run | `apps/web/app.js` |
 | UI-01…04 | System/launcher/graph labels | **done** (step 3) | `artifacts/20261207-041-step3/` |
 | R1-verify | Setup elevation | **partial**/blocked UAC | `artifacts/20261207-041-step3/r1-*` |
+| fix2 LLM 503 UX | retry + RU message | **done** `838d9e2` | `artifacts/20261207-041-fix2-step1/` |
 
 ## После 0.4.0
 
@@ -77,4 +78,5 @@
 - 2026-12-04: граф — помощник; пустой граф → обычный поиск
 - 2026-12-04: автономный прогон fix steps 1–3 без push/tag
 - 2026-12-04: Leiden разрешён; прочие новые prod deps/migrations — нет
+
 
