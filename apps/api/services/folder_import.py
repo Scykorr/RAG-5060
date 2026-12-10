@@ -16,7 +16,7 @@ from apps.api.services import corpus_packs
 from apps.api.services.ingestion import create_upload
 from apps.api.settings import get_settings
 
-ALLOWED_EXT = {".pdf", ".docx", ".txt"}
+ALLOWED_EXT = {".pdf", ".docx", ".txt", ".md"}
 DENY_NAMES = {"_manifest.txt", "manifest.txt", ".gitkeep"}
 
 # In-process status for the latest folder import (MVP; single concurrent import).
@@ -91,7 +91,7 @@ def _mime_for(path: Path) -> str:
     guessed, _ = mimetypes.guess_type(path.name)
     if guessed:
         return guessed
-    if path.suffix.lower() == ".txt":
+    if path.suffix.lower() in {".txt", ".md"}:
         return "text/plain"
     if path.suffix.lower() == ".pdf":
         return "application/pdf"

@@ -85,7 +85,7 @@ def _sha256(data: bytes) -> str:
 def extract_text(path: Path, mime: str) -> tuple[str, str]:
     """Return (text, status) status ready|needs_ocr|failed."""
     suffix = path.suffix.lower()
-    if suffix == ".txt" or mime.startswith("text/"):
+    if suffix in {".txt", ".md"} or mime.startswith("text/"):
         raw = path.read_bytes()
         for enc in ("utf-8", "utf-8-sig", "cp1251", "latin-1"):
             try:

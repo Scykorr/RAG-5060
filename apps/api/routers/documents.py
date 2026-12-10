@@ -54,8 +54,8 @@ async def upload_document(
         raise HTTPException(status_code=413, detail=f"File exceeds {settings.upload_max_mb} MB")
     name = file.filename or "upload.bin"
     mime = file.content_type or "application/octet-stream"
-    if mime not in ALLOWED and not name.lower().endswith((".pdf", ".docx", ".txt")):
-        raise HTTPException(status_code=415, detail="Only PDF/DOCX/TXT")
+    if mime not in ALLOWED and not name.lower().endswith((".pdf", ".docx", ".txt", ".md")):
+        raise HTTPException(status_code=415, detail="Only PDF/DOCX/TXT/MD")
     doc, version, job = create_upload(
         db,
         tenant_id=user.tenant_id,
