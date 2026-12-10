@@ -1,4 +1,11 @@
-﻿## L-47 (2026-12-09) — fastagg 503 без Retry-After часто = overflow контекста
+﻿## L-48 (2026-12-10) — Qdrant wipe + ok metadata → ложный skip_already
+
+- После recreate volumes PG dump оставляет `embedding_status=ok`, Qdrant пуст → skip_already заканчивается за секунды с points=0.
+- Нужен `force_reembed` при `points < 0.95 * claimed_ok` (и empty/all-zero collection).
+- llama-server embedding: один input > `n_batch` (часто 512) → 500/503 даже при n_ctx=2048; truncate по `min(n_ctx, n_batch)`.
+- Health «embedding available» ≠ живой `/v1/embeddings` (WinError 10060 на узел).
+
+## L-47 (2026-12-09) — fastagg 503 без Retry-After часто = overflow контекста
 
 - llama-server ≥400 (в т.ч. «exceeds context» / «ответил 400») fastagg отдаёт как **503 без Retry-After**.
 - Слепой retry `1.5*2^n` бесполезен; нужен бюджет от live `context_length` (~6000/8192), ≤4 фрагмента, `num_predict≤1024`, `think:false`.

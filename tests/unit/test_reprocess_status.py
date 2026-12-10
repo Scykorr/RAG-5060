@@ -145,6 +145,52 @@ def test_legacy_validate_embedding_batch_still_rejects_zero():
     assert gate["ok"] is False
 
 
+def test_empty_collection_forces_reembed_not_skip():
+    """PG dump + wiped Qdrant: 0 points must not look 'healthy' for skip_already."""
+
+    from apps.api.services import reprocess as rp
+
+    with patch.object(
+        rp,
+        "collection_vector_stats",
+        return_value={"zero_ratio": None, "zeros": 0, "points": 0, "sampled": True},
+    ):
+        assert rp._collection_is_all_zero("chunks_missing") is True
+
+    with patch.object(
+        rp,
+        "collection_vector_stats",
+        return_value={"zero_ratio": 0.0, "zeros": 0, "points": 100, "sampled": True},
+    ):
+        assert rp._collection_is_all_zero("chunks_ok") is False
+
+    with patch.object(
+        rp,
+        "collection_vector_stats",
+        return_value={"zero_ratio": 1.0, "zeros": 32, "points": 32, "sampled": True},
+    ):
+        assert rp._collection_is_all_zero("chunks_all_zero") is True
+
+
+def test_undercounted_collection_points_detected():
+    from apps.api.services import reprocess as rp
+
+    client = MagicMock()
+    client.get_collection.return_value = MagicMock(points_count=93)
+    with patch("qdrant_client.QdrantClient", return_value=client):
+        with patch("apps.api.settings.get_settings", return_value=MagicMock(qdrant_url="http://qdrant:6333")):
+            assert rp._collection_points_count("chunks_x") == 93
+    # Missing collection → 0
+    client2 = MagicMock()
+    client2.get_collection.side_effect = Exception("not found")
+    with patch("qdrant_client.QdrantClient", return_value=client2):
+        with patch("apps.api.settings.get_settings", return_value=MagicMock(qdrant_url="http://qdrant:6333")):
+            assert rp._collection_points_count("missing") == 0
+    claimed_ok, coll_points = 9385, 93
+    force = coll_points < max(1, int(claimed_ok * 0.95))
+    assert force is True
+
+
 def test_qdrant_point_ids_unique_across_windows():
     """Windowed reprocess must not collide on chunk:0..window within one version."""
 

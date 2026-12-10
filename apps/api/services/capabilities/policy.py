@@ -169,11 +169,13 @@ def choose_policy(profile: dict[str, Any]) -> PolicyDecision:
     node_count = int(profile.get("node_count") or 1)
     total_vram = profile.get("total_vram_gb")
     parallelism = _parallelism(free_slots, node_count)
-    # Keep embed batches small: CPU llama.cpp embedding dies on oversized physical batches.
-    batch = 4 if emb_ok else 0
+    # Embed batches 16–32 (≤512 tok/text); generation concurrency stays 1 elsewhere.
+    batch = 16 if emb_ok else 0
     if isinstance(total_vram, (int, float)) and total_vram >= _THRESHOLDS["vram_heavy_gb"]:
-        batch = max(batch, 8)
-        reasons.append(f"total_vram_gb>={_THRESHOLDS['vram_heavy_gb']} → larger embed batches")
+        batch = 32
+        reasons.append(f"total_vram_gb>={_THRESHOLDS['vram_heavy_gb']} → embed batch 32")
+    elif emb_ok:
+        reasons.append("embedding available → embed batch 16 (CPU-safe floor)")
     if node_count >= _THRESHOLDS["nodes_heavy"]:
         reasons.append(f"node_count>={_THRESHOLDS['nodes_heavy']} → heavier mechanisms enabled")
         if strategy == "top_k" and ctx >= 4096:

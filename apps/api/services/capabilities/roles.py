@@ -58,6 +58,17 @@ def normalize_role(raw: dict[str, Any], *, logical: str) -> dict[str, Any]:
         max_input_tokens = int(max_input) if max_input is not None else None
     except (TypeError, ValueError):
         max_input_tokens = None
+    # llama-server rejects a single input larger than physical n_batch (often 512),
+    # even when n_ctx is higher — cap the advertised max_input accordingly.
+    n_batch_raw = raw.get("n_batch") or raw.get("max_batch")
+    try:
+        n_batch = int(n_batch_raw) if n_batch_raw is not None else None
+    except (TypeError, ValueError):
+        n_batch = None
+    if isinstance(n_batch, int) and n_batch > 0:
+        max_input_tokens = (
+            min(max_input_tokens, n_batch) if isinstance(max_input_tokens, int) and max_input_tokens > 0 else n_batch
+        )
     return {
         "logical": logical,
         "state": state,
@@ -71,6 +82,7 @@ def normalize_role(raw: dict[str, Any], *, logical: str) -> dict[str, Any]:
         "effective_ctx": raw.get("effective_ctx"),
         "max_input_tokens": max_input_tokens,
         "max_batch": raw.get("max_batch"),
+        "n_batch": n_batch,
         "detail": raw.get("detail"),
         "port": raw.get("port"),
         "replacing": bool(raw.get("replacing")),
@@ -86,6 +98,7 @@ def normalize_role(raw: dict[str, Any], *, logical: str) -> dict[str, Any]:
                 "dim",
                 "max_input_tokens",
                 "n_ctx",
+                "n_batch",
                 "n_ubatch",
                 "max_batch",
             )

@@ -20,7 +20,7 @@ import structlog
 from sqlalchemy.orm import Session
 
 from apps.api.db import SessionLocal
-from apps.api.models import Chunk, Document, DocumentVersion
+from apps.api.models import Chunk, Document, DocumentVersion, IngestionJob
 from apps.api.services.embeddings import embed_texts, embedding_status
 from apps.api.services.text_normalize import NORMALIZER_VERSION, normalize_document_text
 
@@ -368,9 +368,35 @@ def _reprocess_embeddings(db: Session, versions: list[DocumentVersion], job_id: 
     chunks_done = 0
     chunks_total = 0
 
+    # If PG metadata claims many "ok" vectors but Qdrant holds far fewer points
+    # (volume wipe / partial run), disable skip_already for the whole job.
+    claimed_ok = 0
+    for v0 in versions:
+        for c0 in db.query(Chunk).filter(Chunk.version_id == v0.id).yield_per(500):
+            meta0 = c0.metadata_json or {}
+            if meta0.get("embedding_status") != "ok":
+                continue
+            if meta0.get("embedding_model_id") not in {None, "", model_ref, str(model_ref)}:
+                continue
+            if meta0.get("target_collection") not in {None, "", new_coll}:
+                continue
+            claimed_ok += 1
+    coll_points = _collection_points_count(new_coll)
+    force_reembed = coll_points < max(1, int(claimed_ok * 0.95)) if claimed_ok else (
+        coll_points <= 0 or _collection_is_all_zero(new_coll)
+    )
+    if force_reembed:
+        log.info(
+            "reprocess_force_reembed",
+            collection=new_coll,
+            claimed_ok=claimed_ok,
+            coll_points=coll_points,
+        )
+        _set(detail=f"force_reembed collection={new_coll} claimed_ok={claimed_ok} points={coll_points}")
+
     done = 0
     request_errors: list[str] = []
-    window = 8
+    window = max(8, min(32, int(st.get("batch_size") or 16)))
     for v in versions:
         chunks = db.query(Chunk).filter(Chunk.version_id == v.id).order_by(Chunk.ordinal).all()
         chunks_total += len(chunks)
@@ -379,8 +405,7 @@ def _reprocess_embeddings(db: Session, versions: list[DocumentVersion], job_id: 
             _set(done=done, progress=int(100 * done / max(1, len(versions))))
             continue
         # Resume: skip docs already written to this model/collection in a prior pass.
-        # Do not skip "ok" metadata when the target collection is known to be all-zero
-        # (stale markers from older buggy runs) — force re-embed instead.
+        # Do not skip when collection is empty/all-zero OR under-covered vs PG "ok" claims.
         already = 0
         for c in chunks:
             meta = dict(c.metadata_json or {})
@@ -388,7 +413,12 @@ def _reprocess_embeddings(db: Session, versions: list[DocumentVersion], job_id: 
             same_coll = meta.get("target_collection") in {None, new_coll, ""}
             if meta.get("embedding_status") == "ok" and same_model and meta.get("reprocessed_at") and same_coll:
                 already += 1
-        if already == len(chunks) and already > 0 and not _collection_is_all_zero(new_coll):
+        if (
+            already == len(chunks)
+            and already > 0
+            and not force_reembed
+            and not _collection_is_all_zero(new_coll)
+        ):
             for c in chunks:
                 meta = dict(c.metadata_json or {})
                 if meta.get("target_collection") != new_coll:
@@ -461,6 +491,16 @@ def _reprocess_embeddings(db: Session, versions: list[DocumentVersion], job_id: 
         if doc_ok:
             v.status = "ready"
             v.indexed_chunk_count = doc_n or len(chunks)
+            db.query(IngestionJob).filter(IngestionJob.version_id == v.id).update(
+                {
+                    "stage": "ready",
+                    "progress": 100,
+                    "finished_at": datetime.now(timezone.utc),
+                    "safe_error": None,
+                    "error_code": None,
+                },
+                synchronize_session=False,
+            )
         else:
             v.status = "embedding_pending"
         db.commit()
@@ -587,13 +627,34 @@ def _reprocess_embeddings(db: Session, versions: list[DocumentVersion], job_id: 
     )
 
 
+def _collection_points_count(collection: str) -> int:
+    """Cheap points_count from Qdrant collection info (0 if missing)."""
+
+    try:
+        from qdrant_client import QdrantClient
+
+        from apps.api.settings import get_settings
+
+        client = QdrantClient(url=get_settings().qdrant_url, timeout=30)
+        info = client.get_collection(collection)
+        return int(getattr(info, "points_count", 0) or 0)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
 def _collection_is_all_zero(collection: str) -> bool:
-    """Fast guard for skip_already: sample up to 32 points; True if all invalid/zero."""
+    """Fast guard for skip_already: True → must re-embed (all-zero OR empty/missing).
+
+    Empty collection matters after Qdrant volume recreate while PG metadata still says
+    embedding_status=ok — otherwise skip_already finishes in seconds with points=0.
+    """
 
     stats = collection_vector_stats(collection, sample=32)
     ratio = stats.get("zero_ratio")
     points = int(stats.get("points") or 0)
-    return points > 0 and ratio is not None and ratio >= 0.99
+    if points <= 0:
+        return True
+    return ratio is not None and ratio >= 0.99
 
 
 def collection_vector_stats(collection: str, *, sample: int | None = None) -> dict[str, Any]:

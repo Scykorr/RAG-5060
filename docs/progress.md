@@ -1,4 +1,10 @@
-﻿## 2026-12-09 — 0.4.1 fix3 step 1 (token budget / 503 semantics)
+﻿## 2026-12-10 — 0.4.1 fix3 step 2 (Qdrant refill / skip_already / n_batch)
+
+- Причина пустого Qdrant: wipe томов + PG dump с ok-метаданными; фикс force_reembed + empty/all-zero guard.
+- Embedding input cap по `n_batch` (512); empty-pass → **9385** points, `zero_vectors=0`, `switched=true`, jobs pending→0.
+- Чат факт **200**. Артефакты `artifacts/20261209-041-fix3-step2/`. Live не трогали. **Стоп push/tag.**
+
+## 2026-12-09 — 0.4.1 fix3 step 1 (token budget / 503 semantics)
 
 - Fastagg **1.1.7**, `context_length=8192`; heavy generate → 503 `llama-server ответил 400` (overflow); light → 200.
 - Бюджет от live ctx (~6000/8192), ≤4×≤1000 tok, `num_predict≤1024`, `think:false`, gen sem=1; 429/503+Retry-After vs overflow/health.

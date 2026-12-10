@@ -42,14 +42,28 @@ def embedding_input_limit(*, margin: float = 0.05) -> dict[str, Any]:
         tokens_i = _DEFAULT_MAX_INPUT_TOKENS
     if tokens_i <= 0:
         tokens_i = _DEFAULT_MAX_INPUT_TOKENS
+    # Physical batch from role health (n_batch) wins over n_ctx-derived caps.
+    n_batch = profile.get("embedding_n_batch") or probe.get("n_batch")
+    try:
+        n_batch_i = int(n_batch) if n_batch is not None else None
+    except (TypeError, ValueError):
+        n_batch_i = None
+    source = "profile" if profile.get("embedding_max_input_tokens") else "default_512"
+    if isinstance(n_batch_i, int) and n_batch_i > 0 and tokens_i > n_batch_i:
+        tokens_i = n_batch_i
+        source = "n_batch_cap"
+    # Hard ceiling: never send >512 tok unless role explicitly allows a higher n_batch.
+    if not (isinstance(n_batch_i, int) and n_batch_i > _DEFAULT_MAX_INPUT_TOKENS):
+        tokens_i = min(tokens_i, _DEFAULT_MAX_INPUT_TOKENS)
     safe_tokens = max(64, int(tokens_i * (1.0 - margin)))
     max_chars = max(200, int(safe_tokens * _CHARS_PER_TOKEN_RU))
     return {
         "max_input_tokens": tokens_i,
         "safe_tokens": safe_tokens,
         "max_input_chars": max_chars,
-        "source": "profile" if profile.get("embedding_max_input_tokens") else "default_512",
+        "source": source,
         "margin": margin,
+        "n_batch": n_batch_i,
     }
 
 
@@ -62,12 +76,15 @@ def embedding_status() -> dict[str, Any]:
     if not available and str(profile.get("embedding_status") or "").lower() in {"up", "available", "ready"}:
         available = False
     lim = embedding_input_limit()
+    # Aggregator guidance: batches 16–32 texts ≤512 tok; 1–2 threads (MVP: single client loop).
+    raw_batch = int(policy.get("index_batch_size") or 16)
+    batch_size = max(16, min(32, raw_batch)) if available else 0
     return {
         "available": available,
         "model_ref": profile.get("embedding_model_ref") or probe.get("model_ref"),
         "dim": profile.get("embedding_dim") or probe.get("dim"),
         "allow_dense_index": bool(policy.get("allow_dense_index")) or available,
-        "batch_size": 1,
+        "batch_size": batch_size,
         "max_input_chars": lim["max_input_chars"],
         "max_input_tokens": lim["max_input_tokens"],
         "limit_source": lim["source"],
@@ -208,8 +225,33 @@ def _embed_batch_with_retry(
                 return out, None
             cur = [_truncate(cur[0], max(200, max_chars // 2))]
             continue
-        # Loading / connection flaps
-        if r.status_code in {503, 502, 429} or "Loading model" in detail_s:
+        # 429 → wait Retry-After; 503 with Retry-After → restart wait; else no blind retry.
+        if r.status_code == 429:
+            ra = None
+            try:
+                ra = r.headers.get("Retry-After") or r.headers.get("retry-after")
+            except Exception:  # noqa: BLE001
+                ra = None
+            wait = float(ra) if ra is not None else min(10.0, 1.2 * (2**attempt))
+            time.sleep(min(30.0, max(0.5, wait)))
+            continue
+        if r.status_code == 503:
+            ra = None
+            try:
+                ra = r.headers.get("Retry-After") or r.headers.get("retry-after")
+            except Exception:  # noqa: BLE001
+                ra = None
+            if ra is not None:
+                time.sleep(min(30.0, max(0.5, float(ra))))
+                continue
+            # Embedding node down — fail fast (caller / reprocess reports failed).
+            if "узел роли embedding" in detail_s.lower() or "embedding" in detail_s.lower():
+                return [], last_err
+            if "Loading model" in detail_s:
+                time.sleep(min(10.0, 1.2 * (2**attempt)))
+                continue
+            return [], last_err
+        if r.status_code == 502 or "Loading model" in detail_s:
             time.sleep(min(10.0, 1.2 * (2**attempt)))
             continue
         return [], last_err
