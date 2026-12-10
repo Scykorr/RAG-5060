@@ -1,6 +1,7 @@
 ﻿# Changelog
 
 ## 0.4.1 — не выпущено
+- fix3 step3: live факт-чат/цитаты/top-5/OOC, Q-02 judge control (partial), Q-03 graph A/B без ухудшения фактов, UI-05 quality run start, UI-03 overview nodes>0; SUMMARY статусов 0.4.1.
 - fix3 step2: force_reembed при undercount/empty Qdrant; embed batch 16–32; truncate по `n_batch`≤512; sync ingestion_jobs→ready; test2 refill 9385 points switched.
 - fix3 step1: бюджет промпта от live `context_length` (~6000/8192), ≤4 фрагмента, `num_predict≤1024`, `think:false`, gen semaphore=1; 429/`Retry-After`, 503 restart vs context_overflow (честный текст); unit coverage.
 - fix2: при 503 LLM — повтор с паузой и сообщение «модель кластера перезапускается» (рестарт модели на кластере fastagg); уточнено в fix3 для overflow.

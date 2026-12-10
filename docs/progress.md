@@ -1,4 +1,10 @@
-﻿## 2026-12-10 — 0.4.1 fix3 step 2 (Qdrant refill / skip_already / n_batch)
+﻿## 2026-12-10 — 0.4.1 fix3 step 3 (live Q metrics + SUMMARY)
+
+- Факт-чат/classic/OOC на test2 **200**; `retrieved` top‑4 + цитаты; budget ok. Артефакты `artifacts/20261209-041-fix3-step3/`.
+- Q-02 judge control: **partial** (wrong ok; correct/empty/partial нестабильны). Q-03 A/B факты: без ухудшения. UI-05 run start→running. UI-03 overview **nodes=18**.
+- SUMMARY: `_prompts_0.4.1_fix3/reports/SUMMARY.md`. Live не трогали. **Стоп push/tag.**
+
+## 2026-12-10 — 0.4.1 fix3 step 2 (Qdrant refill / skip_already / n_batch)
 
 - Причина пустого Qdrant: wipe томов + PG dump с ok-метаданными; фикс force_reembed + empty/all-zero guard.
 - Embedding input cap по `n_batch` (512); empty-pass → **9385** points, `zero_vectors=0`, `switched=true`, jobs pending→0.

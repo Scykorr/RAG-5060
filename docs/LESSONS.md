@@ -1,4 +1,11 @@
-﻿## L-48 (2026-12-10) — Qdrant wipe + ok metadata → ложный skip_already
+﻿## L-49 (2026-12-10) — Judge JSON и пустой ответ на Qwen3
+
+- Даже с `think:false` судья иногда отдаёт текст ответа / «1.0. …» вместо JSON → `judge_status=fallback` (unparseable).
+- Пустой `answer=""` не проходит `is_honest_refusal` (нет фраз «не найдено…») → LLM может выставить `correct` ошибочно.
+- На факт-вопросах `graph_assist_enabled=1` всё равно даёт `graph_guard=disabled_global`, если нет graph-intent — A/B смотреть по метрикам ответа, не только по guard-строке.
+- Eval «Что утверждается во фрагменте?» плохо демонстрирует цитаты; для приёмки нужен classic fact sample.
+
+## L-48 (2026-12-10) — Qdrant wipe + ok metadata → ложный skip_already
 
 - После recreate volumes PG dump оставляет `embedding_status=ok`, Qdrant пуст → skip_already заканчивается за секунды с points=0.
 - Нужен `force_reembed` при `points < 0.95 * claimed_ok` (и empty/all-zero collection).
