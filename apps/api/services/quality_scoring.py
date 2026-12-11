@@ -219,6 +219,146 @@ def embedding_cosine(a: str, b: str) -> float | None:
         return None
 
 
+def _judge_key_facts(text: str) -> list[str]:
+    """Numbers + distinctive stems from gold/answer (shared stem with answer_guard)."""
+    from apps.api.services.answer_guard import is_question_meta_token
+    from apps.api.services.text_entities import stem_ru
+
+    facts: list[str] = []
+    seen: set[str] = set()
+    for m in re.finditer(r"\b\d+(?:[.,]\d+)?\b", text or ""):
+        n = m.group(0).replace(",", ".")
+        if n not in seen:
+            seen.add(n)
+            facts.append(n)
+    for t in re.findall(r"[\wа-яё]{4,}", norm_ru(text or ""), flags=re.UNICODE):
+        if is_question_meta_token(t):
+            continue
+        st = stem_ru(t)
+        if len(st) < 3 or st in seen:
+            continue
+        seen.add(st)
+        facts.append(st)
+    return facts[:24]
+
+
+def _fact_in_text(fact: str, blob: str, blob_stems: set[str]) -> bool:
+    from apps.api.services.text_entities import stem_ru
+
+    f = norm_ru(fact)
+    if not f:
+        return True
+    if f in blob:
+        return True
+    digits = re.sub(r"\D", "", f)
+    if digits and len(digits) >= 2 and digits in re.sub(r"\D", "", blob):
+        return True
+    st = stem_ru(f)
+    if st in blob_stems or st in blob:
+        return True
+    return any(st in tok or tok.startswith(st) for tok in blob_stems if len(tok) >= 3)
+
+
+def judge_precheck(
+    *,
+    answer: str,
+    golds: list[Any],
+    completeness_min: float | None = None,
+) -> dict[str, Any]:
+    """Deterministic ceilings / forced verdicts before LLM judge.
+
+    Returns keys: ceiling (correct|partial|incorrect), force (optional label),
+    reason, missing, gold_facts, hit_ratio, decided_by candidate.
+    """
+    try:
+        from apps.api.settings import get_settings
+
+        cfg_min = float(get_settings().judge_gold_completeness_min)
+    except Exception:  # noqa: BLE001
+        cfg_min = 0.67
+    thr = float(completeness_min if completeness_min is not None else cfg_min)
+
+    a = (answer or "").strip()
+    golds_txt = gold_texts(golds)
+    # Empty / refusal when gold exists → incorrect (not honest_refusal score path for controls)
+    if not a or not re.search(r"[\wа-яё]", a, flags=re.I):
+        return {
+            "ceiling": "incorrect",
+            "force": "incorrect",
+            "reason": "empty_or_refusal",
+            "missing": golds_txt[:3],
+            "hit_ratio": 0.0,
+            "gold_facts": [],
+        }
+    if is_honest_refusal(a) or is_formulation_failure(a):
+        if golds_txt:
+            return {
+                "ceiling": "incorrect",
+                "force": "incorrect",
+                "reason": "empty_or_refusal",
+                "missing": golds_txt[:3],
+                "hit_ratio": 0.0,
+                "gold_facts": [],
+            }
+        return {
+            "ceiling": "correct",
+            "force": None,
+            "reason": "refusal_without_gold",
+            "missing": [],
+            "hit_ratio": 1.0,
+            "gold_facts": [],
+        }
+
+    gold_blob = " ".join(golds_txt)
+    gold_facts = _judge_key_facts(gold_blob)
+    ans_norm = norm_ru(a)
+    ans_stems = set(_judge_key_facts(a))
+    hits = [f for f in gold_facts if _fact_in_text(f, ans_norm, ans_stems)]
+    missing = [f for f in gold_facts if f not in hits]
+    hit_ratio = (len(hits) / len(gold_facts)) if gold_facts else 1.0
+
+    # Contradicting numbers: gold digit not in answer, but answer has another digit of similar role
+    gold_nums = {f for f in gold_facts if re.fullmatch(r"\d+(?:\.\d+)?", f)}
+    ans_nums = {f for f in _judge_key_facts(a) if re.fullmatch(r"\d+(?:\.\d+)?", f)}
+    if gold_nums and ans_nums and not (gold_nums & ans_nums):
+        # Answer invented a different number set
+        return {
+            "ceiling": "incorrect",
+            "force": "incorrect",
+            "reason": "contradicting_number",
+            "missing": sorted(gold_nums),
+            "hit_ratio": hit_ratio,
+            "gold_facts": gold_facts,
+        }
+
+    if hit_ratio <= 0.0 and gold_facts:
+        return {
+            "ceiling": "incorrect",
+            "force": "incorrect",
+            "reason": "no_gold_facts",
+            "missing": missing[:8],
+            "hit_ratio": hit_ratio,
+            "gold_facts": gold_facts,
+        }
+    if hit_ratio < thr:
+        return {
+            "ceiling": "partial",
+            "force": None,
+            "reason": "incomplete_vs_gold",
+            "missing": missing[:8],
+            "hit_ratio": hit_ratio,
+            "gold_facts": gold_facts,
+        }
+    return {
+        "ceiling": "correct",
+        "force": None,
+        "reason": "precheck_pass",
+        "missing": missing[:8],
+        "hit_ratio": hit_ratio,
+        "gold_facts": gold_facts,
+    }
+
+
 def llm_judge(
     *,
     question: str,
@@ -228,38 +368,52 @@ def llm_judge(
     model: str | None = None,
 ) -> dict[str, Any]:
     """
-    Returns {label, score, raw, supported, judge_status, judge_reason}.
+    Returns {label, score, raw, supported, judge_status, judge_reason, decided_by}.
     judge_status: ok | fallback | error
     """
-    from apps.api.services.judge_parse import extract_json_object, normalize_judge_obj
+    from apps.api.services.judge_parse import (
+        cap_label,
+        extract_json_object,
+        normalize_judge_obj,
+        validate_judge_schema,
+    )
 
-    if is_honest_refusal(answer):
+    pre = judge_precheck(answer=answer, golds=golds)
+    if pre.get("force"):
+        label = str(pre["force"])
         return {
-            "label": "honest_refusal",
-            "score": None,
+            "label": label,
+            "score": {"correct": 1.0, "partial": 0.5, "incorrect": 0.0}[label],
             "raw": "",
-            "supported": True,
+            "supported": label != "incorrect",
             "judge_status": "ok",
-            "judge_reason": None,
+            "judge_reason": pre.get("reason"),
+            "decided_by": "rule",
+            "missing": pre.get("missing") or [],
+            "attempts": 0,
+            "ceiling": pre.get("ceiling"),
+            "hit_ratio": pre.get("hit_ratio"),
         }
+
     gold_blob = "\n".join(f"- {t}" for t in gold_texts(golds)[:3])
-    src_blob = "\n".join((sources or [])[:4])[:2500]
+    src_blob = "\n".join((sources or [])[:4])[:1800]
+    ans_trim = (answer or "")[:900]
+    # Rubric kept short for ctx 2048.
     base_prompt = (
-        "Ты локальный судья качества RAG. Оцени ответ модели по шкале:\n"
-        "correct=1.0 (смысл совпадает с эталоном и опирается на источники),\n"
-        "partial=0.5 (частично верно), incorrect=0.0 (неверно или выдумка).\n"
-        "Верни ТОЛЬКО один JSON-объект без markdown и без рассуждений:\n"
-        '{"label":"correct|partial|incorrect","supported":true|false,"reason":"кратко"}.\n\n'
-        f"Вопрос: {question}\n"
-        f"Эталон:\n{gold_blob}\n"
-        f"Ответ модели:\n{(answer or '')[:1200]}\n"
+        "Судья RAG. Рубрика: correct=все ключевые факты эталона без противоречий; "
+        "partial=часть фактов; incorrect=нет фактов/противоречие/выдумка/пустой.\n"
+        "Только JSON без markdown и без рассуждений:\n"
+        '{"label":"correct|partial|incorrect","supported":true|false,'
+        '"missing":[],"reason":"кратко"}\n'
+        f"Вопрос: {question}\nЭталон:\n{gold_blob}\nОтвет:\n{ans_trim}\n"
         f"Фрагменты:\n{src_blob}"
     )
     strict_prompt = (
-        base_prompt
-        + "\n\nПОВТОР: выведи только JSON одной строкой. Пример: "
-        '{"label":"partial","supported":true,"reason":"неполное совпадение"}.'
+        "Только одна JSON-строка:\n"
+        '{"label":"partial","supported":true,"missing":[],"reason":"x"}\n'
+        f"Q:{question}\nGold:{gold_blob}\nA:{ans_trim}"
     )
+    ceiling = str(pre.get("ceiling") or "correct")
     try:
         from apps.api.services.llm_adapter import generate_rag
 
@@ -268,33 +422,44 @@ def llm_judge(
             raw = generate_rag(question=prompt, numbered_sources=[], model=model, think=False)
             text = (raw.get("text") or "") if isinstance(raw, dict) else str(raw or "")
             last_raw = text
-            obj = extract_json_object(text)
+            obj = validate_judge_schema(extract_json_object(text))
             if obj:
                 norm = normalize_judge_obj(obj)
+                capped = cap_label(norm["label"], ceiling)
+                norm["label"] = capped
+                norm["score"] = {"correct": 1.0, "partial": 0.5, "incorrect": 0.0}[capped]
                 return {
                     **norm,
                     "raw": text[:600],
                     "judge_status": "ok",
                     "judge_reason": None,
+                    "decided_by": "llm",
                     "attempts": attempt + 1,
+                    "ceiling": ceiling,
+                    "hit_ratio": pre.get("hit_ratio"),
+                    "missing": norm.get("missing") or pre.get("missing") or [],
                 }
         return {
             "label": "error",
-            "score": 0.0,
+            "score": None,
             "raw": last_raw[:600],
             "supported": False,
             "judge_status": "fallback",
             "judge_reason": "unparseable_json",
+            "decided_by": "fallback",
             "attempts": 2,
+            "ceiling": ceiling,
         }
     except Exception as exc:  # noqa: BLE001
         return {
             "label": "error",
-            "score": 0.0,
+            "score": None,
             "raw": str(exc)[:200],
             "supported": False,
             "judge_status": "fallback",
             "judge_reason": type(exc).__name__,
+            "decided_by": "fallback",
+            "ceiling": ceiling,
         }
 
 
@@ -401,8 +566,28 @@ def aggregate_run(results: list[dict[str, Any]]) -> dict[str, Any]:
     hit5 = [float((r.get("retrieval") or {}).get("hit@5") or 0.0) for r in results]
     hit10 = [float((r.get("retrieval") or {}).get("hit@10") or 0.0) for r in results]
     doc5 = [float((r.get("retrieval") or {}).get("doc_hit@5") or 0.0) for r in results]
-    judge_ok = sum(1 for r in results if (r.get("judge") or {}).get("label") == "correct")
-    judge_part = sum(1 for r in results if (r.get("judge") or {}).get("label") == "partial")
+    def _j(r: dict[str, Any]) -> dict[str, Any]:
+        return r.get("judge") or {}
+
+    unparseable = sum(
+        1
+        for r in results
+        if (_j(r).get("judge_reason") == "unparseable_json")
+        or (
+            _j(r).get("label") == "error"
+            and (_j(r).get("judge_status") == "fallback")
+            and (_j(r).get("judge_reason") == "unparseable_json")
+        )
+    )
+    judged = [
+        r
+        for r in results
+        if _j(r).get("label") in {"correct", "partial", "incorrect"}
+        and _j(r).get("judge_reason") != "unparseable_json"
+    ]
+    denom = max(1, len(judged))
+    judge_ok = sum(1 for r in judged if _j(r).get("label") == "correct")
+    judge_part = sum(1 for r in judged if _j(r).get("label") == "partial")
     return {
         "quality_score": sum(qs) / n,
         "hits": sum(1 for x in qs if x >= 0.5),
@@ -415,6 +600,8 @@ def aggregate_run(results: list[dict[str, Any]]) -> dict[str, Any]:
             "mean_doc_hit@5": sum(doc5) / n,
             "judge_correct": judge_ok,
             "judge_partial": judge_part,
-            "judge_agreement_proxy": (judge_ok + 0.5 * judge_part) / n,
+            "judge_unparseable": unparseable,
+            "judge_scored": len(judged),
+            "judge_agreement_proxy": (judge_ok + 0.5 * judge_part) / denom,
         },
     }

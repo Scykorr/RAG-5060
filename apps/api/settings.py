@@ -57,6 +57,11 @@ class Settings(BaseSettings):
     selfcheck_overview_skip_question_cover: bool = Field(
         default=True, validation_alias="SELFCHECK_OVERVIEW_SKIP_QUESTION_COVER"
     )
+    # Judge Q-02: fraction of gold key facts required for «correct» ceiling.
+    # Principle: ≥2/3 of distinctive gold stems/numbers must appear in the answer.
+    judge_gold_completeness_min: float = Field(
+        default=0.67, validation_alias="JUDGE_GOLD_COMPLETENESS_MIN"
+    )
 
     @property
     def database_url_sync(self) -> str:
