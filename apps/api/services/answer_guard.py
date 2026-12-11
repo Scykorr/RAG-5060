@@ -852,6 +852,26 @@ def content_stems(text: str) -> list[str]:
     return _content_stems(text)
 
 
+def _stem_hits_in_text(keys: list[str], text: str) -> tuple[list[str], list[str]]:
+    """Return (hits, missing) for distinctive stems against normalized text."""
+
+    blob = _norm(text or "")
+    blob_stems = set(_content_stems(blob)) | set(
+        re.findall(r"[\wа-яё0-9]{4,}", blob, flags=re.UNICODE)
+    )
+    hits: list[str] = []
+    missing: list[str] = []
+    for k in keys:
+        if k in blob or k in blob_stems or any(k in b for b in blob.split()):
+            hits.append(k)
+            continue
+        if any(k in tok or tok.startswith(k) for tok in blob_stems if len(tok) >= 4):
+            hits.append(k)
+            continue
+        missing.append(k)
+    return hits, missing
+
+
 def evidence_sufficient(
     question: str,
     sources: list[str] | None = None,
@@ -873,21 +893,12 @@ def evidence_sufficient(
     if chunks:
         for ch in chunks:
             bodies.append(getattr(ch, "text", None) or "")
-    blob = _norm(" ".join(bodies))
     keys = question_content_stems(question)
     if not keys:
         # No distinctive terms → do not hard-block (catalog/overview handled elsewhere)
         return {"ok": True, "cover": 1.0, "missing": [], "keys": []}
-    blob_stems = set(_content_stems(blob)) | set(re.findall(r"[\wа-яё0-9]{4,}", blob, flags=re.UNICODE))
-    missing = [k for k in keys if k not in blob and k not in blob_stems and not any(k in b for b in blob.split())]
-    # Also accept if stem is substring of a source token
-    still_missing = []
-    for k in missing:
-        if any(k in tok or tok.startswith(k) for tok in blob_stems if len(tok) >= 4):
-            continue
-        still_missing.append(k)
-    hit = len(keys) - len(still_missing)
-    cover = hit / max(1, len(keys))
+    hits, still_missing = _stem_hits_in_text(keys, " ".join(bodies))
+    cover = len(hits) / max(1, len(keys))
     ok = cover >= float(min_key_cover)
     return {
         "ok": ok,
@@ -895,6 +906,61 @@ def evidence_sufficient(
         "missing": still_missing,
         "keys": keys,
         "min_key_cover": float(min_key_cover),
+    }
+
+
+def excerpt_relevant_to_question(
+    question: str,
+    excerpt: str,
+    *,
+    min_stem_cover: float | None = None,
+    min_stem_hits: int | None = None,
+) -> dict[str, Any]:
+    """Stricter gate for honest_extractive: the *chosen* excerpt must match the question.
+
+    Principle: a single shared word in an otherwise unrelated paragraph is not enough.
+    Require majority stem cover (≥2/3 by default) and ≥2 hits when the question has
+    ≥2 distinctive stems. Thresholds live in settings (not corpus-tuned).
+    """
+
+    try:
+        from apps.api.settings import get_settings
+
+        cfg = get_settings()
+        cover_thr = float(
+            min_stem_cover if min_stem_cover is not None else cfg.extractive_min_stem_cover
+        )
+        hits_thr = int(
+            min_stem_hits if min_stem_hits is not None else cfg.extractive_min_stem_hits
+        )
+    except Exception:  # noqa: BLE001
+        cover_thr = float(min_stem_cover if min_stem_cover is not None else 0.67)
+        hits_thr = int(min_stem_hits if min_stem_hits is not None else 2)
+
+    keys = question_content_stems(question)
+    if not keys:
+        return {
+            "ok": True,
+            "cover": 1.0,
+            "hits": 0,
+            "missing": [],
+            "keys": [],
+            "min_stem_cover": cover_thr,
+            "min_stem_hits": hits_thr,
+        }
+    hits, missing = _stem_hits_in_text(keys, excerpt)
+    cover = len(hits) / max(1, len(keys))
+    need_hits = min(hits_thr, len(keys))
+    ok = cover >= cover_thr and len(hits) >= need_hits
+    return {
+        "ok": ok,
+        "cover": cover,
+        "hits": len(hits),
+        "hit_stems": hits,
+        "missing": missing,
+        "keys": keys,
+        "min_stem_cover": cover_thr,
+        "min_stem_hits": need_hits,
     }
 
 
@@ -975,25 +1041,13 @@ def honest_extractive(
                     sc += 0.45
             if 40 <= len(s) <= 320:
                 sc += 0.05
+            # Prefer sentences that actually cover question stems (not one weak hit)
+            rel = excerpt_relevant_to_question(q, s) if q else {"ok": True, "cover": 1.0}
+            if rel.get("ok"):
+                sc += 0.35 + 0.2 * float(rel.get("cover") or 0.0)
             if sc > best_score:
                 best_score = sc
                 best = s
-    # If nothing lexical matched the query name, cut a window around the token
-    if q_tokens and best_score < 0.45:
-        for cand in candidates:
-            sn = _norm(cand)
-            for t in q_tokens:
-                if t not in sn:
-                    continue
-                for s in split_sentences(cand) or [cand]:
-                    if t in _norm(s) and len(s) >= 24:
-                        best = s
-                        best_score = 0.9
-                        break
-                if best_score >= 0.9:
-                    break
-            if best_score >= 0.9:
-                break
     # Multi-name compares («Онегин и Печорин»): stitch one grounded sentence per name
     if len(q_tokens) >= 2:
         parts: list[str] = []
@@ -1014,10 +1068,16 @@ def honest_extractive(
                     parts.append(frag)
         if len(parts) >= 2:
             joined = " ".join(parts)[:520].rstrip()
+            # Joined multi-name excerpt must still cover the question stems.
+            if not excerpt_relevant_to_question(q, joined).get("ok"):
+                return "не найдено в документах"
             return f"не удалось сформулировать; фрагмент источника: {joined} [1]"
 
     snippet = clean_answer_text(best[:420].rstrip())
     if len(snippet) < 30:
+        return "не найдено в документах"
+    # Final relevance gate: refuse weak one-token traps (e.g. «свет» in unrelated prose).
+    if q and not excerpt_relevant_to_question(q, snippet).get("ok"):
         return "не найдено в документах"
     return f"не удалось сформулировать; фрагмент источника: {snippet} [1]"
 

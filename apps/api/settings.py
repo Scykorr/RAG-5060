@@ -62,6 +62,15 @@ class Settings(BaseSettings):
     judge_gold_completeness_min: float = Field(
         default=0.67, validation_alias="JUDGE_GOLD_COMPLETENESS_MIN"
     )
+    # Honest extractive: selected excerpt must cover question stems (not one weak hit).
+    # Principle: majority of distinctive stems (≥2/3) and ≥2 hits when the question
+    # has ≥2 content stems — otherwise return clean not_found, never a random quote.
+    extractive_min_stem_cover: float = Field(
+        default=0.67, validation_alias="EXTRACTIVE_MIN_STEM_COVER"
+    )
+    extractive_min_stem_hits: int = Field(
+        default=2, validation_alias="EXTRACTIVE_MIN_STEM_HITS"
+    )
 
     @property
     def database_url_sync(self) -> str:

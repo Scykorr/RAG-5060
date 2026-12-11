@@ -1200,8 +1200,14 @@ def chat(
                 if not evidence_ok:
                     quality_meta["generation_path"] = "not_found"
                     return "не найдено в документах"
+                fb = honest_extractive(numbered, chunks=packed_chunks, question=body.question)
+                # honest_extractive may still refuse when the best excerpt is a weak
+                # one-token match; treat that as clean not_found, not extractive.
+                if not fb or "не найдено" in (fb or "").lower():
+                    quality_meta["generation_path"] = "not_found"
+                    return "не найдено в документах"
                 quality_meta["generation_path"] = "honest_extractive"
-                return honest_extractive(numbered, chunks=packed_chunks, question=body.question)
+                return fb
 
             def _gen_checked(prompt: str, sources: list[str] | None = None, question: str | None = None) -> str:
                 nonlocal model
