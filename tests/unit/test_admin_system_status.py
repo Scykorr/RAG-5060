@@ -16,9 +16,8 @@ from apps.api.settings import get_settings
 
 
 @pytest.fixture
-def client(stub_api_lifespan):
-    with TestClient(app) as test_client:
-        yield test_client
+def client(stub_api_lifespan, session_client):
+    yield session_client
     app.dependency_overrides.clear()
     get_settings.cache_clear()
 

@@ -311,16 +311,17 @@ def test_generation_semaphore_serializes():
         patch.object(llm_adapter, "resolve_context_length", return_value=(8192, "probe")),
         patch.object(llm_adapter.httpx, "Client", side_effect=make_client),
     ):
-        t1 = threading.Thread(target=lambda: run_gen("a"))
+        t1 = threading.Thread(target=lambda: run_gen("a"), name="gen-sem-a", daemon=True)
         t1.start()
         assert a_started.wait(timeout=5)
-        t2 = threading.Thread(target=lambda: run_gen("b"))
+        t2 = threading.Thread(target=lambda: run_gen("b"), name="gen-sem-b", daemon=True)
         t2.start()
         time.sleep(0.15)  # b should be blocked on _GEN_SEM
         assert order == ["a:start"]
         release_a.set()
         t1.join(timeout=5)
         t2.join(timeout=5)
+        assert not t1.is_alive() and not t2.is_alive()
     assert order == ["a:start", "a:end", "b:start", "b:end"]
 
 

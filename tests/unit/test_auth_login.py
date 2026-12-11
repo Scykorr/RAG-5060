@@ -14,9 +14,8 @@ from apps.api.models import TenantMembership, User
 
 
 @pytest.fixture
-def client(stub_api_lifespan):
-    with TestClient(app) as test_client:
-        yield test_client
+def client(stub_api_lifespan, session_client):
+    yield session_client
     app.dependency_overrides.clear()
 
 

@@ -5,7 +5,7 @@ from apps.api.main import app
 
 
 @pytest.fixture
-def client(stub_api_lifespan, monkeypatch):
+def client(stub_api_lifespan, session_client, monkeypatch):
     monkeypatch.setattr(
         "apps.api.services.capabilities.discover.resolve_llm_backend_status",
         lambda timeout=2.0: {
@@ -16,8 +16,7 @@ def client(stub_api_lifespan, monkeypatch):
             "fastagg_url": "http://127.0.0.1:11435",
         },
     )
-    with TestClient(app) as test_client:
-        yield test_client
+    yield session_client
 
 
 def test_health(client: TestClient, monkeypatch):

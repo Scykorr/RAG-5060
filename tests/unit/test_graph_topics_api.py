@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from fastapi.testclient import TestClient
-
 from apps.api.auth import AuthUser, get_current_user
 from apps.api.db import get_db
 from apps.api.main import app
@@ -32,8 +30,71 @@ def _build_payload():
     )
 
 
-def test_level_endpoints_etag_depth_types_and_rebuild(tmp_path, monkeypatch, stub_api_lifespan):
+def test_level_endpoints_etag_depth_types_and_rebuild(tmp_path, monkeypatch, stub_api_lifespan, client):
     monkeypatch.setattr(gcache, "data_root", lambda: tmp_path)
+    # Rebuild must not wait on live fastagg/embedding probes (tens of seconds).
+    monkeypatch.setattr(
+        "apps.api.services.capabilities.runtime.get_capabilities_snapshot",
+        lambda refresh_if_stale_sec=0: {
+            "profile": {
+                "reachable": True,
+                "llm_available": False,
+                "embedding_available": False,
+                # Non-empty ref stops live_llm_model_ref from falling through to probe.llm_status().
+                "llm_model_ref": "unit-test-model",
+            },
+            "policy": {},
+            "roles": {"llm": {"model_ref": "unit-test-model"}},
+        },
+    )
+    monkeypatch.setattr(
+        "apps.api.services.live_model.live_llm_model_ref",
+        lambda fallback=None: "unit-test-model",
+    )
+    # Imported by name inside graph_topics / quality — patch the bound symbols too.
+    monkeypatch.setattr(
+        "apps.api.services.graph_topics.live_llm_model_ref",
+        lambda fallback=None: "unit-test-model",
+    )
+    monkeypatch.setattr(
+        "apps.api.services.capabilities.discover.resolve_llm_backend_status",
+        lambda timeout=2.0: {
+            "llm_backend": "fastagg",
+            "warnings": [],
+            "ollama_profile_active": False,
+        },
+    )
+    # Hard-stop network probes (rebuild → live_llm → capabilities refresh → probe_*).
+    monkeypatch.setattr(
+        "apps.api.services.capabilities.probe.probe_llm",
+        lambda profile, timeout=60.0: {
+            "available": False,
+            "model_ref": "unit-test-model",
+            "adapter_id": None,
+            "effective_ctx": None,
+        },
+    )
+    monkeypatch.setattr(
+        "apps.api.services.capabilities.probe.probe_embedding",
+        lambda profile, timeout=60.0: {"available": False, "dim": None},
+    )
+    monkeypatch.setattr(
+        "apps.api.services.capabilities.runtime.refresh_capabilities",
+        lambda force_probe=False: {
+            "profile": {"reachable": True, "llm_model_ref": "unit-test-model"},
+            "policy": {},
+            "roles": {},
+            "probe": {},
+        },
+    )
+
+    def _fast_build_after_index(tenant_id, index, **_kw):
+        # Keep rebuild endpoint coverage without live capability/LLM probes.
+        built = _build_payload()
+        gt.save_topics(tenant_id, built)
+        return built
+
+    monkeypatch.setattr(gt, "build_after_index", _fast_build_after_index)
     payload = _build_payload()
     gt.save_topics(TENANT, payload)
     index = _index([], [])
@@ -82,70 +143,69 @@ def test_level_endpoints_etag_depth_types_and_rebuild(tmp_path, monkeypatch, stu
 
     app.dependency_overrides[get_db] = _db
     try:
-        with TestClient(app) as client:
-            overview = client.get("/api/graph/overview?view=levels")
-            assert overview.status_code == 200
-            body = overview.json()
-            assert body["meta"]["level"] == "overview"
-            assert body["meta"]["limit"] == 1500
-            assert body["nodes"]
-            assert body["nodes"][0]["type"] == "theme"
-            assert "collections" in body
-            tag = overview.headers["etag"]
-            cached = client.get("/api/graph/overview?view=levels", headers={"If-None-Match": tag})
-            assert cached.status_code == 304
+        overview = client.get("/api/graph/overview?view=levels")
+        assert overview.status_code == 200
+        body = overview.json()
+        assert body["meta"]["level"] == "overview"
+        assert body["meta"]["limit"] == 1500
+        assert body["nodes"]
+        assert body["nodes"][0]["type"] == "theme"
+        assert "collections" in body
+        tag = overview.headers["etag"]
+        cached = client.get("/api/graph/overview?view=levels", headers={"If-None-Match": tag})
+        assert cached.status_code == 304
 
-            capped = client.get("/api/graph/overview?view=levels&limit=99999")
-            assert capped.json()["meta"]["limit"] == 3000
-            truncated = client.get("/api/graph/overview?view=levels&limit=1")
-            assert truncated.json()["meta"]["truncated"] is True
-            assert len(truncated.json()["nodes"]) == 1
+        capped = client.get("/api/graph/overview?view=levels&limit=99999")
+        assert capped.json()["meta"]["limit"] == 3000
+        truncated = client.get("/api/graph/overview?view=levels&limit=1")
+        assert truncated.json()["meta"]["truncated"] is True
+        assert len(truncated.json()["nodes"]) == 1
 
-            theme_id = body["nodes"][0]["id"]
-            theme = client.get(f"/api/graph/themes/{theme_id}")
-            assert theme.status_code == 200
-            assert theme.json()["meta"]["level"] == "theme"
-            assert any(n["type"] == "topic" for n in theme.json()["nodes"])
+        theme_id = body["nodes"][0]["id"]
+        theme = client.get(f"/api/graph/themes/{theme_id}")
+        assert theme.status_code == 200
+        assert theme.json()["meta"]["level"] == "theme"
+        assert any(n["type"] == "topic" for n in theme.json()["nodes"])
 
-            topic_id = next(n["id"] for n in theme.json()["nodes"] if n["type"] == "topic")
-            topic = client.get(f"/api/graph/topics/{topic_id}")
-            assert topic.status_code == 200
-            assert any(n["type"] == "work" for n in topic.json()["nodes"])
-            assert any(n["type"] == "author" for n in topic.json()["nodes"])
+        topic_id = next(n["id"] for n in theme.json()["nodes"] if n["type"] == "topic")
+        topic = client.get(f"/api/graph/topics/{topic_id}")
+        assert topic.status_code == 200
+        assert any(n["type"] == "work" for n in topic.json()["nodes"])
+        assert any(n["type"] == "author" for n in topic.json()["nodes"])
 
-            d1 = client.get(f"/api/graph/local/{theme_id}?depth=1")
-            d2 = client.get(f"/api/graph/local/{theme_id}?depth=2")
-            d3 = client.get(f"/api/graph/local/{theme_id}?depth=3")
-            assert d1.status_code == d2.status_code == d3.status_code == 200
-            n1, n2, n3 = (len(r.json()["nodes"]) for r in (d1, d2, d3))
-            assert n1 < n2 < n3
-            filtered = client.get(f"/api/graph/local/{theme_id}?depth=3&types=has_topic")
-            kinds = {n["type"] for n in filtered.json()["nodes"]}
-            assert "topic" in kinds
-            assert "document" not in kinds
-            assert "work" not in kinds
+        d1 = client.get(f"/api/graph/local/{theme_id}?depth=1")
+        d2 = client.get(f"/api/graph/local/{theme_id}?depth=2")
+        d3 = client.get(f"/api/graph/local/{theme_id}?depth=3")
+        assert d1.status_code == d2.status_code == d3.status_code == 200
+        n1, n2, n3 = (len(r.json()["nodes"]) for r in (d1, d2, d3))
+        assert n1 < n2 < n3
+        filtered = client.get(f"/api/graph/local/{theme_id}?depth=3&types=has_topic")
+        kinds = {n["type"] for n in filtered.json()["nodes"]}
+        assert "topic" in kinds
+        assert "document" not in kinds
+        assert "work" not in kinds
 
-            work = next(n for n in topic.json()["nodes"] if n["type"] == "work")
-            found = client.get("/api/graph/search", params={"q": work["label"][:6]})
-            assert found.status_code == 200
-            assert any(n["id"] == work["id"] for n in found.json()["nodes"])
+        work = next(n for n in topic.json()["nodes"] if n["type"] == "work")
+        found = client.get("/api/graph/search", params={"q": work["label"][:6]})
+        assert found.status_code == 200
+        assert any(n["id"] == work["id"] for n in found.json()["nodes"])
 
-            card = client.get(f"/api/graph/nodes/{work['id']}")
-            assert card.status_code == 200
-            assert card.json()["meta"]["level"] == "node"
-            seed = next(n for n in card.json()["nodes"] if n["id"] == work["id"])
-            assert "documents" in seed["attrs"]
+        card = client.get(f"/api/graph/nodes/{work['id']}")
+        assert card.status_code == 200
+        assert card.json()["meta"]["level"] == "node"
+        seed = next(n for n in card.json()["nodes"] if n["id"] == work["id"])
+        assert "documents" in seed["attrs"]
 
-            edge_id = topic.json()["edges"][0]["id"]
-            edge = client.get(f"/api/graph/edges/{edge_id}")
-            assert edge.status_code == 200
-            assert edge.json()["edges"][0]["id"] == edge_id
-            assert "provenance" in edge.json()
+        edge_id = topic.json()["edges"][0]["id"]
+        edge = client.get(f"/api/graph/edges/{edge_id}")
+        assert edge.status_code == 200
+        assert edge.json()["edges"][0]["id"] == edge_id
+        assert "provenance" in edge.json()
 
-            rebuilt = client.post("/api/graph/rebuild?scope=topics&sync=true")
-            assert rebuilt.status_code == 200
-            assert rebuilt.json()["status"] == "ok"
-            assert rebuilt.json()["scope"] == "topics"
-            assert gt.load_topics(TENANT)
+        rebuilt = client.post("/api/graph/rebuild?scope=topics&sync=true")
+        assert rebuilt.status_code == 200
+        assert rebuilt.json()["status"] == "ok"
+        assert rebuilt.json()["scope"] == "topics"
+        assert gt.load_topics(TENANT)
     finally:
         app.dependency_overrides.clear()
