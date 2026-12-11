@@ -462,6 +462,7 @@ def _retrieve(
     work_stems: list[str] | None = None,
     want_ending: bool = False,
     even_sample: bool = False,
+    diag: dict | None = None,
 ) -> list[Chunk]:
     focus = _retrieve_focus_text(question)
     terms = [
@@ -495,6 +496,7 @@ def _retrieve(
         work_stems=work_stems,
         want_ending=want_ending,
         even_sample=even_sample,
+        diag=diag,
     )
 
     # Cloze: keep best document's chunks when blank-sentence is embedded in corpus
@@ -783,6 +785,16 @@ def chat(
             "history_compressed": len(hist_prior) > len(hist_compact),
             "history_turns": len(hist_prior),
         },
+        "query_rewritten": search_question if search_question != (body.question or "").strip() else None,
+        "dense_top5_docs": [],
+        "bm25_top5_docs": [],
+        "fused_top10_docs": [],
+        "reranked_top5_docs": [],
+        "filters_applied": {
+            "work_pin": False,
+            "author_pin": False,
+            "score_cutoff": False,
+        },
         "expand": {},
         "graph": {},
         "selfcheck": {},
@@ -834,6 +846,12 @@ def chat(
         session.updated_at = datetime.now(timezone.utc)
         db.commit()
         db.refresh(session)
+        retrieval_trace["filters_applied"] = {
+            "work_pin": False,
+            "author_pin": False,
+            "score_cutoff": False,
+            "missing_work_short_circuit": True,
+        }
         return {
             "session_id": str(session.id),
             "title": session.title,
@@ -844,6 +862,7 @@ def chat(
             "model": model,
             "message_id": str(asst.id),
             "intent": intent.to_dict(),
+            "quality": {"generation_path": "not_found", "retrieval": retrieval_trace},
         }
 
     # --- Catalog: count + titles from index metadata (no LLM required) ---
@@ -861,8 +880,13 @@ def chat(
         ]
         outcome = "answer" if works else "partial"
     else:
-        # Prefer filename transliteration token (chehov≠Chekhov) for ilike filter
-        _atok = (qi.author_filename_tokens(intent.author_key) or [None])[0]
+        # Prefer filename transliteration token (chehov≠Chekhov) for ilike filter.
+        # Pack/collection slugs must never become author_pin (false empty / wrong topic).
+        from apps.api.services.work_catalog import is_pack_like_author
+
+        _atok = None
+        if intent.author_key and not is_pack_like_author(intent.author_key):
+            _atok = (qi.author_filename_tokens(intent.author_key) or [None])[0]
         name_contains = f"_{_atok}_" if _atok else None
         title_contains = intent.title
         # Multi-work compare: do not pin a single author filename filter.
@@ -878,6 +902,7 @@ def chat(
             limit = min(max(limit, 6), 10)
 
         overviewish = effective_mode in {"author_overview", "summarize"}
+        stage_diag: dict[str, Any] = {}
 
         def _run_retrieve(
             qtext: str,
@@ -886,7 +911,9 @@ def chat(
             title_pin: str | None = title_contains,
             name_pin: str | None = name_contains,
             use_work_pin: bool = True,
+            collect_diag: bool = False,
         ) -> list[Chunk]:
+            dref = stage_diag if collect_diag else None
             return _retrieve(
                 db,
                 user.tenant_id,
@@ -902,25 +929,45 @@ def chat(
                 work_stems=list(intent.work_stems or []) if use_work_pin else [],
                 want_ending=bool(intent.want_ending),
                 even_sample=overviewish,
+                diag=dref,
             )
 
+        def _merge_chunks(parts: list[list[Chunk]], *, cap: int) -> list[Chunk]:
+            seen_ids: set[uuid.UUID] = set()
+            out: list[Chunk] = []
+            for part in parts:
+                for ch in part:
+                    if ch.id in seen_ids:
+                        continue
+                    seen_ids.add(ch.id)
+                    out.append(ch)
+                    if len(out) >= cap:
+                        return out
+            return out
+
         # Q6: merge hits across subqueries (RRF-ish by first-seen order).
-        seen_ids: set[uuid.UUID] = set()
-        chunks: list[Chunk] = []
+        # Protect proper names: if rewrite changed the query, also search the raw text.
+        query_variants: list[str] = []
         for sq in subqueries or [search_question]:
-            part = _run_retrieve(
-                sq,
-                require_terms=not overviewish,
+            s = (sq or "").strip()
+            if s and s not in query_variants:
+                query_variants.append(s)
+        raw_q = (body.question or "").strip()
+        if raw_q and raw_q not in query_variants and (
+            retrieval_trace.get("query_rewritten") or len(query_variants) > 1
+        ):
+            query_variants.insert(0, raw_q)
+
+        part_lists: list[list[Chunk]] = []
+        for i, sq in enumerate(query_variants):
+            part_lists.append(
+                _run_retrieve(
+                    sq,
+                    require_terms=not overviewish,
+                    collect_diag=(i == 0),
+                )
             )
-            for ch in part:
-                if ch.id in seen_ids:
-                    continue
-                seen_ids.add(ch.id)
-                chunks.append(ch)
-                if len(chunks) >= limit * 2:
-                    break
-            if len(chunks) >= limit * 2:
-                break
+        chunks = _merge_chunks(part_lists, cap=limit * 2)
         chunks = chunks[: max(limit, min(len(chunks), limit + 4))]
         # Soft work-pin: empty retrieve with stems → retry without work binding.
         if not chunks and (intent.work_stem or intent.work_stems):
@@ -928,6 +975,7 @@ def chat(
                 search_question,
                 require_terms=False,
                 use_work_pin=False,
+                collect_diag=True,
             )
         # Fallback: keep author; soften title (never drop author — avoids Pushkin/Tolstoy clash)
         if not chunks and name_contains and title_contains:
@@ -939,6 +987,7 @@ def chat(
                     require_terms=False,
                     title_pin=soft,
                     use_work_pin=False,
+                    collect_diag=True,
                 )
         # Soft author pin: overview/summarize must not die on a bad filename token
         # (e.g. pack prefix mistaken for author → `%_token_%` matches nothing).
@@ -949,6 +998,7 @@ def chat(
                 name_pin=None,
                 title_pin=title_contains,
                 use_work_pin=False,
+                collect_diag=True,
             )
         if not chunks and name_contains:
             chunks = _run_retrieve(
@@ -956,7 +1006,32 @@ def chat(
                 require_terms=False,
                 name_pin=None,
                 use_work_pin=False,
+                collect_diag=True,
             )
+        # Last resort: drop all pins/title filters so aggressive filters never yield empty.
+        if not chunks and (name_contains or title_contains or intent.work_stem or intent.work_stems):
+            chunks = _run_retrieve(
+                raw_q or search_question,
+                require_terms=False,
+                name_pin=None,
+                title_pin=None,
+                use_work_pin=False,
+                collect_diag=True,
+            )
+        # Publish stage diagnostics into quality.retrieval
+        for k in (
+            "dense_top5_docs",
+            "bm25_top5_docs",
+            "fused_top10_docs",
+            "reranked_top5_docs",
+        ):
+            if k in stage_diag:
+                retrieval_trace[k] = stage_diag.get(k) or []
+        fa = dict(stage_diag.get("filters_applied") or {})
+        fa["work_pin"] = bool(intent.work_stem or intent.work_stems) and bool(fa.get("work_pin", True))
+        fa["author_pin"] = bool(name_contains)
+        fa.setdefault("score_cutoff", False)
+        retrieval_trace["filters_applied"] = fa
         # Q7: expand with neighboring ordinals inside context budget
         if chunks:
             try:

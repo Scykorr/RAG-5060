@@ -181,12 +181,57 @@ class WorkMatch:
         return asdict(self)
 
 
+_PACK_SLUGS = {
+    "classic",
+    "wildlife",
+    "testkit",
+    "pack",
+    "unknown",
+    "tmp",
+    "file",
+    "doc",
+    "new",
+    "copy",
+}
+
+
+def is_pack_like_author(author_key: str | None) -> bool:
+    """True for corpus pack/collection slugs mistaken for a literary author."""
+
+    if not author_key:
+        return True
+    a = str(author_key).strip()
+    if not a:
+        return True
+    if a.lower() in _PACK_SLUGS:
+        return True
+    # Pure lowercase latin slug (testkit, mypack) — not Pushkin/Chekhov-style tokens.
+    if re.fullmatch(r"[a-z][a-z0-9]{1,24}", a):
+        return True
+    return False
+
+
 def _parse_filename(name: str) -> tuple[str | None, str, list[str]]:
     """Return (author_key, title_guess, stem_tokens)."""
 
     raw = (name or "").replace("\\", "/").split("/")[-1]
-    base = re.sub(r"\.(txt|pdf|docx)$", "", raw, flags=re.I)
+    base = re.sub(r"\.(txt|pdf|docx|md)$", "", raw, flags=re.I)
     base = re.sub(r"_[0-9a-f]{8,}$", "", base, flags=re.I)
+    # pack_topic__Title → pack is collection, not author; stems from title after __
+    if "__" in base:
+        left, right = base.split("__", 1)
+        left_parts = [p for p in left.split("_") if p]
+        if left_parts and (
+            left_parts[0].lower() in _PACK_SLUGS
+            or re.fullmatch(r"[a-z][a-z0-9]{1,24}", left_parts[0] or "")
+        ):
+            left_parts = left_parts[1:]
+        title = (right or "").replace("_", " ").strip() or " ".join(left_parts)
+        title_tokens = re.findall(r"[\wа-яА-ЯёЁ]{3,}", title, flags=re.UNICODE)
+        stems = [t.lower() for t in title_tokens]
+        if not stems and left_parts:
+            stems = [p.lower() for p in left_parts if len(p) >= 3]
+        return None, title, stems
     parts = [p for p in base.split("_") if p]
     author = None
     title_parts: list[str] = []
@@ -197,6 +242,9 @@ def _parse_filename(name: str) -> tuple[str | None, str, list[str]]:
         if rest:
             author = rest[0]
             title_parts = rest[1:] or rest[:1]
+    elif parts and parts[0].lower() in _PACK_SLUGS:
+        # pack_Title without __ — still not an author
+        title_parts = parts[1:] or parts
     elif len(parts) >= 2:
         author = parts[0]
         title_parts = parts[1:]
@@ -206,6 +254,8 @@ def _parse_filename(name: str) -> tuple[str | None, str, list[str]]:
     stems = [p.lower() for p in title_parts if len(p) >= 3]
     if not stems and parts:
         stems = [parts[-1].lower()]
+    if is_pack_like_author(author):
+        author = None
     return author, title, stems
 
 
@@ -566,6 +616,15 @@ def match_works_in_question(
         reasons: list[str] = []
         if quoted_title:
             qt = _norm(quoted_title)
+            # Whole-word containment: «Метель» ⊂ «… Метель, часть 1»
+            title_n = _norm(entry.title or "")
+            variants_n = " | ".join([title_n, *(_norm(v) for v in (entry.title_variants or [])[:8])])
+            if len(qt) >= 4 and re.search(
+                rf"(?<![а-яa-z0-9]){re.escape(qt)}(?![а-яa-z0-9])",
+                variants_n,
+            ):
+                score = max(score, 0.93)
+                reasons.append("quoted_title")
             ts = _score_title(qt, entry)
             if ts >= 0.55:
                 score = max(score, 0.75 + 0.25 * ts)
@@ -636,7 +695,13 @@ def match_works_in_question(
     matches = scored[: max(top_k, len(scored))]
 
     # Expand cycle parts: other files that share the same character token + author.
-    if matches and not quoted_title and "character" in (matches[0].reason or ""):
+    # Never expand across a pack/collection slug (would glue the whole corpus).
+    if (
+        matches
+        and not quoted_title
+        and "character" in (matches[0].reason or "")
+        and not is_pack_like_author(matches[0].author_key)
+    ):
         auth = _norm(matches[0].author_key or "")
         # Character tokens from the query that hit the top match
         hit_chars = []
@@ -653,6 +718,8 @@ def match_works_in_question(
                 continue
             if auth and _norm(entry.author_key or "") != auth:
                 continue
+            if is_pack_like_author(entry.author_key):
+                continue
             chars = {_norm(c) for c in (entry.character_tokens or [])}
             if any(any(h[:5] == c[:5] for c in chars if len(c) >= 5) for h in hit_chars):
                 extra_matches.append(
@@ -667,6 +734,18 @@ def match_works_in_question(
                     )
                 )
         matches = matches + extra_matches
+
+    # Pack-scoped character floods → keep title/stem hits or a single best match.
+    if matches and all(is_pack_like_author(m.author_key) for m in matches):
+        titled = [
+            m
+            for m in matches
+            if any(tag in (m.reason or "") for tag in ("title", "stem", "quoted_title", "translit_stem"))
+        ]
+        if titled:
+            matches = titled[:3]
+        else:
+            matches = matches[:1]
 
     nearest: list[WorkMatch] = []
     if quoted_title and not matches:
@@ -703,18 +782,26 @@ def match_works_in_question(
 def expand_stems_from_matches(matches: list[WorkMatch]) -> list[str]:
     out: list[str] = []
     seen: set[str] = set()
-    skip = {"classic", "wildlife", "txt", "pdf", "docx"}
+    skip = set(_PACK_SLUGS) | {"txt", "pdf", "docx", "md"}
     for m in matches:
         for s in m.stems:
             sl = s.lower()
             if len(sl) >= 3 and sl not in seen and sl not in skip:
                 seen.add(sl)
                 out.append(sl)
-        # Distinctive filename token only (last title-like parts), not author/prefix.
+        # Distinctive filename token only (title after __ / last title-like parts).
         for fn in m.filenames:
-            base = re.sub(r"\.(txt|pdf|docx)$", "", (fn or "").split("/")[-1], flags=re.I)
+            base = re.sub(r"\.(txt|pdf|docx|md)$", "", (fn or "").split("/")[-1], flags=re.I)
+            if "__" in base:
+                right = base.split("__", 1)[-1]
+                for tok in re.findall(r"[\wа-яА-ЯёЁ]{4,}", right, flags=re.UNICODE):
+                    p = tok.lower()
+                    if p not in seen and p not in skip:
+                        seen.add(p)
+                        out.append(p)
+                continue
             parts = [p.lower() for p in base.split("_") if p]
-            if parts and parts[0] in {"classic", "wildlife"}:
+            if parts and parts[0] in skip:
                 parts = parts[1:]
             if parts and parts[0].isdigit():
                 parts = parts[1:]

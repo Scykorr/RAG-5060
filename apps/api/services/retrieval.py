@@ -80,10 +80,19 @@ def heuristic_rerank(
         cover = sum(1 for t in terms if t in text_l) / max(1, len(terms))
         bonus = 0.0
         name = (filenames or {}).get(ch.version_id) or ""
-        name_l = _norm_ru(name.replace("_", " "))
+        name_l = _norm_ru(name.replace("_", " ").replace("__", " "))
+        name_hits = 0
         for t in terms:
-            if t in name_l:
-                bonus += 0.15
+            if len(t) >= 4 and t in name_l:
+                name_hits += 1
+                bonus += 0.18
+            elif t in name_l:
+                bonus += 0.08
+        # Multi-token title agreement beats single weak lexical neighbor.
+        if name_hits >= 2:
+            bonus += 0.45
+        elif name_hits == 1 and len(terms) <= 4:
+            bonus += 0.12
         if work_stem and work_stem.lower() in (name or "").lower().replace(" ", "_"):
             bonus += 0.35
         ordinal = float(ch.ordinal or 0)
@@ -96,6 +105,59 @@ def heuristic_rerank(
         scored.append((cover + bonus - ordinal_pen, ch))
     scored.sort(key=lambda x: x[0], reverse=True)
     return [c for _, c in scored]
+
+
+def _unique_doc_names(db: Session, chunk_ids: list[uuid.UUID], *, limit: int = 10) -> list[str]:
+    if not chunk_ids:
+        return []
+    rows = (
+        db.query(Chunk.id, DocumentVersion.original_name)
+        .join(DocumentVersion, DocumentVersion.id == Chunk.version_id)
+        .filter(Chunk.id.in_(list(chunk_ids)[:80]))
+        .all()
+    )
+    by = {r[0]: (r[1] or "") for r in rows}
+    out: list[str] = []
+    seen: set[str] = set()
+    for cid in chunk_ids:
+        nm = by.get(cid, "")
+        if nm and nm not in seen:
+            seen.add(nm)
+            out.append(nm)
+            if len(out) >= limit:
+                break
+    return out
+
+
+def _boost_fused_by_filename(
+    question: str,
+    fused: list[tuple[uuid.UUID, float]],
+    filenames_by_chunk: dict[uuid.UUID, str],
+    *,
+    title_weight: float = 0.35,
+) -> list[tuple[uuid.UUID, float]]:
+    """Rebalance RRF with filename/title term overlap (BM25/dense stay unchanged)."""
+
+    if not fused:
+        return fused
+    qn = _norm_ru(question)
+    terms = [
+        t
+        for t in re.findall(r"[\wа-яА-ЯёЁ]{4,}", qn, flags=re.UNICODE)
+        if t not in _STOP
+    ]
+    if not terms:
+        return fused
+    out: list[tuple[uuid.UUID, float]] = []
+    for cid, score in fused:
+        name_l = _norm_ru((filenames_by_chunk.get(cid) or "").replace("_", " ").replace("__", " "))
+        hits = sum(1 for t in terms if t in name_l)
+        bonus = title_weight * (hits / max(1, min(3, len(terms))))
+        if hits >= 2:
+            bonus += title_weight * 0.5
+        out.append((cid, score + bonus))
+    out.sort(key=lambda x: x[1], reverse=True)
+    return out
 
 
 def _base_chunk_query(
@@ -210,30 +272,45 @@ def diversify_chunks(
     max_per_document: int = 3,
     max_per_section: int = 2,
 ) -> list[Chunk]:
-    """Soft diversity: cap chunks per document / section while keeping score order."""
+    """Soft diversity: prefer one chunk per document first, then fill with caps."""
     if not chunks or limit <= 0:
         return []
     max_per_document = max(1, int(max_per_document))
     max_per_section = max(1, int(max_per_section))
-    doc_n: dict[uuid.UUID, int] = {}
-    sec_n: dict[tuple[uuid.UUID, str], int] = {}
-    picked: list[Chunk] = []
-    deferred: list[Chunk] = []
-    for ch in chunks:
-        did = ch.document_id
+
+    def _sec(ch: Chunk) -> str:
         meta = ch.metadata_json or {}
         sec = ""
         if isinstance(meta, dict):
             sec = str(meta.get("section") or "")
         if not sec and ch.section_path:
             sec = " > ".join(str(x) for x in ch.section_path)
-        dkey = did
-        skey = (did, sec)
-        if doc_n.get(dkey, 0) >= max_per_document or sec_n.get(skey, 0) >= max_per_section:
+        return sec
+
+    # Pass 1: first hit per document (keeps high-ranked unique docs in final top-k).
+    picked: list[Chunk] = []
+    seen_doc: set[uuid.UUID] = set()
+    rest: list[Chunk] = []
+    for ch in chunks:
+        if ch.document_id in seen_doc:
+            rest.append(ch)
+            continue
+        seen_doc.add(ch.document_id)
+        picked.append(ch)
+        if len(picked) >= limit:
+            return picked
+
+    doc_n: dict[uuid.UUID, int] = {c.document_id: 1 for c in picked}
+    sec_n: dict[tuple[uuid.UUID, str], int] = {(c.document_id, _sec(c)): 1 for c in picked}
+    deferred: list[Chunk] = []
+    for ch in rest:
+        did = ch.document_id
+        skey = (did, _sec(ch))
+        if doc_n.get(did, 0) >= max_per_document or sec_n.get(skey, 0) >= max_per_section:
             deferred.append(ch)
             continue
         picked.append(ch)
-        doc_n[dkey] = doc_n.get(dkey, 0) + 1
+        doc_n[did] = doc_n.get(did, 0) + 1
         sec_n[skey] = sec_n.get(skey, 0) + 1
         if len(picked) >= limit:
             return picked
@@ -446,6 +523,7 @@ def hybrid_retrieve(
     work_stems: list[str] | None = None,
     want_ending: bool = False,
     even_sample: bool = False,
+    diag: dict[str, Any] | None = None,
 ) -> list[Chunk]:
     snap = get_capabilities_snapshot(refresh_if_stale_sec=60.0)
     policy = snap.get("policy") or {}
@@ -508,8 +586,33 @@ def hybrid_retrieve(
     fused = rrf_fuse([lex_ids, dense_ids], weights=[lex_w, vec_w])
     if not fused and lex_ids:
         fused = [(i, 1.0) for i in lex_ids[:channel_limit]]
+    # Soft title/filename rebalance so BM25/dense neighbors don't bury the named doc.
+    fuse_ids_pre = [cid for cid, _ in fused[: max(limit * pool_mult, limit * 2)]]
+    name_by_chunk: dict[uuid.UUID, str] = {}
+    if fuse_ids_pre:
+        rows = (
+            db.query(Chunk.id, DocumentVersion.original_name)
+            .join(DocumentVersion, DocumentVersion.id == Chunk.version_id)
+            .filter(Chunk.id.in_(fuse_ids_pre))
+            .all()
+        )
+        name_by_chunk = {r[0]: (r[1] or "") for r in rows}
+        fused = _boost_fused_by_filename(question, fused, name_by_chunk)
     top_ids = [cid for cid, _ in fused[: max(limit * pool_mult, limit)]]
+    if diag is not None:
+        diag["bm25_top5_docs"] = _unique_doc_names(db, lex_ids, limit=5)
+        diag["dense_top5_docs"] = _unique_doc_names(db, dense_ids, limit=5)
+        diag["fused_top10_docs"] = _unique_doc_names(db, [i for i, _ in fused], limit=10)
+        diag["filters_applied"] = {
+            "work_pin": bool(stems),
+            "author_pin": bool(nc),
+            "title_pin": bool(title_contains),
+            "score_cutoff": False,
+            "filename_prefix": bool(filename_prefix),
+        }
     if not top_ids:
+        if diag is not None:
+            diag["reranked_top5_docs"] = []
         return []
 
     chunks = db.query(Chunk).filter(Chunk.id.in_(top_ids)).all()
@@ -665,6 +768,8 @@ def hybrid_retrieve(
             want_ending=want_ending,
             work_stem=work_stem,
         )
+        if diag is not None:
+            diag["reranked_top5_docs"] = _unique_doc_names(db, [c.id for c in ordered], limit=5)
         if want_ending and ordered:
             # Force true tail of the bound work (not only high-ordinal among FTS hits).
             top_ver = ordered[0].version_id
@@ -690,4 +795,6 @@ def hybrid_retrieve(
             max_per_document=max_per_doc,
             max_per_section=2,
         )
+    elif diag is not None:
+        diag["reranked_top5_docs"] = _unique_doc_names(db, [c.id for c in ordered], limit=5)
     return ordered[:limit]

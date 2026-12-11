@@ -695,6 +695,22 @@ Closed remaining items from `.cursor/plans/admin_ui_launcher_1e36b3e7.plan.md`:
 - Smoke: «сколько Чехова…» → catalog, 77 названий; AGENTS.md секция «Chat: произвольные RU-запросы»
 - Канон: S33–S34, A12; зеркала `Обучение/docs/*`
 
+## 2026-12-11 — 0.4.2-part3 (retrieval diagnostics + fact misses)
+
+Диагностика 34 misses: pack-as-author / catalog short-circuit / loose work-pin. Stage fields в `quality.retrieval`; общие фиксы intent+RRF/title/diversify. Pytest **278**. Отчёты `042_retrieval_diag.md`, `SUMMARY_042_RETRIEVAL.md`; eval `artifacts/042_full102_p3/graph_off/`. Push нет.
+
+## 2026-12-11 — 0.4.2-part2-fix (extractive gate)
+
+HEAD **`a641eac`**: ужесточён `honest_extractive` (anchors + stem cover). Q098 → not_found; extractive on neg **0**; refusal_acc neg **0.75**. Отчёт `reports/SUMMARY_042_P2_FIX.md`, артефакты `artifacts/042p2_fix/`. Откат образа `pre042p2_fix`.
+
+## 2026-12-11 — 0.4.2-part2 (laptop AUTORUN)
+
+Ветка `0.4.2-quality-laptop` @ **`0934ee1`**. Отчёты: `reports/042p2_step0..4.md`, `SUMMARY_042_PART2.md`; артефакты `artifacts/042p2_laptop/`.
+
+- selfcheck_no_cover 6→**0**; judge live 4/4×3; pytest 263×2 без KI.
+- 30q three-way: latency 20.1→8.5 с; **блокер:** refusal_acc neg 0.75→0.625, extractive на Q098.
+- Стенд `:28080` rebuild; откат `pre042p2` / `pre042`. Push/tag нет.
+
 ## earlier — quality loop
 
 Implemented offline quality loop + doc search + incremental reload:

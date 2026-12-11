@@ -263,14 +263,28 @@ def analyze_query(
                 work_stem = work_stems[0] if work_stems else None
                 if not title:
                     title = matches[0].title
-                if not author_key and matches[0].author_key:
+                # Never adopt pack/collection slug as literary author (breaks catalog/pins).
+                from apps.api.services.work_catalog import is_pack_like_author
+
+                if (
+                    not author_key
+                    and matches[0].author_key
+                    and not is_pack_like_author(matches[0].author_key)
+                ):
                     author_key = matches[0].author_key
                 notes.append(f"work_index:{matches[0].reason}")
-                # Distinct authors across matches → multi-work compare
-                authors = {(_norm(m.author_key) if m.author_key else "") for m in matches}
+                # Distinct *real* authors across matches → multi-work compare
+                authors = {
+                    (_norm(m.author_key) if m.author_key else "")
+                    for m in matches
+                    if m.author_key and not is_pack_like_author(m.author_key)
+                }
                 authors.discard("")
-                if len(authors) >= 2 or len(matches) >= 2:
+                if len(authors) >= 2 or (len(matches) >= 2 and authors):
                     notes.append("multi_work")
+                elif len(matches) >= 2 and not authors:
+                    # Several files, no real author — keep stems but do not multi-pin flood
+                    notes.append("multi_file")
             elif title or existence_ask:
                 # Existence / titled ask with no corpus hit → honest miss (+ nearest list)
                 missing_work = True
@@ -297,7 +311,21 @@ def analyze_query(
             base["notes"] = list(notes) + list(kwargs.get("notes") or [])
         return QueryIntent(**base)
 
-    if author_key and (_CATALOG_RE.search(q) or want_count or want_titles) and not quoted:
+    # Catalog only for a real detected author (aliases), never pack-derived author_key.
+    # Bare «сколько у Марса…» must stay fact/extractive, not catalog_by_author.
+    catalog_cue = bool(
+        _CATALOG_RE.search(q)
+        and re.search(
+            r"(произведен|рассказ|книг|повеств|роман|автор|писател|в\s+баз|в\s+хран|каталог|назван)",
+            qn,
+        )
+    )
+    if (
+        author_ru
+        and author_key
+        and (catalog_cue or ((want_count or want_titles) and re.search(r"(произведен|рассказ|книг|назван)", qn)))
+        and not quoted
+    ):
         return QueryIntent(
             intent="catalog",
             author_ru=author_ru,
