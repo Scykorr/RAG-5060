@@ -1072,6 +1072,18 @@ def excerpt_relevant_to_question(
         # Anchors alone are not enough when the question names a year/code that the
         # excerpt does not carry (parametric traps with a shared proper-name stem).
         ok = len(a_hits) >= need_anch and not digit_missing
+        # Cyrillic entity/title alone is not enough if asked attribute stems are
+        # absent (e.g. «глубина Байкала» vs elevation-only prose). Latin product
+        # anchors / satisfied digit codes already pin the claim.
+        non_anchor = [k for k in (keys or []) if k not in set(anchors)]
+        na_hits: list[str] = []
+        has_latin_anchor = any(re.search(r"[a-z]", a or "") for a in anchors)
+        if ok and non_anchor and not digits and not has_latin_anchor:
+            props = [k for k in non_anchor if len(k) >= 5]
+            if props:
+                na_hits, _na_miss = _stem_hits_in_text(props, excerpt)
+                need_na = 1 if len(props) == 1 else max(1, (len(props) + 1) // 2)
+                ok = len(na_hits) >= need_na
         mode = "anchors"
         return {
             "ok": ok,
@@ -1083,6 +1095,7 @@ def excerpt_relevant_to_question(
             "anchors": anchors,
             "anchor_hits": a_hits,
             "anchor_missing": a_missing,
+            "non_anchor_hits": na_hits,
             "digits": digits,
             "digit_missing": digit_missing,
             "min_stem_cover": cover_thr,

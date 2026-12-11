@@ -61,3 +61,18 @@ def test_wrong_year_in_excerpt_refuses():
     # If anchors empty, stem cover alone should still fail on unrelated doc.
     rel = excerpt_relevant_to_question("Когда основали станцию Альфа в 1961 году?", doc)
     assert rel["ok"] is False
+
+
+def test_entity_anchor_without_asked_attribute_refuses():
+    """Named entity in excerpt is not enough if the asked property is missing."""
+    q = "Какова максимальная глубина озера Синеводье?"
+    doc = (
+        "[1] Озеро Синеводье\n"
+        "Высотная отметка уреза воды установлена в пределе 456—457 метров. "
+        "Несколько островов расположены в центре озера."
+    )
+    rel = excerpt_relevant_to_question(q, doc)
+    assert rel["ok"] is False
+    out = honest_extractive([doc], question=q)
+    assert "не найдено" in out.lower()
+    assert "фрагмент источника" not in out.lower()
