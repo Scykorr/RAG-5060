@@ -48,6 +48,15 @@ class Settings(BaseSettings):
     entity_merge_threshold: float = Field(default=0.86, validation_alias="ENTITY_MERGE_THRESHOLD")
     # Optional GitHub-compatible release JSON URL for in-app updates (local feed for E2E).
     update_feed_url: str | None = Field(default=None, validation_alias="UPDATE_FEED_URL")
+    # Selfcheck (Q9): stem cover / answer support. Principle: distinctive stems only;
+    # overview skips hard question-cover abort (answer grounding still required).
+    selfcheck_question_min_hits: int = Field(default=1, validation_alias="SELFCHECK_QUESTION_MIN_HITS")
+    selfcheck_answer_stem_min_ratio: float = Field(
+        default=0.25, validation_alias="SELFCHECK_ANSWER_STEM_MIN_RATIO"
+    )
+    selfcheck_overview_skip_question_cover: bool = Field(
+        default=True, validation_alias="SELFCHECK_OVERVIEW_SKIP_QUESTION_COVER"
+    )
 
     @property
     def database_url_sync(self) -> str:

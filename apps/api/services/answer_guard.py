@@ -764,6 +764,94 @@ def is_boilerplate_text(text: str, *, ratio: float = 0.45) -> bool:
     return (bad / len(lines)) >= ratio
 
 
+# Speech-act / overview meta: not required as document evidence.
+# Shared by evidence gate and retrieval_selfcheck (stem/prefix matched).
+_QUESTION_META_RAW = {
+    "такой",
+    "такая",
+    "такое",
+    "какие",
+    "какой",
+    "какая",
+    "каком",
+    "какова",
+    "каковы",
+    "кто",
+    "что",
+    "этом",
+    "этого",
+    "скажи",
+    "расскажи",
+    "кратко",
+    "сравни",
+    "изложение",
+    "опиши",
+    "опишите",
+    "описат",
+    "перечисл",
+    "пересказ",
+    "сюжет",
+    "содержание",
+    "рассказ",
+    "рассказа",
+    "можно",
+    "нужно",
+    "есть",
+    "было",
+    "будет",
+    "согласно",
+    "документам",
+    "документах",
+    "который",
+    "которая",
+    "только",
+    "также",
+    "после",
+    "этим",
+    "этих",
+}
+
+
+def is_question_meta_token(tok: str) -> bool:
+    """True for interrogative / overview speech-act tokens (stem-aware)."""
+    from apps.api.services.text_entities import stem_ru
+
+    t = _norm(tok)
+    if len(t) < 3:
+        return True
+    st = stem_ru(t)
+    if t in _QUESTION_META_RAW or st in _QUESTION_META_RAW:
+        return True
+    for m in _QUESTION_META_RAW:
+        ms = stem_ru(m)
+        if len(ms) >= 4 and (st.startswith(ms) or ms.startswith(st)):
+            return True
+    return False
+
+
+def question_content_stems(question: str) -> list[str]:
+    """Distinctive question stems for evidence/selfcheck (single shared list)."""
+    from apps.api.services.text_entities import stem_ru
+
+    raw = re.findall(r"[\wа-яё0-9]{4,}", _norm(question or ""), flags=re.UNICODE)
+    out: list[str] = []
+    seen: set[str] = set()
+    for t in raw:
+        if is_question_meta_token(t):
+            continue
+        st = stem_ru(t)
+        if len(st) < 3 or st in seen:
+            continue
+        seen.add(st)
+        out.append(st)
+    return out
+
+
+def content_stems(text: str) -> list[str]:
+    """Public alias for RU content stems (used by selfcheck)."""
+    return _content_stems(text)
+
+
 def evidence_sufficient(
     question: str,
     sources: list[str] | None = None,
@@ -779,9 +867,6 @@ def evidence_sufficient(
     Default min_key_cover=0.5: half of content stems attested → try answer path.
     """
 
-    from apps.api.services.text_entities import stem_ru
-
-    q = question or ""
     bodies: list[str] = []
     if sources:
         bodies.extend(_source_body(s) for s in sources)
@@ -789,25 +874,7 @@ def evidence_sufficient(
         for ch in chunks:
             bodies.append(getattr(ch, "text", None) or "")
     blob = _norm(" ".join(bodies))
-    q_stop = {
-        "такой", "такая", "такое", "какие", "какой", "кто", "что", "этом", "этого",
-        "скажи", "расскажи", "кратко", "сравни", "изложение", "опиши", "перечисл",
-        "можно", "нужно", "есть", "было", "будет", "согласно", "документам",
-    }
-    raw = re.findall(r"[\wа-яё0-9]{4,}", _norm(q), flags=re.UNICODE)
-    keys: list[str] = []
-    for t in raw:
-        if t in q_stop:
-            continue
-        keys.append(stem_ru(t))
-    deduped: list[str] = []
-    seen_k: set[str] = set()
-    for k in keys:
-        if k in seen_k:
-            continue
-        seen_k.add(k)
-        deduped.append(k)
-    keys = deduped
+    keys = question_content_stems(question)
     if not keys:
         # No distinctive terms → do not hard-block (catalog/overview handled elsewhere)
         return {"ok": True, "cover": 1.0, "missing": [], "keys": []}

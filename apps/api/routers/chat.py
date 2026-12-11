@@ -1463,11 +1463,33 @@ def chat(
                 )
 
                 # Cover check against rewritten/search text (pronoun follow-ups are too short alone).
-                cover = sources_cover_question(search_question or body.question, numbered)
+                _overview_intent = effective_mode in {"author_overview", "summarize"} or (
+                    (retrieval_trace.get("graph") or {}).get("question_type") == "overview"
+                )
+                cover = sources_cover_question(
+                    search_question or body.question,
+                    numbered,
+                    overview=_overview_intent,
+                )
                 sc = answer_supported(answer or "", numbered)
                 retrieval_trace["selfcheck"] = {"cover": cover, "round1": sc}
                 q_terms = len(re.findall(r"[а-яa-zё]{4,}", (body.question or "").lower(), flags=re.I))
-                if not cover.get("ok") and q_terms >= 4:
+                _ans_low = (answer or "").lower()
+                _already_refused = sc.get("reason") == "honest_refusal" or any(
+                    x in _ans_low
+                    for x in (
+                        "не найдено в документах",
+                        "недостаточно данных",
+                        "не найдено",
+                    )
+                )
+                # Do not relabel an already-honest refusal as selfcheck_no_cover.
+                if (
+                    not cover.get("ok")
+                    and q_terms >= 4
+                    and not _already_refused
+                    and not (cover.get("overview") and sc.get("ok"))
+                ):
                     answer = INSUFFICIENT
                     quality_meta["generation_path"] = "selfcheck_no_cover"
                 elif not sc.get("ok") and sc.get("reason") != "honest_refusal":
