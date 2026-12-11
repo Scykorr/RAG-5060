@@ -60,6 +60,8 @@ def _scan_once() -> None:
     if st.get("running"):
         return
 
+    from apps.api.services.inbox_filter import inbox_path_allowed
+
     files: list[Path] = []
     for p in sorted(root.rglob("*")):
         if not p.is_file():
@@ -70,7 +72,7 @@ def _scan_once() -> None:
             continue
         if rel_parts and rel_parts[0] in {"processed", "failed"}:
             continue
-        if p.name.startswith("_") or p.name.startswith("."):
+        if not inbox_path_allowed(p, root=root):
             continue
         if p.suffix.lower() not in {".txt", ".pdf", ".docx", ".md"}:
             continue

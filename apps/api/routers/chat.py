@@ -1121,25 +1121,23 @@ def chat(
                 max_fragment_tokens=_max_ft,
             )
             # Re-number citations to packed (non-boilerplate) sources + verified quotes
-            from apps.api.services.citation_format import build_citation_entry, retrieved_top5
+            from apps.api.services.citation_format import (
+                build_citation_entry,
+                retrieved_top5,
+                section_from_chunk,
+            )
 
             citations = []
             for i, ch in enumerate(packed_chunks, start=1):
                 pref = None
-                section_meta = None
                 if isinstance(ch.metadata_json, dict):
                     pref = ch.metadata_json.get("preferred_author_key")
-                    section_meta = (
-                        ch.metadata_json.get("section")
-                        or ch.metadata_json.get("heading")
-                        or ch.metadata_json.get("title")
-                    )
                 doc_name = source_label_from_filename(
                     name_by_ver.get(ch.version_id, "") or "", preferred_author=pref
                 ) or (name_by_ver.get(ch.version_id) or str(ch.document_id))
                 entry = build_citation_entry(
                     document=doc_name,
-                    section=section_meta,
+                    section=section_from_chunk(ch),
                     quote=(ch.text or "")[:180],
                     source_text=ch.text or "",
                     chunk_id=str(ch.id),

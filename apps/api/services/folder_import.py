@@ -67,14 +67,19 @@ def list_inbox_files(subdir: str | None = None, recursive: bool = True) -> list[
     base = resolve_under_inbox(subdir)
     files: list[dict] = []
     paths = base.rglob("*") if recursive else base.glob("*")
+    from apps.api.services.inbox_filter import inbox_path_allowed
+
+    root = inbox_root()
     for p in sorted(paths):
         if not p.is_file():
             continue
         if p.suffix.lower() not in ALLOWED_EXT:
             continue
-        if p.name.lower() in DENY_NAMES or p.name.startswith("_"):
+        if p.name.lower() in DENY_NAMES:
             continue
-        rel = p.relative_to(inbox_root()).as_posix()
+        if not inbox_path_allowed(p, root=root):
+            continue
+        rel = p.relative_to(root).as_posix()
         st = p.stat()
         files.append(
             {

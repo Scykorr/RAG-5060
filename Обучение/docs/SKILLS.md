@@ -28,7 +28,7 @@
 | S03 | Extractive prompt: короткая цитата | Числовые/именные ответы | `chat_prompt_mode=extractive`; в prompt — «ответь цитатой из источников» | XQuAD |
 | S04 | RuCoS: `@placeholder` → «какое слово вместо пропуска» | Cloze / entity fill | Сформировать query с `@…`; маршрут cloze в chat | Тест 3 |
 | S05 | Fail: сначала retrieval, потом generation | Любой fail ответа | Смотреть chunks/prefix в ERRORS; чинить retrieve до LLM | ERRORS.md |
-| S06 | Не смешивать обучающий inbox с продовым | Смена корпуса | Разные папки/`obuchenie_testN` vs `classic_ru`; при смене — S21 | harness |
+| S06 | Не смешивать обучающий inbox с продовым | Смена корпуса | Разные папки/`obuchenie_testN` vs `classic_ru`; при смене — S21. Подпапки/файлы с префиксом `_` или `.` (напр. `_hold_*`) watcher и import **не** индексируют | harness |
 | S07 | Фиксировать sample seed + revision артефактов | Любой eval | Писать seed/rev в `artifacts/<run-id>/` | artifacts/ |
 | S08 | Pass/fail порог явно | Eval | Метрика + threshold в `Обучение/docs/RESULTS.md` | RESULTS.md |
 | S09 | Deterministic entity fill до LLM | Cloze с эталоном-сущностью | Hard-match entity по chunks; LLM только fallback | Тест 3 |

@@ -168,6 +168,21 @@ def slim_retrieved(retrieved) -> list[dict]:
     return out
 
 
+def _page_str(page) -> str:
+    """Normalize citation page for logs/CSV (int or numeric str → digits; else empty)."""
+    if page is None or page is False:
+        return ""
+    if isinstance(page, bool):
+        return ""
+    if isinstance(page, int):
+        return str(page) if page > 0 else ""
+    s = str(page).strip()
+    if not s or s.lower() in {"none", "null", "nan"}:
+        return ""
+    digits = "".join(ch for ch in s if ch.isdigit())
+    return digits or ""
+
+
 def slim_citations(citations) -> list[dict]:
     out = []
     for c in citations or []:
@@ -180,6 +195,7 @@ def slim_citations(citations) -> list[dict]:
                 "version_id": c.get("version_id"),
                 "section": c.get("section") or "",
                 "section_empty": not bool(c.get("section")),
+                "page": _page_str(c.get("page")),
                 "quote": (c.get("quote") or "")[:200],
                 "quote_verified": c.get("quote_verified"),
                 "label_index": c.get("label_index"),
