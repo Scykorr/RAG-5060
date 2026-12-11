@@ -852,6 +852,24 @@ def content_stems(text: str) -> list[str]:
     return _content_stems(text)
 
 
+def _stem_token_matches(key: str, tok: str) -> bool:
+    """True when tok is the same stem / short inflection — not a longer unrelated compound.
+
+    Blocks «америк» ⊂ «американский» while keeping «петров»↔«петрова».
+    """
+
+    k = (key or "").strip()
+    t = (tok or "").strip()
+    if not k or not t:
+        return False
+    if k == t:
+        return True
+    if t.startswith(k) or k.startswith(t):
+        # Inflection / case ending only — reject long compound extensions.
+        return abs(len(t) - len(k)) <= 3
+    return False
+
+
 def _stem_hits_in_text(keys: list[str], text: str) -> tuple[list[str], list[str]]:
     """Return (hits, missing) for distinctive stems against normalized text."""
 
@@ -862,14 +880,57 @@ def _stem_hits_in_text(keys: list[str], text: str) -> tuple[list[str], list[str]
     hits: list[str] = []
     missing: list[str] = []
     for k in keys:
-        if k in blob or k in blob_stems or any(k in b for b in blob.split()):
+        if k.isdigit() or re.fullmatch(r"\d{3,}", k or ""):
+            # Digits must appear literally (1492 ≠ 2010).
+            if k in blob or k in re.sub(r"\D", " ", blob):
+                hits.append(k)
+            else:
+                missing.append(k)
+            continue
+        if k in blob_stems or any(_stem_token_matches(k, b) for b in blob.split() if len(b) >= 3):
             hits.append(k)
             continue
-        if any(k in tok or tok.startswith(k) for tok in blob_stems if len(tok) >= 4):
+        if any(_stem_token_matches(k, tok) for tok in blob_stems if len(tok) >= 3):
+            hits.append(k)
+            continue
+        # Literal whole-word / contiguous stem in blob (not bare substring of compounds).
+        if re.search(rf"(?<![\wа-яё]){re.escape(k)}(?![\wа-яё])", blob):
             hits.append(k)
             continue
         missing.append(k)
     return hits, missing
+
+
+def question_digit_anchors(question: str) -> list[str]:
+    """Distinctive numbers/years from the question that must appear in evidence/excerpts.
+
+    Years (4+ digits) are always hard anchors. Short model/law numbers are hard
+    anchors only when the question names a *single* such code (not «7 или 8»).
+    """
+
+    q = question or ""
+    out: list[str] = []
+    seen: set[str] = set()
+    # Years and long ids (1492, 1905, article ranges stay as full token).
+    for m in re.finditer(r"\b(\d{4,})\b", q):
+        d = m.group(1)
+        if d not in seen:
+            seen.add(d)
+            out.append(d)
+    shorts: list[str] = []
+    short_seen: set[str] = set()
+    for m in re.finditer(
+        r"(?i)(?:№\s*|фз\s*|fz\s*)(\d{1,4})\b|([A-Za-z][A-Za-z0-9\-]{1,30})\s*(\d{1,3})\b",
+        q,
+    ):
+        d = m.group(1) or m.group(3)
+        if d and d not in short_seen and d not in seen:
+            short_seen.add(d)
+            shorts.append(d)
+    # Single focused code/model → hard require; alternatives (7 vs 8) → leave to anchors.
+    if len(shorts) == 1:
+        out.extend(shorts)
+    return out
 
 
 def evidence_sufficient(
@@ -885,6 +946,7 @@ def evidence_sufficient(
     top excerpts. Missing key entity → insufficient. Borderline (≥ half of keys)
     still allows LLM+guard (prefer false answer risk over false refusal).
     Default min_key_cover=0.5: half of content stems attested → try answer path.
+    Hard rule: digit/year anchors from the question must appear in sources.
     """
 
     bodies: list[str] = []
@@ -893,18 +955,23 @@ def evidence_sufficient(
     if chunks:
         for ch in chunks:
             bodies.append(getattr(ch, "text", None) or "")
+    blob = " ".join(bodies)
     keys = question_content_stems(question)
-    if not keys:
+    digits = question_digit_anchors(question)
+    if not keys and not digits:
         # No distinctive terms → do not hard-block (catalog/overview handled elsewhere)
-        return {"ok": True, "cover": 1.0, "missing": [], "keys": []}
-    hits, still_missing = _stem_hits_in_text(keys, " ".join(bodies))
-    cover = len(hits) / max(1, len(keys))
-    ok = cover >= float(min_key_cover)
+        return {"ok": True, "cover": 1.0, "missing": [], "keys": [], "digits": []}
+    hits, still_missing = _stem_hits_in_text(keys, blob) if keys else ([], [])
+    cover = len(hits) / max(1, len(keys)) if keys else 1.0
+    digit_missing = [d for d in digits if d not in _norm(blob)]
+    ok = cover >= float(min_key_cover) and not digit_missing
     return {
         "ok": ok,
         "cover": cover,
-        "missing": still_missing,
+        "missing": still_missing + digit_missing,
         "keys": keys,
+        "digits": digits,
+        "digit_missing": digit_missing,
         "min_key_cover": float(min_key_cover),
     }
 
@@ -975,7 +1042,8 @@ def excerpt_relevant_to_question(
 
     keys = question_content_stems(question)
     anchors = question_anchor_stems(question)
-    if not keys and not anchors:
+    digits = question_digit_anchors(question)
+    if not keys and not anchors and not digits:
         return {
             "ok": True,
             "cover": 1.0,
@@ -983,42 +1051,55 @@ def excerpt_relevant_to_question(
             "missing": [],
             "keys": [],
             "anchors": [],
+            "digits": [],
             "min_stem_cover": cover_thr,
             "min_stem_hits": hits_thr,
             "mode": "empty",
         }
+    ex_n = _norm(excerpt or "")
+    digit_missing = [d for d in digits if d not in ex_n]
     hits, missing = _stem_hits_in_text(keys or anchors, excerpt)
-    cover = len(hits) / max(1, len(keys or anchors))
-    need_hits = min(hits_thr, len(keys or anchors))
+    cover = len(hits) / max(1, len(keys or anchors)) if (keys or anchors) else 1.0
+    need_hits = min(hits_thr, len(keys or anchors)) if (keys or anchors) else 0
+    # Grounded year/code lowers lexical bar (opening verb may not match «открытие»).
+    if digits and not digit_missing:
+        cover_thr = min(cover_thr, 0.4)
+        need_hits = min(need_hits, 1) if (keys or anchors) else 0
     mode = "stems"
     if anchors:
         a_hits, a_missing = _stem_hits_in_text(anchors, excerpt)
         need_anch = max(1, (len(anchors) + 1) // 2)
-        ok = len(a_hits) >= need_anch
+        # Anchors alone are not enough when the question names a year/code that the
+        # excerpt does not carry (parametric traps with a shared proper-name stem).
+        ok = len(a_hits) >= need_anch and not digit_missing
         mode = "anchors"
         return {
             "ok": ok,
             "cover": cover,
             "hits": len(hits),
             "hit_stems": hits,
-            "missing": missing,
+            "missing": missing + digit_missing,
             "keys": keys,
             "anchors": anchors,
             "anchor_hits": a_hits,
             "anchor_missing": a_missing,
+            "digits": digits,
+            "digit_missing": digit_missing,
             "min_stem_cover": cover_thr,
             "min_stem_hits": need_anch,
             "mode": mode,
         }
-    ok = cover >= cover_thr and len(hits) >= need_hits
+    ok = cover >= cover_thr and len(hits) >= need_hits and not digit_missing
     return {
         "ok": ok,
         "cover": cover,
         "hits": len(hits),
         "hit_stems": hits,
-        "missing": missing,
+        "missing": missing + digit_missing,
         "keys": keys,
         "anchors": anchors,
+        "digits": digits,
+        "digit_missing": digit_missing,
         "min_stem_cover": cover_thr,
         "min_stem_hits": need_hits,
         "mode": mode,

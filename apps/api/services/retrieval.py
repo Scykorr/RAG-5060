@@ -57,6 +57,89 @@ def rrf_fuse(
     return sorted(scores.items(), key=lambda x: x[1], reverse=True)
 
 
+def extract_query_specifiers(question: str) -> dict[str, list]:
+    """Model/version/law/part markers from the question (corpus-agnostic)."""
+
+    q = question or ""
+    qn = _norm_ru(q)
+    model_pairs: list[tuple[str, str]] = []
+    law_nums: list[str] = []
+    part_nums: list[str] = []
+    for m in re.finditer(r"([A-Za-z][A-Za-z0-9\-]{1,40})\s*([0-9]{1,3})\b", q):
+        model_pairs.append((m.group(1).lower(), m.group(2)))
+    for m in re.finditer(r"(?i)(?:фз|fz)\s*(?:№\s*)?(\d{1,4})\b", qn):
+        law_nums.append(m.group(1))
+    for m in re.finditer(r"№\s*(\d{1,4})(?:\s*[-–]?\s*(?:фз|fz|i|і))?", qn):
+        if m.group(1) not in law_nums:
+            law_nums.append(m.group(1))
+    for m in re.finditer(
+        r"(?i)(?:часть|глава|главы|ч\.|гл\.)\s*([0-9ivxlc]+(?:\s*[-–]\s*[0-9ivxlc]+)?)",
+        qn,
+    ):
+        part_nums.append(re.sub(r"\s+", "", m.group(1)))
+    return {
+        "model_pairs": model_pairs,
+        "law_nums": law_nums,
+        "part_nums": part_nums,
+    }
+
+
+def _filename_nums(name_l: str) -> list[str]:
+    return re.findall(r"(?<!\d)(\d{1,4})(?!\d)", name_l or "")
+
+
+def _strip_part_markers(name_l: str) -> str:
+    return re.sub(
+        r"(?:,?\s*)?(?:часть|глава|главы|ч\.|гл\.)\s*[0-9ivxlc\-–]+.*$",
+        "",
+        name_l or "",
+        flags=re.I,
+    ).strip(" ,;—-")
+
+
+def specifier_score_delta(question: str, name: str, *, text: str = "") -> float:
+    """Boost exact version/law match; penalize conflicting sibling markers."""
+
+    specs = extract_query_specifiers(question)
+    name_l = _norm_ru((name or "").replace("_", " ").replace("__", " "))
+    text_l = _norm_ru(text or "")
+    delta = 0.0
+    name_nums = _filename_nums(name_l)
+
+    for fam, num in specs["model_pairs"]:
+        fam_n = _norm_ru(fam)
+        family_hit = fam_n in name_l or fam_n in text_l
+        if not family_hit:
+            continue
+        if num in name_nums or re.search(rf"(?<!\d){re.escape(num)}(?!\d)", name_l):
+            delta += 0.7
+        elif name_nums:
+            # Same family, different version/model number → sibling conflict.
+            delta -= 0.85
+
+    for num in specs["law_nums"]:
+        if re.search(rf"(?:фз|fz|№)\s*{re.escape(num)}\b", name_l) or (
+            num in name_nums and re.search(r"(?:фз|fz|№|закон)", name_l)
+        ):
+            delta += 0.65
+        elif re.search(r"(?:фз|fz|№)", name_l):
+            others = [
+                n
+                for n in re.findall(r"(?:фз|fz|№)\s*(\d{1,4})", name_l)
+                if n != num
+            ]
+            if others:
+                delta -= 0.7
+
+    if specs["part_nums"]:
+        joined = "|".join(re.escape(p) for p in specs["part_nums"])
+        if re.search(rf"(?:часть|глава|главы|ч\.|гл\.)\s*(?:{joined})", name_l):
+            delta += 0.45
+        elif re.search(r"(?:часть|глава|главы|ч\.|гл\.)\s*[0-9ivxlc]", name_l):
+            delta -= 0.4
+    return delta
+
+
 def heuristic_rerank(
     question: str,
     chunks: list[Chunk],
@@ -73,6 +156,8 @@ def heuristic_rerank(
         for t in re.findall(r"[\wа-яА-ЯёЁ]{3,}", qn, flags=re.UNICODE)
         if t not in _STOP and len(t) >= 3
     ]
+    specs = extract_query_specifiers(question)
+    part_unspecified = not specs["part_nums"]
     max_ord = max((int(c.ordinal or 0) for c in chunks), default=1) or 1
     scored: list[tuple[float, Chunk]] = []
     for ch in chunks:
@@ -95,6 +180,13 @@ def heuristic_rerank(
             bonus += 0.12
         if work_stem and work_stem.lower() in (name or "").lower().replace(" ", "_"):
             bonus += 0.35
+        # Exact model/law/part markers; conflict penalty for siblings.
+        bonus += specifier_score_delta(question, name, text=ch.text or "")
+        # When the question does not name a part/chapter, do not let a part marker
+        # in the filename outrank a stronger content match among sibling parts.
+        if part_unspecified and re.search(r"(?:часть|глава|главы|ч\.|гл\.)\s*\d", name_l):
+            bonus -= 0.12
+            bonus += 0.35 * cover
         ordinal = float(ch.ordinal or 0)
         if want_ending:
             # Prefer last chunks of the matched work
@@ -146,15 +238,16 @@ def _boost_fused_by_filename(
         for t in re.findall(r"[\wа-яА-ЯёЁ]{4,}", qn, flags=re.UNICODE)
         if t not in _STOP
     ]
-    if not terms:
-        return fused
     out: list[tuple[uuid.UUID, float]] = []
     for cid, score in fused:
-        name_l = _norm_ru((filenames_by_chunk.get(cid) or "").replace("_", " ").replace("__", " "))
-        hits = sum(1 for t in terms if t in name_l)
-        bonus = title_weight * (hits / max(1, min(3, len(terms))))
+        name = filenames_by_chunk.get(cid) or ""
+        name_l = _norm_ru(name.replace("_", " ").replace("__", " "))
+        hits = sum(1 for t in terms if t in name_l) if terms else 0
+        bonus = title_weight * (hits / max(1, min(3, len(terms)))) if terms else 0.0
         if hits >= 2:
             bonus += title_weight * 0.5
+        # Sibling version/law disambiguation at fusion stage.
+        bonus += 0.85 * specifier_score_delta(question, name)
         out.append((cid, score + bonus))
     out.sort(key=lambda x: x[1], reverse=True)
     return out
@@ -524,6 +617,7 @@ def hybrid_retrieve(
     want_ending: bool = False,
     even_sample: bool = False,
     diag: dict[str, Any] | None = None,
+    work_pin_mode: str = "title",
 ) -> list[Chunk]:
     snap = get_capabilities_snapshot(refresh_if_stale_sec=60.0)
     policy = snap.get("policy") or {}
@@ -706,11 +800,21 @@ def hybrid_retrieve(
             scored.sort(key=lambda x: x[0], reverse=True)
             scoped = [c for _, c in scored[: max(limit * 3, limit)]]
 
-        # Merge: scoped first (work-bound), then filtered fusion hits.
+        # Merge policy:
+        # - title/quoted/stem pin: scoped first (work-bound), then fusion hits.
+        # - character-only soft pin: keep fusion order first so a weak character
+        #   binding cannot replace a stronger BM25/dense neighbor with another topic.
         # Soft pin: if stems match nothing usable, keep unfiltered fusion (do not empty).
+        pin_mode = (work_pin_mode or "title").strip().lower()
+        promote_scoped = pin_mode in {"title", "hard", "strict"}
         seen: set[uuid.UUID] = set()
         merged: list[Chunk] = []
-        for c in scoped + filtered:
+        primary = scoped + filtered if promote_scoped else (filtered + scoped)
+        # When soft: prefer original fusion order among filtered, then scoped extras.
+        if not promote_scoped and ordered:
+            fusion_first = [c for c in ordered if c.id in {x.id for x in filtered}]
+            primary = fusion_first + [c for c in scoped if c.id not in {x.id for x in fusion_first}]
+        for c in primary:
             if c.id in seen:
                 continue
             seen.add(c.id)
@@ -727,6 +831,9 @@ def hybrid_retrieve(
         else:
             # Stems did not match any filename — ignore pin (soft).
             pass
+        if diag is not None:
+            fa = diag.setdefault("filters_applied", {})
+            fa["work_pin_mode"] = pin_mode
     if even_sample and ordered:
         # Uniform sample across ordinals of the dominant work (summarize path).
         by_ver: dict[uuid.UUID, list[Chunk]] = {}

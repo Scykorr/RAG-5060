@@ -695,6 +695,10 @@ Closed remaining items from `.cursor/plans/admin_ui_launcher_1e36b3e7.plan.md`:
 - Smoke: «сколько Чехова…» → catalog, 77 названий; AGENTS.md секция «Chat: произвольные RU-запросы»
 - Канон: S33–S34, A12; зеркала `Обучение/docs/*`
 
+## 2026-12-12 — 0.4.2-part4 (extractive neg + sibling disambiguation)
+
+Закрыта утечка extractive на parametric (digit/year anchors + строгий stem-hit). Sibling boost/штраф для моделей/ФЗ; soft work_pin без title-pin на character-only. Pytest **287**. Отчёт `docs/SUMMARY_042_PART4.md`; eval `artifacts/042_full102_p4/graph_off/`. Push нет.
+
 ## 2026-12-11 — 0.4.2-part3 (retrieval diagnostics + fact misses)
 
 Диагностика 34 misses: pack-as-author / catalog short-circuit / loose work-pin. Stage fields в `quality.retrieval`; общие фиксы intent+RRF/title/diversify. Pytest **278**. Отчёты `042_retrieval_diag.md`, `SUMMARY_042_RETRIEVAL.md`; eval `artifacts/042_full102_p3/graph_off/`. Push нет.

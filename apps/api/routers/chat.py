@@ -463,6 +463,7 @@ def _retrieve(
     want_ending: bool = False,
     even_sample: bool = False,
     diag: dict | None = None,
+    work_pin_mode: str = "title",
 ) -> list[Chunk]:
     focus = _retrieve_focus_text(question)
     terms = [
@@ -497,6 +498,7 @@ def _retrieve(
         want_ending=want_ending,
         even_sample=even_sample,
         diag=diag,
+        work_pin_mode=work_pin_mode,
     )
 
     # Cloze: keep best document's chunks when blank-sentence is embedded in corpus
@@ -903,6 +905,18 @@ def chat(
 
         overviewish = effective_mode in {"author_overview", "summarize"}
         stage_diag: dict[str, Any] = {}
+        # Hard work/title pin only for explicit title/quoted matches.
+        # Character/stem-only hits stay soft so fusion (BM25/dense) is not demoted.
+        _wi = next((n for n in (intent.notes or []) if str(n).startswith("work_index:")), "")
+        _reason = _wi.split(":", 1)[-1] if _wi else ""
+        work_pin_mode = (
+            "title"
+            if ("quoted" in _reason or re.search(r"(^|\+)title(\+|$)", _reason))
+            else "soft"
+        )
+        # Soft/character bindings must not apply title_contains (wrong-work pin).
+        if work_pin_mode != "title":
+            title_contains = None
 
         def _run_retrieve(
             qtext: str,
@@ -930,6 +944,7 @@ def chat(
                 want_ending=bool(intent.want_ending),
                 even_sample=overviewish,
                 diag=dref,
+                work_pin_mode=work_pin_mode if use_work_pin else "soft",
             )
 
         def _merge_chunks(parts: list[list[Chunk]], *, cap: int) -> list[Chunk]:
