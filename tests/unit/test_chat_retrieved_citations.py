@@ -5,8 +5,6 @@ from __future__ import annotations
 import uuid
 from unittest.mock import MagicMock, patch
 
-from fastapi.testclient import TestClient
-
 from apps.api.auth import AuthUser, get_current_user
 from apps.api.db import get_db
 from apps.api.main import app
