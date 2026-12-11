@@ -15,10 +15,17 @@ _PROMPT_SHARE_NUM = 6000
 _PROMPT_SHARE_DEN = 8192
 _DEFAULT_CTX = 8192
 _MAX_ANSWER = 1024
-_MAX_FRAGMENTS = 4
+# Floors/ceils for fragment packing — scaled by ctx in compute_prompt_budget.
+_MIN_FRAGMENTS = 2
+_MAX_FRAGMENTS = 8
+_MIN_FRAGMENT_TOKENS = 280
 _MAX_FRAGMENT_TOKENS = 1000
 _SAFETY_RATIO = 0.12
 _CTX_CACHE_TTL_SEC = 300.0
+# Answer reserve: 12–18% of window, clamped (small ctx keeps headroom for excerpts).
+_ANSWER_RATIO = 0.15
+_ANSWER_FLOOR = 128
+_ANSWER_CEIL = 1024
 
 _ctx_lock = threading.Lock()
 _ctx_cache: dict[str, Any] = {"value": None, "at": 0.0, "source": "unset"}
@@ -100,18 +107,36 @@ def compute_prompt_budget(
     answer_reserve: int | None = None,
     system_reserve: int | None = None,
 ) -> dict[str, int]:
-    """Return prompt/excerpts/answer budgets from live context_length."""
+    """Return prompt/excerpts/answer budgets from live context_length.
+
+    Fragment count/size scale with window so ctx 2048 still keeps most tokens for
+    excerpts; larger windows allow more/longer fragments. No model-name branches.
+    """
 
     ctx = int(context_length) if context_length and int(context_length) > 0 else _DEFAULT_CTX
-    answer = min(_MAX_ANSWER, max(128, int(answer_reserve) if answer_reserve else max(128, int(ctx * 0.15))))
-    answer = min(_MAX_ANSWER, answer)
-    safety = max(256, int(ctx * _SAFETY_RATIO))
-    system = max(256, int(system_reserve) if system_reserve else int(ctx * 0.08))
+    if answer_reserve is not None:
+        answer = int(answer_reserve)
+    else:
+        answer = int(ctx * _ANSWER_RATIO)
+    answer = max(_ANSWER_FLOOR, min(_ANSWER_CEIL, answer))
+    # Tiny windows: prefer excerpts over a fat answer reserve
+    if ctx <= 2048:
+        answer = min(answer, max(_ANSWER_FLOOR, int(ctx * 0.12)))
+    safety = max(128 if ctx <= 2048 else 256, int(ctx * _SAFETY_RATIO))
+    system = max(128 if ctx <= 2048 else 256, int(system_reserve) if system_reserve else int(ctx * 0.08))
+    if ctx <= 2048:
+        system = min(system, 200)
     share = max(256, int(ctx * _PROMPT_SHARE_NUM / _PROMPT_SHARE_DEN))
     prompt_limit = min(share, max(256, ctx - answer - safety))
-    # Excerpts get what remains after system+question reserve (~120 tok for question/tail).
-    question_reserve = 120
-    excerpts = max(256, prompt_limit - system - question_reserve)
+    # Excerpts get what remains after system+question reserve.
+    question_reserve = 80 if ctx <= 2048 else 120
+    excerpts = max(200 if ctx <= 2048 else 256, prompt_limit - system - question_reserve)
+    # Scale fragments: ~1 per 700 excerpt tokens, clamped 2–8; each fragment ≤ excerpts/2.
+    max_fragments = max(_MIN_FRAGMENTS, min(_MAX_FRAGMENTS, max(2, excerpts // 700 + 1)))
+    max_fragment_tokens = max(
+        _MIN_FRAGMENT_TOKENS,
+        min(_MAX_FRAGMENT_TOKENS, max(_MIN_FRAGMENT_TOKENS, excerpts // max(1, max_fragments))),
+    )
     return {
         "context_length": ctx,
         "prompt_limit": prompt_limit,
@@ -119,8 +144,8 @@ def compute_prompt_budget(
         "answer_reserve": answer,
         "system_reserve": system,
         "safety": safety,
-        "max_fragments": _MAX_FRAGMENTS,
-        "max_fragment_tokens": _MAX_FRAGMENT_TOKENS,
+        "max_fragments": int(max_fragments),
+        "max_fragment_tokens": int(max_fragment_tokens),
     }
 
 

@@ -14,7 +14,12 @@ from apps.api.db import get_db
 from apps.api.models import AppSetting, ChatMessage, ChatSession, Chunk, Document, DocumentVersion
 from apps.api.services import ollama as ollama_svc
 from apps.api.services import query_intent as qi
-from apps.api.services.answer_guard import honest_extractive, source_label_from_filename, validate_answer
+from apps.api.services.answer_guard import (
+    evidence_sufficient,
+    honest_extractive,
+    source_label_from_filename,
+    validate_answer,
+)
 from apps.api.services.llm_adapter import generate as llm_generate
 from apps.api.services.llm_adapter import generate_rag, pack_sources_for_budget
 from apps.api.services.text_entities import (
@@ -414,6 +419,13 @@ class ChatIn(BaseModel):
     session_id: uuid.UUID | None = None
     # Optional eval override: lexical | hybrid | auto(default)
     retrieval_mode: str | None = Field(default=None, max_length=32)
+    # Opt-in: allow claims outside documents (default strict_documents).
+    allow_general_knowledge: bool | None = None
+    answer_mode: str | None = Field(
+        default=None,
+        max_length=40,
+        description="strict_documents | allow_general_knowledge (optional alias)",
+    )
 
 
 class SessionCreateIn(BaseModel):
@@ -1080,12 +1092,33 @@ def chat(
             if effective_mode == "general" and intent.intent == "general" and "сравни" in body.question.lower():
                 strategy = "compare"
 
+            try:
+                from apps.api.services.token_budget import compute_prompt_budget, resolve_context_length
+
+                _ctx, _ = resolve_context_length(
+                    probe_ctx=int(
+                        ((get_capabilities_snapshot(refresh_if_stale_sec=60.0).get("probe") or {}).get("llm") or {}).get(
+                            "effective_ctx"
+                        )
+                        or 0
+                    )
+                    or None,
+                    fallback=2048,
+                )
+                _caps = compute_prompt_budget(_ctx)
+                _max_fr = int(_caps.get("max_fragments") or 4)
+                _max_ft = int(_caps.get("max_fragment_tokens") or 1000)
+                budget = min(budget, int(_caps.get("excerpts_budget") or budget))
+            except Exception:  # noqa: BLE001
+                _max_fr, _max_ft = 4, 1000
             numbered, packed_chunks = pack_sources_for_budget(
                 chunks,
                 budget_tokens=budget,
                 chars_per_token=cpt,
                 filenames=name_by_ver,
                 return_chunks=True,
+                max_fragments=_max_fr,
+                max_fragment_tokens=_max_ft,
             )
             # Re-number citations to packed (non-boilerplate) sources + verified quotes
             from apps.api.services.citation_format import build_citation_entry, retrieved_top5
@@ -1120,6 +1153,25 @@ def chat(
                 packed_chunks, name_by_ver=name_by_ver, stage="packed_for_generation"
             )
 
+            # Answer mode: strict by default; opt-in general knowledge via body or setting.
+            _mode_raw = (body.answer_mode or "").strip().lower()
+            _allow_gk = bool(body.allow_general_knowledge) or _mode_raw in {
+                "allow_general_knowledge",
+                "documents_plus_general",
+                "general",
+            }
+            if not _allow_gk:
+                try:
+                    _allow_gk = (_setting(db, "allow_general_knowledge", "0") or "0").strip() in {
+                        "1",
+                        "true",
+                        "yes",
+                        "on",
+                    }
+                except Exception:  # noqa: BLE001
+                    _allow_gk = False
+            answer_mode = "allow_general_knowledge" if _allow_gk else "strict_documents"
+
             quality_meta: dict[str, Any] = {
                 "generation_path": None,
                 "support_ratio": None,
@@ -1127,9 +1179,29 @@ def chat(
                 "endpoint": None,
                 "raw_preview": None,
                 "retrieval": retrieval_trace,
+                "answer_mode": answer_mode,
+                "evidence": None,
             }
 
+            # Unified evidence gate (strict): insufficient → not_found, never extractive, no LLM.
+            _ev = evidence_sufficient(
+                body.question,
+                numbered,
+                chunks=packed_chunks,
+                min_key_cover=0.5,
+            )
+            quality_meta["evidence"] = {
+                "ok": _ev.get("ok"),
+                "cover": _ev.get("cover"),
+                "missing": (_ev.get("missing") or [])[:12],
+            }
+            evidence_ok = bool(_ev.get("ok")) or _allow_gk
+
             def _extractive_fallback() -> str:
+                # Only when evidence gate passed — never on traps/unanswerable.
+                if not evidence_ok:
+                    quality_meta["generation_path"] = "not_found"
+                    return "не найдено в документах"
                 quality_meta["generation_path"] = "honest_extractive"
                 return honest_extractive(numbered, chunks=packed_chunks, question=body.question)
 
@@ -1173,6 +1245,7 @@ def chat(
                     citation_token_overlap_min=cite_ov,
                     min_grounded_ratio=min_ground,
                     sentence_support_token_min=sent_tok,
+                    allow_general_knowledge=_allow_gk,
                 )
                 try:
                     gen = generate_rag(
@@ -1221,12 +1294,12 @@ def chat(
                 quality_meta["polish"] = gate.get("polish")
                 quality_meta["citation_labels"] = gate.get("citation_labels")
                 if gate.get("refuse"):
-                    # L1g: below support → try honest extractive before hard not_found
-                    if packed_chunks:
+                    # Extractive only when evidence gate passed; else pure not_found.
+                    if evidence_ok and packed_chunks:
                         fb = _extractive_fallback()
                         if fb and "не найдено" not in (fb or "").lower():
                             return fb
-                    quality_meta["generation_path"] = "honest_not_found"
+                    quality_meta["generation_path"] = "not_found"
                     return "не найдено в документах"
                 if gate.get("ok"):
                     quality_meta["generation_path"] = "llm"
@@ -1274,7 +1347,11 @@ def chat(
                     return gate2.get("answer") or raw2 or ""
                 return _extractive_fallback()
 
-            if effective_mode == "cloze" or (cfg["mode"] == "cloze" and "_____" in body.question):
+            if not evidence_ok:
+                quality_meta["generation_path"] = "not_found"
+                answer = "не найдено в документах"
+                outcome = "not_found"
+            elif effective_mode == "cloze" or (cfg["mode"] == "cloze" and "_____" in body.question):
                 candidates = _extract_entity_candidates([c.text for c in chunks])
                 fb = _cloze_fallback(body.question, chunks)
                 if fb and _norm_ru(fb) not in _ENTITY_DENY:
@@ -1539,6 +1616,10 @@ def chat(
         "model": model,
         "message_id": str(asst.id),
         "intent": intent.to_dict(),
+        "answer_mode": (
+            (quality_meta.get("answer_mode") if "quality_meta" in locals() else None)
+            or "strict_documents"
+        ),
     }
     if "retrieved_payload" in locals() and retrieved_payload is not None:
         out["retrieved"] = retrieved_payload

@@ -232,17 +232,18 @@ def continues_source(answer: str, sources: list[str]) -> bool:
 
 
 def copies_prompt_or_sources(answer: str, prompt: str, sources: list[str], *, ngram: int = 8, ratio: float = 0.35) -> bool:
-    an = _norm(answer)
+    an = _norm(re.sub(r"\s*\[\d+\]", "", answer or ""))
     if not an or len(an) < 20:
         return False
     if "вопрос:" in an and "источники:" in an:
         return True
-    if ngram_overlap_ratio(answer, sources, n=ngram) >= ratio:
+    if ngram_overlap_ratio(an, sources, n=min(ngram, 6)) >= ratio:
         return True
     for src in sources[:3]:
         # Strip leading [n] cite whether or not a newline follows (UI sources are often one line).
-        body = _norm(re.sub(r"^\[\d+\]\s*", "", src, count=1))[:180]
-        if len(body) >= 40 and body in an:
+        body = _norm(re.sub(r"^\[\d+\]\s*", "", src, count=1)).rstrip(" .")
+        body = body[:180]
+        if len(body) >= 40 and (body in an or an.rstrip(" .") in body or an.rstrip(" .") == body):
             return True
     for line in (prompt or "").splitlines():
         ln = _norm(line)
@@ -373,22 +374,91 @@ def scrub_invalid_citation_tokens(text: str, *, max_label: int) -> tuple[str, di
     return out, {"invalid_citations": invalid, "valid_citation_tokens": valid_hits}
 
 
+def _content_stems(text: str) -> list[str]:
+    """Content stems for RU paraphrase grounding (shared stem_ru from text_entities)."""
+    from apps.api.services.text_entities import stem_ru
+
+    raw = re.findall(r"[\wа-яё]{3,}", _norm(text), flags=re.UNICODE)
+    stop = {
+        "это", "как", "что", "для", "или", "при", "без", "над", "под", "про",
+        "кто", "где", "чем", "есть", "был", "была", "были", "этот", "эта", "эти",
+        "того", "том", "также", "только", "можно", "нужно", "согласно",
+        "документам", "источнику", "источникам", "выдержке", "the", "and", "for",
+    }
+    out: list[str] = []
+    for t in raw:
+        if t in stop or len(t) < 3:
+            continue
+        out.append(stem_ru(t))
+    return out
+
+
+def _strict_entities(sent: str) -> list[str]:
+    """Numbers and mid-sentence Capitalized tokens that must appear in sources."""
+    body = sent or ""
+    ents: list[str] = []
+    for m in re.finditer(r"\b\d+(?:[.,]\d+)?\b", body):
+        ents.append(m.group(0).replace(",", "."))
+    for m in re.finditer(r"(?<![.!?…]\s)(?<!^)\b([A-ZА-ЯЁ][\wа-яёA-ZА-ЯЁ\-]{2,})\b", body):
+        tok = m.group(1)
+        # Skip pure Latin ALLCAPS units (VAT/RUB) — digits carry the claim cross-lang.
+        if re.fullmatch(r"[A-Z]{2,}", tok):
+            continue
+        ents.append(tok)
+    # Cyrillic abbreviations only
+    for m in re.finditer(r"\b([А-ЯЁ]{2,})\b", body):
+        ents.append(m.group(1))
+    return ents
+
+
+def _entity_in_source(ent: str, src_blob: str) -> bool:
+    from apps.api.services.text_entities import stem_ru
+
+    e = _norm(ent)
+    if not e:
+        return True
+    if e in src_blob:
+        return True
+    digits = re.sub(r"\D", "", e)
+    if digits and len(digits) >= 2 and digits in re.sub(r"\D", "", src_blob):
+        return True
+    st = stem_ru(e)
+    if len(st) >= 3 and st in src_blob:
+        return True
+    # Proper-name cases: Иваном/Петровым vs Иван/Петров — prefix ≥4 chars
+    if len(e) >= 4:
+        pref = e[: max(4, len(e) - 3)]
+        if pref in src_blob:
+            return True
+        for tok in re.findall(r"[\wа-яё]{3,}", src_blob, flags=re.UNICODE):
+            if tok.startswith(pref[:4]) or e.startswith(tok[:4]):
+                return True
+    return False
+
+
 def sentence_is_grounded(sent: str, sources: list[str], *, token_min: float) -> tuple[bool, float, list[int]]:
     """Return (grounded?, best_overlap, supporting_source_indices 1-based).
 
-    Token overlap alone is too weak (shared names → hallucinations). Require a
-    4-gram of content words in some source; years/numbers must appear in sources.
+    RU stem overlap accepts paraphrase; numbers/proper names must match strictly.
+    Exact 4-gram remains a strong positive signal but is not the only path.
     """
 
     body = re.sub(r"\s*\[\d+\]", "", sent).strip()
     if len(body) < 12:
         return False, 0.0, []
     src_blob = _norm(" ".join(_source_body(s) for s in sources))
-    # Numeric/year claims must be attested
-    nums = re.findall(r"\b(?:1[5-9]\d{2}|20\d{2}|\d{4,})\b", body)
-    for num in nums:
-        if num not in src_blob and _norm(num) not in src_blob:
+    for ent in _strict_entities(body):
+        if not _entity_in_source(ent, src_blob):
             return False, 0.0, []
+    nums = re.findall(r"\b(?:\d{1,3}(?:[.,]\d+)?|\d{4,}|1[5-9]\d{2}|20\d{2})\b", body)
+    for num in nums:
+        if not _entity_in_source(num, src_blob):
+            return False, 0.0, []
+
+    stems = _content_stems(body)
+    src_stems = set(_content_stems(src_blob))
+    stem_hit = (sum(1 for s in stems if s in src_stems) / max(1, len(stems))) if stems else 0.0
+
     words = re.findall(r"[\wа-яё]{4,}", _norm(body), flags=re.UNICODE)
     has_4gram = False
     if len(words) >= 4:
@@ -397,20 +467,29 @@ def sentence_is_grounded(sent: str, sources: list[str], *, token_min: float) -> 
                 has_4gram = True
                 break
     elif len(words) >= 2:
-        # Short sentence: require full token span in a source
         has_4gram = " ".join(words) in src_blob
-    # Cross-lang paraphrase: shared long digit anchors (invoice 12500) ground the claim
-    strong_digits = [n for n in nums if len(n) >= 4 and n in src_blob]
+    strong_digits = [
+        n for n in nums if len(re.sub(r"\D", "", n)) >= 4 and _entity_in_source(n, src_blob)
+    ]
     digit_grounded = len(strong_digits) >= 1 and _token_overlap(body, src_blob) >= max(0.08, token_min * 0.5)
+    # ≥~28% content stems in sources ≈ paraphrase OK (principle, not question-tuned)
+    stem_grounded = stem_hit >= max(0.28, float(token_min))
     scored: list[tuple[float, int]] = []
     for i, src in enumerate(sources, start=1):
-        ov = _token_overlap(body, _source_body(src))
-        if ov >= token_min or (digit_grounded and ov >= token_min * 0.4):
-            scored.append((ov, i))
+        sb = _source_body(src)
+        ov = _token_overlap(body, sb)
+        sst = set(_content_stems(sb))
+        st_ov = (sum(1 for s in stems if s in sst) / max(1, len(stems))) if stems and sst else 0.0
+        score = max(ov, st_ov)
+        if score >= token_min * 0.7 or (digit_grounded and ov >= token_min * 0.35) or st_ov >= 0.28:
+            scored.append((score, i))
     scored.sort(key=lambda t: (-t[0], t[1]))
-    if not scored or not (has_4gram or digit_grounded):
-        return False, (scored[0][0] if scored else 0.0), []
+    if not scored or not (has_4gram or digit_grounded or stem_grounded):
+        return False, (scored[0][0] if scored else stem_hit), []
     return True, scored[0][0], [i for _ov, i in scored]
+
+
+_GENERAL_KNOWLEDGE_MARK = " (из общих знаний, без источника)"
 
 
 def polish_answer_citations(
@@ -424,10 +503,12 @@ def polish_answer_citations(
     min_support: float | None = 0.3,
     min_grounded_ratio: float = 0.5,
     sentence_support_token_min: float | None = None,
+    allow_general_knowledge: bool = False,
 ) -> dict[str, Any]:
     """
     Scrub invalid cites; drop ungrounded sentences; keep ≤max_per_sentence valid cites.
     If grounded ratio < min_grounded_ratio or support < min_support → refuse.
+    With allow_general_knowledge: ungrounded sentences kept with an explicit mark.
     """
 
     max_label = max(1, len(sources))
@@ -441,6 +522,7 @@ def polish_answer_citations(
     bodies = sources
     out_sents: list[str] = []
     dropped_ungrounded = 0
+    general_marked = 0
     used_labels: set[int] = set()
     pile_blocked = 0
     for sent in split_sentences(deduped):
@@ -452,7 +534,13 @@ def polish_answer_citations(
             continue
         grounded, _best, support_ids = sentence_is_grounded(body_only, bodies, token_min=tok_min)
         if not grounded:
-            dropped_ungrounded += 1
+            if allow_general_knowledge:
+                if _GENERAL_KNOWLEDGE_MARK not in body_only:
+                    body_only = body_only.rstrip(". ") + _GENERAL_KNOWLEDGE_MARK
+                out_sents.append(body_only)
+                general_marked += 1
+            else:
+                dropped_ungrounded += 1
             continue
         chosen: list[int] = []
         # Prefer model markers that are also supported
@@ -473,15 +561,27 @@ def polish_answer_citations(
         out_sents.append(body_only + cite)
 
     polished = " ".join(out_sents).strip()
-    total_considered = len(out_sents) + dropped_ungrounded
-    grounded_ratio = (len(out_sents) / total_considered) if total_considered else 0.0
+    grounded_only = max(0, len(out_sents) - general_marked)
+    total_considered = grounded_only + dropped_ungrounded + general_marked
+    grounded_ratio = (grounded_only / total_considered) if total_considered else 0.0
     support = citation_support_ratio(polished, sources) if sources and polished else 0.0
+    # Load-bearing numbers in the raw answer that never appear in sources → hard refuse
+    # (partial keep of other sentences would still ship a hallucinated date/amount).
+    src_blob_nums = _norm(" ".join(_source_body(s) for s in sources))
+    raw_nums = re.findall(r"\b\d{3,}\b", cleaned)
+    halluc_nums = [n for n in raw_nums if not _entity_in_source(n, src_blob_nums)]
     refuse = False
     refuse_reason = None
     if not polished:
         refuse = True
         refuse_reason = "no_grounded_sentences"
         polished = "не найдено в документах"
+    elif halluc_nums and not allow_general_knowledge:
+        refuse = True
+        refuse_reason = f"hallucinated_number:{halluc_nums[0]}"
+        polished = "не найдено в документах"
+    elif allow_general_knowledge and (grounded_only > 0 or general_marked > 0):
+        refuse = False
     elif min_grounded_ratio is not None and grounded_ratio < float(min_grounded_ratio):
         refuse = True
         refuse_reason = f"grounded_ratio:{grounded_ratio:.2f}"
@@ -504,6 +604,7 @@ def polish_answer_citations(
         "support_after": 0.0 if refuse else support,
         "grounded_ratio": grounded_ratio,
         "dropped_ungrounded": dropped_ungrounded,
+        "general_knowledge_marked": general_marked,
         "dup_sentence_ratio": (dedup_meta["dropped"] / max(1, dedup_meta["sentences_in"])),
         "refuse_reason": refuse_reason,
         "invalid_citation_ratio": (
@@ -554,6 +655,7 @@ def validate_answer(
     citation_token_overlap_min: float = 0.12,
     min_grounded_ratio: float = 0.5,
     sentence_support_token_min: float | None = None,
+    allow_general_knowledge: bool = False,
 ) -> dict[str, Any]:
     """Hard refuse on fragment/copy/reasoning/continuation; blocking support gate."""
 
@@ -571,6 +673,7 @@ def validate_answer(
             min_support=min_support,
             min_grounded_ratio=min_grounded_ratio,
             sentence_support_token_min=sentence_support_token_min,
+            allow_general_knowledge=allow_general_knowledge,
         )
         answer = polished.get("answer") or answer
         polish_meta = polished.get("metrics") or {}
@@ -659,6 +762,73 @@ def is_boilerplate_text(text: str, *, ratio: float = 0.45) -> bool:
         return True
     bad = sum(1 for ln in lines if _BOILERPLATE_LINE.search(ln) or len(ln) < 8)
     return (bad / len(lines)) >= ratio
+
+
+def evidence_sufficient(
+    question: str,
+    sources: list[str] | None = None,
+    *,
+    chunks: list[Any] | None = None,
+    min_key_cover: float = 0.5,
+) -> dict[str, Any]:
+    """Unified evidence gate before LLM / extractive.
+
+    Principle: distinctive question stems (len≥4, not stopwords) should appear in
+    top excerpts. Missing key entity → insufficient. Borderline (≥ half of keys)
+    still allows LLM+guard (prefer false answer risk over false refusal).
+    Default min_key_cover=0.5: half of content stems attested → try answer path.
+    """
+
+    from apps.api.services.text_entities import stem_ru
+
+    q = question or ""
+    bodies: list[str] = []
+    if sources:
+        bodies.extend(_source_body(s) for s in sources)
+    if chunks:
+        for ch in chunks:
+            bodies.append(getattr(ch, "text", None) or "")
+    blob = _norm(" ".join(bodies))
+    q_stop = {
+        "такой", "такая", "такое", "какие", "какой", "кто", "что", "этом", "этого",
+        "скажи", "расскажи", "кратко", "сравни", "изложение", "опиши", "перечисл",
+        "можно", "нужно", "есть", "было", "будет", "согласно", "документам",
+    }
+    raw = re.findall(r"[\wа-яё0-9]{4,}", _norm(q), flags=re.UNICODE)
+    keys: list[str] = []
+    for t in raw:
+        if t in q_stop:
+            continue
+        keys.append(stem_ru(t))
+    deduped: list[str] = []
+    seen_k: set[str] = set()
+    for k in keys:
+        if k in seen_k:
+            continue
+        seen_k.add(k)
+        deduped.append(k)
+    keys = deduped
+    if not keys:
+        # No distinctive terms → do not hard-block (catalog/overview handled elsewhere)
+        return {"ok": True, "cover": 1.0, "missing": [], "keys": []}
+    blob_stems = set(_content_stems(blob)) | set(re.findall(r"[\wа-яё0-9]{4,}", blob, flags=re.UNICODE))
+    missing = [k for k in keys if k not in blob and k not in blob_stems and not any(k in b for b in blob.split())]
+    # Also accept if stem is substring of a source token
+    still_missing = []
+    for k in missing:
+        if any(k in tok or tok.startswith(k) for tok in blob_stems if len(tok) >= 4):
+            continue
+        still_missing.append(k)
+    hit = len(keys) - len(still_missing)
+    cover = hit / max(1, len(keys))
+    ok = cover >= float(min_key_cover)
+    return {
+        "ok": ok,
+        "cover": cover,
+        "missing": still_missing,
+        "keys": keys,
+        "min_key_cover": float(min_key_cover),
+    }
 
 
 def honest_extractive(
