@@ -126,37 +126,26 @@ def extract_text(path: Path, mime: str) -> tuple[str, str]:
     return "", "failed:unsupported"
 
 
-def chunk_text(text: str, target_chars: int | None = None, overlap: int = 200) -> list[dict]:
-    if target_chars is None:
-        try:
-            from apps.api.services.embeddings import embedding_input_limit
+def chunk_text(
+    text: str,
+    target_chars: int | None = None,
+    overlap: int = 200,
+    *,
+    document_name: str | None = None,
+) -> list[dict]:
+    """Split document text into chunks with optional section metadata.
 
-            # Chunk slightly under embed limit so one chunk ≈ one embed call.
-            target_chars = int(embedding_input_limit(margin=0.05)["max_input_chars"])
-        except Exception:  # noqa: BLE001
-            target_chars = 900
-    paras = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
-    chunks: list[dict] = []
-    buf = ""
-    page = None
-    for para in paras:
-        m = re.match(r"\[\[page:(\d+)\]\]\s*", para)
-        if m:
-            page = int(m.group(1))
-            para = para[m.end() :]
-        if len(buf) + len(para) + 2 <= target_chars:
-            buf = f"{buf}\n\n{para}".strip()
-        else:
-            if buf:
-                chunks.append({"text": buf, "page": page})
-            if overlap and chunks:
-                tail = chunks[-1]["text"][-overlap:]
-                buf = f"{tail}\n\n{para}".strip()
-            else:
-                buf = para
-    if buf:
-        chunks.append({"text": buf, "page": page})
-    return chunks
+    Prefer section-aware path (Markdown ATX/Setext + conservative .txt headings).
+    Display ``text`` stays clean; ``index_text`` carries document · section prefix.
+    """
+    from apps.api.services.section_chunking import chunk_text_with_sections
+
+    return chunk_text_with_sections(
+        text,
+        document_name=document_name,
+        target_chars=target_chars,
+        overlap=overlap,
+    )
 
 
 def process_job(db: Session, job_id: uuid.UUID) -> None:
@@ -195,7 +184,7 @@ def process_job(db: Session, job_id: uuid.UUID) -> None:
     version.status = "chunking"
     db.commit()
 
-    pieces = chunk_text(text)
+    pieces = chunk_text(text, document_name=version.original_name)
     # clear old chunks for version
     db.query(Chunk).filter(Chunk.version_id == version.id).delete()
     provenance_base = {
@@ -204,6 +193,8 @@ def process_job(db: Session, job_id: uuid.UUID) -> None:
         "norm_meta": norm_meta,
     }
     for i, piece in enumerate(pieces):
+        section = piece.get("section") or ""
+        sec_path = piece.get("section_path") or ([] if not section else [section])
         db.add(
             Chunk(
                 tenant_id=version.tenant_id,
@@ -213,9 +204,13 @@ def process_job(db: Session, job_id: uuid.UUID) -> None:
                 text=piece["text"],
                 page_start=piece.get("page"),
                 page_end=piece.get("page"),
+                section_path=sec_path or None,
                 token_count=max(1, len(piece["text"]) // 4),
                 metadata_json={
                     **provenance_base,
+                    "section": section,
+                    "index_text": piece.get("index_text") or piece["text"],
+                    "index_schema": piece.get("index_schema"),
                     "embedding_model_id": None,
                     "embedding_status": "pending",
                 },
@@ -231,7 +226,8 @@ def process_job(db: Session, job_id: uuid.UUID) -> None:
 
     from apps.api.services.embeddings import embed_texts
 
-    texts = [p["text"] for p in pieces]
+    # Embed contextual index_text; Qdrant preview keeps clean display text via pieces["text"].
+    texts = [p.get("index_text") or p["text"] for p in pieces]
     emb = embed_texts(texts) if texts else {"ok": False, "pending": True, "errors": ["empty"], "vectors": []}
     indexed = 0
     if emb.get("ok") and emb.get("vectors"):

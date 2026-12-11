@@ -81,6 +81,10 @@ def retrieved_top5(chunks: list[Any], *, name_by_ver: dict[Any, str] | None = No
         truncated = len(getattr(ch, "text", None) or "") > 500
         meta = getattr(ch, "metadata_json", None) or {}
         section = meta.get("section") or meta.get("heading") or meta.get("title") or ""
+        if not section:
+            sp = getattr(ch, "section_path", None) or []
+            if isinstance(sp, list) and sp:
+                section = " > ".join(str(x) for x in sp if x)
         out.append(
             {
                 "rank": i,

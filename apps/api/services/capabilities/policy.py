@@ -53,6 +53,10 @@ class PolicyDecision:
     # Min fraction of sentences that must be grounded; below → refuse / extractive.
     min_grounded_sentence_ratio: float = 0.5
     sentence_support_token_min: float = 0.15
+    # Candidates per channel before RRF/rerank relative to retrieve_limit (2–8).
+    retrieve_pool_mult: int = 4
+    # Soft cap of chunks from one document in final diversified list.
+    max_chunks_per_document: int = 3
     degradation: list[str] = field(default_factory=list)
     reasons: list[str] = field(default_factory=list)
     policy_version: str = "l1g-policy-v1"
@@ -79,6 +83,10 @@ _THRESHOLDS = {
     "retrieve_limit_ceil": 24,
     "scan_floor": 400,
     "scan_ceil": 4000,
+    # Pool ≈4× top-k: hybrid recall without oversized CPU rerank (30–50 cands ok on laptop).
+    "retrieve_pool_mult_default": 4,
+    # Mixed corpora: one doc must not fill the whole top-k.
+    "max_chunks_per_document_default": 3,
 }
 
 
@@ -163,7 +171,10 @@ def choose_policy(profile: dict[str, Any]) -> PolicyDecision:
         int(_THRESHOLDS["scan_floor"]),
         min(int(_THRESHOLDS["scan_ceil"]), retrieve_limit * 80),
     )
+    pool_mult = int(_THRESHOLDS["retrieve_pool_mult_default"])
+    max_per_doc = int(_THRESHOLDS["max_chunks_per_document_default"])
     reasons.append(f"retrieve_limit={retrieve_limit}, scan={retrieve_scan} from budget")
+    reasons.append(f"retrieve_pool_mult={pool_mult}, max_chunks_per_document={max_per_doc}")
 
     free_slots = int(profile.get("queue_free_slots") or 1)
     node_count = int(profile.get("node_count") or 1)
@@ -214,6 +225,8 @@ def choose_policy(profile: dict[str, Any]) -> PolicyDecision:
         answer_strategy_default=strategy,
         retrieve_limit=retrieve_limit,
         retrieve_scan=retrieve_scan,
+        retrieve_pool_mult=pool_mult,
+        max_chunks_per_document=max_per_doc,
         index_batch_size=batch,
         index_parallelism=parallelism,
         slice4_depth=slice4,

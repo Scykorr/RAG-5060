@@ -134,8 +134,8 @@ def decide_embedding_reprocess_outcome(
 
 def start_reprocess(*, scope: str, where: str = "all", tenant_id: uuid.UUID | None = None) -> dict[str, Any]:
     scope = (scope or "").strip().lower()
-    if scope not in {"embeddings", "normalize", "analysis"}:
-        return {"ok": False, "error": "scope must be embeddings|normalize|analysis"}
+    if scope not in {"embeddings", "normalize", "analysis", "rechunk"}:
+        return {"ok": False, "error": "scope must be embeddings|normalize|analysis|rechunk"}
     with _LOCK:
         if _STATE.get("status") == "running":
             return {"ok": False, "error": "already_running", "state": dict(_STATE)}
@@ -223,6 +223,8 @@ def _run_job(*, job_id: str, scope: str, where: str, tenant_id: uuid.UUID | None
             _reprocess_embeddings(db, versions, job_id)
         elif scope == "normalize":
             _reprocess_normalize(db, versions, job_id)
+        elif scope == "rechunk":
+            _reprocess_rechunk(db, versions, job_id)
         else:
             _reprocess_analysis(db, versions, job_id)
     except Exception as exc:  # noqa: BLE001
@@ -306,7 +308,13 @@ def _upsert_clean(
             empty_chunks.append(c)
             continue
         clean_vecs.append(list(map(float, vec)))
-        clean_pieces.append({"text": c.text, "ordinal": int(c.ordinal), "chunk_id": str(c.id)})
+        clean_pieces.append(
+            {
+                "text": c.text,
+                "ordinal": int(c.ordinal),
+                "chunk_id": str(c.id),
+            }
+        )
         clean_chunks.append(c)
     if not clean_vecs:
         _mark_chunks_empty(part, new_coll=new_coll)
@@ -442,7 +450,11 @@ def _reprocess_embeddings(db: Session, versions: list[DocumentVersion], job_id: 
         doc_n = 0
         for start in range(0, len(chunks), window):
             part = chunks[start : start + window]
-            texts = [c.text for c in part]
+            texts = [
+                ((c.metadata_json or {}).get("index_text") if isinstance(c.metadata_json, dict) else None)
+                or c.text
+                for c in part
+            ]
             emb = _embed_batch_with_retries(texts, model_ref=model_ref, expected_dim=settings_dim)
             if not emb.get("ok"):
                 # Exhausted retries → mark empty (not a hard request_error unless transport failed hard).
@@ -714,6 +726,69 @@ def _sample_zero_ratio(collection: str, sample: int = 64) -> float | None:
     """Legacy helper — sample only. Prefer collection_vector_stats(..., sample=None)."""
 
     return collection_vector_stats(collection, sample=sample).get("zero_ratio")
+
+
+def _reprocess_rechunk(db: Session, versions: list[DocumentVersion], job_id: str) -> None:
+    """Explicit re-chunk from extracted text (section_path + index_text). Does not delete volumes."""
+    from apps.api.services.ingestion import chunk_text
+    from apps.api.services.section_chunking import SECTION_CTX_SCHEMA
+    from apps.api.services.storage import data_root
+    from apps.api.services.text_normalize import NORMALIZER_VERSION, normalize_document_text
+
+    done = 0
+    for v in versions:
+        extracted = data_root() / "extracted" / f"{v.id}.txt"
+        if extracted.is_file():
+            raw = extracted.read_text(encoding="utf-8", errors="replace")
+        else:
+            # Fall back to concatenating existing chunk bodies
+            old = db.query(Chunk).filter(Chunk.version_id == v.id).order_by(Chunk.ordinal).all()
+            raw = "\n\n".join(c.text or "" for c in old)
+        if not (raw or "").strip():
+            done += 1
+            _set(done=done, progress=int(100 * done / max(1, len(versions))), detail=f"skip_empty {v.id}")
+            continue
+        text, norm_meta = normalize_document_text(raw)
+        pieces = chunk_text(text, document_name=v.original_name)
+        db.query(Chunk).filter(Chunk.version_id == v.id).delete()
+        for i, piece in enumerate(pieces):
+            section = piece.get("section") or ""
+            sec_path = piece.get("section_path") or ([] if not section else [section])
+            db.add(
+                Chunk(
+                    tenant_id=v.tenant_id,
+                    document_id=v.document_id,
+                    version_id=v.id,
+                    ordinal=i,
+                    text=piece["text"],
+                    page_start=piece.get("page"),
+                    page_end=piece.get("page"),
+                    section_path=sec_path or None,
+                    token_count=max(1, len(piece["text"]) // 4),
+                    metadata_json={
+                        "normalizer_version": NORMALIZER_VERSION,
+                        "text_quality": norm_meta.get("text_quality"),
+                        "norm_meta": norm_meta,
+                        "section": section,
+                        "index_text": piece.get("index_text") or piece["text"],
+                        "index_schema": piece.get("index_schema") or SECTION_CTX_SCHEMA,
+                        "embedding_status": "stale",
+                        "rechunked_at": datetime.now(timezone.utc).isoformat(),
+                    },
+                )
+            )
+        v.expected_chunk_count = len(pieces)
+        v.indexed_chunk_count = 0
+        if v.status == "ready":
+            v.status = "embedding_pending"
+        db.commit()
+        done += 1
+        _set(done=done, progress=int(100 * done / max(1, len(versions))), detail=f"rechunk {v.id} n={len(pieces)}")
+    _set(
+        status="completed",
+        finished_at=time.time(),
+        detail=f"rechunk_done schema={SECTION_CTX_SCHEMA}; next POST /api/reprocess?scope=embeddings",
+    )
 
 
 def _reprocess_normalize(db: Session, versions: list[DocumentVersion], job_id: str) -> None:

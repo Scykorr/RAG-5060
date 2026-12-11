@@ -21,7 +21,7 @@ def reprocess_status(user: Annotated[AuthUser, Depends(get_current_user)]):
 @router.post("/reprocess")
 def reprocess(
     user: Annotated[AuthUser, Depends(get_current_user)],
-    scope: str = Query(..., description="embeddings|normalize|analysis"),
+    scope: str = Query(..., description="embeddings|normalize|analysis|rechunk"),
     where: str = Query("all", description="all|pending|stub|prefix:<name>"),
 ):
     result = start_reprocess(scope=scope, where=where, tenant_id=user.tenant_id)

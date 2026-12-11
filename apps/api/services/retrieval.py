@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from apps.api.models import Chunk, Document, DocumentVersion
 from apps.api.services.capabilities.runtime import get_capabilities_snapshot
 from apps.api.services.text_entities import norm_ru as _norm_ru
+from apps.api.services.text_entities import stem_ru as _stem_ru
 
 _STOP = {
     "это",
@@ -142,6 +143,18 @@ def _base_chunk_query(
     return q
 
 
+def _term_hit(term: str, text_l: str) -> int:
+    """Count hits allowing light RU stemming (ё/е already normalized)."""
+    if not term:
+        return 0
+    if term in text_l:
+        return text_l.count(term)
+    st = _stem_ru(term)
+    if len(st) >= 4 and st != term and st in text_l:
+        return text_l.count(st)
+    return 0
+
+
 def _bm25_rank_scanned(
     chunks: list[Any],
     question: str,
@@ -153,28 +166,33 @@ def _bm25_rank_scanned(
     """Stdlib BM25-like rank over an in-memory chunk scan (no new deps / no PG extension)."""
     terms = [
         _norm_ru(t)
-        for t in re.findall(r"[\wа-яА-ЯёЁ]{3,}", question or "", flags=re.UNICODE)
+        for t in re.findall(r"[\wа-яА-ЯёЁ0-9]{3,}", question or "", flags=re.UNICODE)
         if _norm_ru(t) not in _STOP and len(t) >= 3
     ]
     if not terms or not chunks:
         return []
-    docs = [(_norm_ru(getattr(ch, "text", None) or ""), ch.id) for ch in chunks]
+
+    def _lex_blob(ch: Any) -> str:
+        meta = getattr(ch, "metadata_json", None) or {}
+        idx = meta.get("index_text") if isinstance(meta, dict) else None
+        return _norm_ru(idx or getattr(ch, "text", None) or "")
+
+    docs = [(_lex_blob(ch), ch.id) for ch in chunks]
     N = len(docs)
     avgdl = sum(max(1, len(t.split())) for t, _ in docs) / max(1, N)
     df: dict[str, int] = {}
     for text_l, _ in docs:
-        seen = set(terms)
-        for term in seen:
-            if term in text_l:
+        for term in set(terms):
+            if _term_hit(term, text_l):
                 df[term] = df.get(term, 0) + 1
     scored: list[tuple[float, uuid.UUID]] = []
     for text_l, cid in docs:
         dl = max(1, len(text_l.split()))
         score = 0.0
         for term in terms:
-            if term not in text_l:
+            tf = _term_hit(term, text_l)
+            if tf <= 0:
                 continue
-            tf = text_l.count(term)
             n_q = df.get(term, 0) or 1
             idf = math.log(1.0 + (N - n_q + 0.5) / (n_q + 0.5))
             denom = tf + k1 * (1.0 - b + b * dl / avgdl)
@@ -183,6 +201,47 @@ def _bm25_rank_scanned(
             scored.append((score, cid))
     scored.sort(key=lambda x: x[0], reverse=True)
     return [cid for _, cid in scored[: max(10, limit * 4)]]
+
+
+def diversify_chunks(
+    chunks: list[Chunk],
+    *,
+    limit: int,
+    max_per_document: int = 3,
+    max_per_section: int = 2,
+) -> list[Chunk]:
+    """Soft diversity: cap chunks per document / section while keeping score order."""
+    if not chunks or limit <= 0:
+        return []
+    max_per_document = max(1, int(max_per_document))
+    max_per_section = max(1, int(max_per_section))
+    doc_n: dict[uuid.UUID, int] = {}
+    sec_n: dict[tuple[uuid.UUID, str], int] = {}
+    picked: list[Chunk] = []
+    deferred: list[Chunk] = []
+    for ch in chunks:
+        did = ch.document_id
+        meta = ch.metadata_json or {}
+        sec = ""
+        if isinstance(meta, dict):
+            sec = str(meta.get("section") or "")
+        if not sec and ch.section_path:
+            sec = " > ".join(str(x) for x in ch.section_path)
+        dkey = did
+        skey = (did, sec)
+        if doc_n.get(dkey, 0) >= max_per_document or sec_n.get(skey, 0) >= max_per_section:
+            deferred.append(ch)
+            continue
+        picked.append(ch)
+        doc_n[dkey] = doc_n.get(dkey, 0) + 1
+        sec_n[skey] = sec_n.get(skey, 0) + 1
+        if len(picked) >= limit:
+            return picked
+    for ch in deferred:
+        if len(picked) >= limit:
+            break
+        picked.append(ch)
+    return picked
 
 
 def lexical_rank_ids(
@@ -392,6 +451,12 @@ def hybrid_retrieve(
     policy = snap.get("policy") or {}
     limit = int(limit or policy.get("retrieve_limit") or 8)
     scan = int(scan or policy.get("retrieve_scan") or 800)
+    # Pool before rerank: several× final top-k (CPU rerank budget). Default 4 —
+    # enough for hybrid recall without drowning heuristic/model rerank on laptop.
+    pool_mult = int(policy.get("retrieve_pool_mult") or 4)
+    pool_mult = max(2, min(8, pool_mult))
+    max_per_doc = int(policy.get("max_chunks_per_document") or 3)
+    max_per_doc = max(1, min(8, max_per_doc))
     lex_w = float(policy.get("lexical_rrf_weight") or 1.0)
     vec_w = float(policy.get("vector_rrf_weight") or 0.0)
     mode = (retrieval_mode or "").strip().lower()
@@ -417,12 +482,13 @@ def hybrid_retrieve(
     # Hard work filter: author prefix stays; work tokens applied post-fusion (OR).
     # Do not narrow FTS to a single chapter stem (Hero of Our Time is multi-file).
     nc = name_contains
+    channel_limit = max(limit * pool_mult, limit)
 
     lex_ids = lexical_rank_ids(
         db,
         tenant_id,
         question,
-        limit=limit,
+        limit=channel_limit,
         scan=scan,
         filename_prefix=filename_prefix,
         name_contains=nc,
@@ -434,15 +500,15 @@ def hybrid_retrieve(
             db,
             tenant_id,
             question,
-            limit=limit,
+            limit=channel_limit,
             filename_prefix=filename_prefix,
             name_contains=nc,
         )
 
     fused = rrf_fuse([lex_ids, dense_ids], weights=[lex_w, vec_w])
     if not fused and lex_ids:
-        fused = [(i, 1.0) for i in lex_ids[:limit]]
-    top_ids = [cid for cid, _ in fused[: max(limit * 3, limit)]]
+        fused = [(i, 1.0) for i in lex_ids[:channel_limit]]
+    top_ids = [cid for cid, _ in fused[: max(limit * pool_mult, limit)]]
     if not top_ids:
         return []
 
@@ -538,6 +604,7 @@ def hybrid_retrieve(
             scoped = [c for _, c in scored[: max(limit * 3, limit)]]
 
         # Merge: scoped first (work-bound), then filtered fusion hits.
+        # Soft pin: if stems match nothing usable, keep unfiltered fusion (do not empty).
         seen: set[uuid.UUID] = set()
         merged: list[Chunk] = []
         for c in scoped + filtered:
@@ -547,6 +614,16 @@ def hybrid_retrieve(
             merged.append(c)
         if merged:
             ordered = merged
+        elif stem_ver_ids:
+            # Stems resolved to versions but cover filter emptied scoped — keep fusion hits
+            # that belong to those versions, else keep original ordered.
+            by_stem = [c for c in ordered if c.version_id in set(stem_ver_ids)]
+            if by_stem:
+                ordered = by_stem
+            # else: leave ordered (soft fallback — work pin must not yield empty)
+        else:
+            # Stems did not match any filename — ignore pin (soft).
+            pass
     if even_sample and ordered:
         # Uniform sample across ordinals of the dominant work (summarize path).
         by_ver: dict[uuid.UUID, list[Chunk]] = {}
@@ -561,9 +638,20 @@ def hybrid_retrieve(
         )
         if len(full) > limit:
             step = max(1, len(full) // limit)
-            ordered = [full[i] for i in range(0, len(full), step)][:limit]
+            sampled = [full[i] for i in range(0, len(full), step)][: max(limit * 2, limit)]
+            ordered = diversify_chunks(
+                sampled,
+                limit=limit,
+                max_per_document=max_per_doc,
+                max_per_section=2,
+            )
         else:
-            ordered = full
+            ordered = diversify_chunks(
+                full,
+                limit=limit,
+                max_per_document=max_per_doc,
+                max_per_section=2,
+            )
     elif rerank_mode in {"heuristic", "none"} or rerank_mode != "model":
         ver_ids = {c.version_id for c in ordered}
         names = {
@@ -596,4 +684,10 @@ def hybrid_retrieve(
             seen_t = {c.id for c in full_tail}
             rest = [c for c in ordered if c.id not in seen_t]
             ordered = full_tail + rest
+        ordered = diversify_chunks(
+            ordered,
+            limit=max(limit * pool_mult, limit),
+            max_per_document=max_per_doc,
+            max_per_section=2,
+        )
     return ordered[:limit]

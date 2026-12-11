@@ -865,7 +865,16 @@ def chat(
             scan = max(scan, min(2500, cfg["scan"] * 2))
             limit = min(max(limit, 6), 10)
 
-        def _run_retrieve(qtext: str, *, require_terms: bool, title_pin: str | None = title_contains) -> list[Chunk]:
+        overviewish = effective_mode in {"author_overview", "summarize"}
+
+        def _run_retrieve(
+            qtext: str,
+            *,
+            require_terms: bool,
+            title_pin: str | None = title_contains,
+            name_pin: str | None = name_contains,
+            use_work_pin: bool = True,
+        ) -> list[Chunk]:
             return _retrieve(
                 db,
                 user.tenant_id,
@@ -873,14 +882,14 @@ def chat(
                 limit=limit,
                 scan=scan,
                 filename_prefix=cfg["prefix"],
-                name_contains=name_contains,
+                name_contains=name_pin,
                 title_contains=title_pin,
                 require_terms=require_terms,
                 retrieval_mode=body.retrieval_mode,
-                work_stem=intent.work_stem,
-                work_stems=list(intent.work_stems or []),
+                work_stem=intent.work_stem if use_work_pin else None,
+                work_stems=list(intent.work_stems or []) if use_work_pin else [],
                 want_ending=bool(intent.want_ending),
-                even_sample=effective_mode == "summarize",
+                even_sample=overviewish,
             )
 
         # Q6: merge hits across subqueries (RRF-ish by first-seen order).
@@ -889,7 +898,7 @@ def chat(
         for sq in subqueries or [search_question]:
             part = _run_retrieve(
                 sq,
-                require_terms=effective_mode not in {"author_overview", "summarize"},
+                require_terms=not overviewish,
             )
             for ch in part:
                 if ch.id in seen_ids:
@@ -901,12 +910,41 @@ def chat(
             if len(chunks) >= limit * 2:
                 break
         chunks = chunks[: max(limit, min(len(chunks), limit + 4))]
+        # Soft work-pin: empty retrieve with stems → retry without work binding.
+        if not chunks and (intent.work_stem or intent.work_stems):
+            chunks = _run_retrieve(
+                search_question,
+                require_terms=False,
+                use_work_pin=False,
+            )
         # Fallback: keep author; soften title (never drop author — avoids Pushkin/Tolstoy clash)
         if not chunks and name_contains and title_contains:
             soft = re.sub(r"\s+", " ", title_contains).strip()
             soft = re.split(r"\s+", soft)[0] if soft else soft
             if soft and soft.lower() != title_contains.strip().lower():
-                chunks = _run_retrieve(search_question, require_terms=False, title_pin=soft)
+                chunks = _run_retrieve(
+                    search_question,
+                    require_terms=False,
+                    title_pin=soft,
+                    use_work_pin=False,
+                )
+        # Soft author pin: overview/summarize must not die on a bad filename token
+        # (e.g. pack prefix mistaken for author → `%_token_%` matches nothing).
+        if not chunks and name_contains and overviewish:
+            chunks = _run_retrieve(
+                search_question,
+                require_terms=False,
+                name_pin=None,
+                title_pin=title_contains,
+                use_work_pin=False,
+            )
+        if not chunks and name_contains:
+            chunks = _run_retrieve(
+                search_question,
+                require_terms=False,
+                name_pin=None,
+                use_work_pin=False,
+            )
         # Q7: expand with neighboring ordinals inside context budget
         if chunks:
             try:

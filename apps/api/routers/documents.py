@@ -256,7 +256,12 @@ def get_document_chunk(
         "version_id": str(ch.version_id) if ch.version_id else None,
         "ordinal": ch.ordinal,
         "page": ch.page_start,
-        "section": ch.section_path,
+        "section": (
+            " > ".join(str(x) for x in ch.section_path)
+            if isinstance(ch.section_path, list) and ch.section_path
+            else ((ch.metadata_json or {}).get("section") if isinstance(ch.metadata_json, dict) else None)
+            or ch.section_path
+        ),
         "filename": (ver.original_name if ver else None),
         "text": ch.text or "",
     }
