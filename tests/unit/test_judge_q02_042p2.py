@@ -68,13 +68,21 @@ def test_control_empty_no_llm():
 
 
 def test_control_partial_capped_despite_mock_correct():
-    # One of three key facts (year only)
+    # One of three key facts (year only) → rule forces partial (no LLM).
     ans = "Это произошло в 1924 году."
-    with patch("apps.api.services.llm_adapter.generate_rag", _mock_always_correct):
+    calls = {"n": 0}
+
+    def boom(*_a, **_k):
+        calls["n"] += 1
+        return _mock_always_correct()
+
+    with patch("apps.api.services.llm_adapter.generate_rag", boom):
         out = llm_judge(question=Q, answer=ans, golds=GOLD, sources=SRC)
     assert out["label"] == "partial"
     assert out["ceiling"] == "partial"
-    assert out["decided_by"] == "llm"
+    assert out["decided_by"] == "rule"
+    assert out["judge_reason"] == "incomplete_vs_gold"
+    assert calls["n"] == 0
 
 
 def test_control_wrong_number_incorrect():

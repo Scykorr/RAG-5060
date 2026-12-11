@@ -341,9 +341,11 @@ def judge_precheck(
             "gold_facts": gold_facts,
         }
     if hit_ratio < thr:
+        # Incomplete vs gold is already decisive: small judges often emit prose
+        # instead of JSON; do not ask the LLM to re-label an incomplete answer.
         return {
             "ceiling": "partial",
-            "force": None,
+            "force": "partial",
             "reason": "incomplete_vs_gold",
             "missing": missing[:8],
             "hit_ratio": hit_ratio,
