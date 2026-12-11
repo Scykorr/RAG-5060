@@ -909,6 +909,40 @@ def evidence_sufficient(
     }
 
 
+def question_anchor_stems(question: str) -> list[str]:
+    """High-signal anchors: Latin/digit tokens and mid-sentence Capitalized Cyrillic names.
+
+    Principle: brands/codes/proper names are stronger evidence than shared common nouns
+    («свет», «скорость»). Sentence-initial capitalization alone is ignored.
+    """
+
+    from apps.api.services.text_entities import stem_ru
+
+    q = question or ""
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def _add(raw: str) -> None:
+        t = (raw or "").strip().lower().replace("ё", "е")
+        if len(t) < 3 or is_question_meta_token(t):
+            return
+        st = stem_ru(t)
+        if len(st) < 3 or st in seen:
+            return
+        seen.add(st)
+        out.append(st)
+
+    for t in re.findall(r"[A-Za-z][A-Za-z0-9\-]{2,}", q):
+        _add(t)
+    # Capitalized Cyrillic words after the first token (avoid «Какова» / «Какое»).
+    caps = list(re.finditer(r"(?<![А-Яа-яЁёA-Za-z])[А-ЯЁ][а-яё]{3,}", q))
+    for i, m in enumerate(caps):
+        if m.start() == 0:
+            continue
+        _add(m.group(0))
+    return out
+
+
 def excerpt_relevant_to_question(
     question: str,
     excerpt: str,
@@ -918,9 +952,11 @@ def excerpt_relevant_to_question(
 ) -> dict[str, Any]:
     """Stricter gate for honest_extractive: the *chosen* excerpt must match the question.
 
-    Principle: a single shared word in an otherwise unrelated paragraph is not enough.
-    Require majority stem cover (≥2/3 by default) and ≥2 hits when the question has
-    ≥2 distinctive stems. Thresholds live in settings (not corpus-tuned).
+    Principle:
+    - If the question has anchors (Latin tokens / proper names), require a majority of
+      those anchors in the excerpt (one shared common noun is never enough).
+    - Otherwise require majority content-stem cover (≥2/3) and ≥2 hits when ≥2 stems.
+    Thresholds live in settings (not corpus-tuned).
     """
 
     try:
@@ -938,19 +974,42 @@ def excerpt_relevant_to_question(
         hits_thr = int(min_stem_hits if min_stem_hits is not None else 2)
 
     keys = question_content_stems(question)
-    if not keys:
+    anchors = question_anchor_stems(question)
+    if not keys and not anchors:
         return {
             "ok": True,
             "cover": 1.0,
             "hits": 0,
             "missing": [],
             "keys": [],
+            "anchors": [],
             "min_stem_cover": cover_thr,
             "min_stem_hits": hits_thr,
+            "mode": "empty",
         }
-    hits, missing = _stem_hits_in_text(keys, excerpt)
-    cover = len(hits) / max(1, len(keys))
-    need_hits = min(hits_thr, len(keys))
+    hits, missing = _stem_hits_in_text(keys or anchors, excerpt)
+    cover = len(hits) / max(1, len(keys or anchors))
+    need_hits = min(hits_thr, len(keys or anchors))
+    mode = "stems"
+    if anchors:
+        a_hits, a_missing = _stem_hits_in_text(anchors, excerpt)
+        need_anch = max(1, (len(anchors) + 1) // 2)
+        ok = len(a_hits) >= need_anch
+        mode = "anchors"
+        return {
+            "ok": ok,
+            "cover": cover,
+            "hits": len(hits),
+            "hit_stems": hits,
+            "missing": missing,
+            "keys": keys,
+            "anchors": anchors,
+            "anchor_hits": a_hits,
+            "anchor_missing": a_missing,
+            "min_stem_cover": cover_thr,
+            "min_stem_hits": need_anch,
+            "mode": mode,
+        }
     ok = cover >= cover_thr and len(hits) >= need_hits
     return {
         "ok": ok,
@@ -959,8 +1018,10 @@ def excerpt_relevant_to_question(
         "hit_stems": hits,
         "missing": missing,
         "keys": keys,
+        "anchors": anchors,
         "min_stem_cover": cover_thr,
         "min_stem_hits": need_hits,
+        "mode": mode,
     }
 
 
