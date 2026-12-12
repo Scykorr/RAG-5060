@@ -599,19 +599,9 @@ def _filename_matches_author(filename: str, tokens: list[str]) -> bool:
     return False
 
 
-def _list_author_works(
-    db: Session,
-    tenant_id,
-    *,
-    author_key: str,
-    filename_prefix: str = "",
-) -> list[dict[str, str]]:
-    """Catalog works for an author from document filenames (offline metadata)."""
+def _active_versions_query(db: Session, tenant_id, *, filename_prefix: str = ""):
     from sqlalchemy import or_
 
-    from apps.api.services.work_catalog import authors_compatible, get_work_index
-
-    tokens = _author_catalog_tokens(author_key)
     q = (
         db.query(DocumentVersion)
         .join(Document, Document.id == DocumentVersion.document_id)
@@ -627,11 +617,12 @@ def _list_author_works(
         q = q.filter(DocumentVersion.original_name.startswith(prefixes[0]))
     elif len(prefixes) > 1:
         q = q.filter(or_(*[DocumentVersion.original_name.startswith(p) for p in prefixes]))
-    # Broad SQL prefilter (any token substring), then precise boundary/stem match in Python.
-    if tokens:
-        q = q.filter(or_(*[DocumentVersion.original_name.ilike(f"%{tok}%") for tok in tokens[:24]]))
-    rows = q.order_by(DocumentVersion.original_name.asc()).all()
-    # Prefer live work_catalog titles (meta / heading) over translit filenames.
+    return q
+
+
+def _work_index_maps(db: Session, tenant_id) -> tuple[dict[str, str], dict[str, str | None]]:
+    from apps.api.services.work_catalog import get_work_index
+
     title_by_file: dict[str, str] = {}
     author_by_file: dict[str, str | None] = {}
     try:
@@ -641,12 +632,77 @@ def _list_author_works(
                 author_by_file[fn] = entry.author_key
     except Exception:  # noqa: BLE001
         pass
+    return title_by_file, author_by_file
+
+
+def _title_matches_filters(
+    title: str,
+    filename: str,
+    *,
+    genre_stem: str | None = None,
+    scope_title: str | None = None,
+) -> bool:
+    from apps.api.services.text_entities import stem_ru
+
+    blob = f"{title} {filename}".lower().replace("ё", "е")
+    if genre_stem:
+        g = stem_ru(genre_stem.lower().replace("ё", "е"))
+        if len(g) >= 3 and g not in blob and not any(
+            stem_ru(w) == g or w.startswith(g) for w in re.findall(r"[а-яa-z0-9]{3,}", blob)
+        ):
+            return False
+    if scope_title:
+        from apps.api.services.text_entities import stem_ru as _st
+
+        scope_stems = [_st(t) for t in re.findall(r"[а-яa-z0-9]{4,}", scope_title.lower().replace("ё", "е"))]
+        scope_stems = [s for s in scope_stems if len(s) >= 4]
+        if scope_stems and not any(s in blob for s in scope_stems):
+            # Soft: allow if filename shares any long stem
+            return False
+    return True
+
+
+def _list_author_works(
+    db: Session,
+    tenant_id,
+    *,
+    author_key: str | None,
+    filename_prefix: str = "",
+    genre_stem: str | None = None,
+    scope_title: str | None = None,
+    homonym_titles_only: bool = False,
+) -> list[dict[str, str]]:
+    """Catalog works from active document filenames / work_index (offline metadata)."""
+    from sqlalchemy import or_
+
+    from apps.api.services.work_catalog import authors_compatible
+
+    tokens = _author_catalog_tokens(author_key) if author_key else []
+    q = _active_versions_query(db, tenant_id, filename_prefix=filename_prefix)
+    # Broad SQL prefilter (any token substring), then precise boundary/stem match in Python.
+    if tokens:
+        q = q.filter(or_(*[DocumentVersion.original_name.ilike(f"%{tok}%") for tok in tokens[:24]]))
+    rows = q.order_by(DocumentVersion.original_name.asc()).all()
+    title_by_file, author_by_file = _work_index_maps(db, tenant_id)
+
+    # Homonym scan: titles that appear under ≥2 distinct authors in the live index.
+    homonym_title_keys: set[str] = set()
+    if homonym_titles_only:
+        by_title: dict[str, set[str]] = {}
+        for fn, ak in author_by_file.items():
+            tit = title_by_file.get(fn) or qi.display_title_for_document(filename=fn)
+            key = _norm_ru(re.sub(r"\s*фрагмент\s*\d+\s*$", "", tit or "", flags=re.I))
+            if not key or not ak:
+                continue
+            by_title.setdefault(key, set()).add(str(ak).lower())
+        homonym_title_keys = {k for k, aks in by_title.items() if len(aks) >= 2}
+
     seen: set[str] = set()
     out: list[dict[str, str]] = []
     for ver in rows:
         fn = ver.original_name or ""
-        # Accept via filename surface OR work_index author_key compatibility.
-        if not (
+        # Author pin when requested; otherwise accept all active docs.
+        if author_key and not (
             _filename_matches_author(fn, tokens)
             or authors_compatible(author_key, author_by_file.get(fn))
         ):
@@ -656,21 +712,26 @@ def _list_author_works(
             filename=fn,
             work_title=meta_title,
         )
-        key = _norm_ru(title)
+        base = re.sub(r"\s*фрагмент\s*\d+\s*$", "", title, flags=re.I).strip()
+        key = _norm_ru(base or title)
         if not key or key in seen:
             continue
-        # Skip pure fragment duplicates by collapsing «фрагмент N»
-        base = re.sub(r"\s*фрагмент\s*\d+\s*$", "", title, flags=re.I).strip()
-        bkey = _norm_ru(base)
-        if bkey in seen:
+        if not _title_matches_filters(
+            base or title,
+            fn,
+            genre_stem=genre_stem,
+            scope_title=scope_title,
+        ):
+            continue
+        if homonym_titles_only and key not in homonym_title_keys:
             continue
         seen.add(key)
-        seen.add(bkey)
         out.append(
             {
                 "title": base or title,
                 "filename": fn,
                 "document_id": str(ver.document_id),
+                "author_key": author_by_file.get(fn) or author_key or "",
             }
         )
     return out
@@ -689,6 +750,38 @@ def _plural_works(n: int) -> str:
 
 
 def _format_catalog_answer(intent: qi.QueryIntent, works: list[dict[str, str]]) -> str:
+    notes = intent.notes or []
+    if "catalog_homonym_titles" in notes:
+        n = len(works)
+        lines = [f"В базе {n} названий, встречающихся у разных авторов:"]
+        if not works:
+            return "В базе не найдено произведений разных авторов с одинаковыми названиями."
+        for i, w in enumerate(works, start=1):
+            ak = (w.get("author_key") or "").strip()
+            suffix = f" ({ak})" if ak else ""
+            lines.append(f"{i}. {w['title']}{suffix}")
+        return "\n".join(lines)
+    if not intent.author_key or "catalog_corpus" in notes:
+        # Group by author_key for corpus inventory.
+        from collections import defaultdict
+
+        by_auth: dict[str, list[str]] = defaultdict(list)
+        for w in works:
+            ak = (w.get("author_key") or "unknown").strip() or "unknown"
+            by_auth[ak].append(w["title"])
+        total = len(works)
+        lines = [f"В базе сейчас {total} {_plural_works(total)}."]
+        if not works:
+            lines.append("Документы не найдены — проверьте импорт корпуса.")
+            return "\n".join(lines)
+        lines.append("По авторам:")
+        for ak in sorted(by_auth.keys(), key=lambda x: (-len(by_auth[x]), x.lower())):
+            titles = by_auth[ak]
+            lines.append(f"— {ak}: {len(titles)}")
+            for t in titles[:40]:
+                lines.append(f"  • {t}")
+        return "\n".join(lines)
+
     who = intent.author_ru or intent.author_key or "автора"
     who = who[:1].upper() + who[1:] if who else "Автора"
     n = len(works)
@@ -900,19 +993,55 @@ def chat(
     # not_found after search covers true absences (parametric_trap / unanswerable).
 
     # --- Catalog: count + titles from index metadata (no LLM required) ---
-    if effective_mode == "catalog" and intent.author_key:
+    if effective_mode == "catalog":
+        genre_stem = None
+        for n in intent.notes or []:
+            if str(n).startswith("genre_filter:"):
+                genre_stem = str(n).split(":", 1)[-1].strip() or None
+        scope_title = intent.title if "catalog_title_scope" in (intent.notes or []) else None
         works = _list_author_works(
             db,
             user.tenant_id,
             author_key=intent.author_key,
             filename_prefix=cfg["prefix"],
+            genre_stem=genre_stem,
+            scope_title=scope_title,
+            homonym_titles_only="catalog_homonym_titles" in (intent.notes or []),
         )
         answer = _format_catalog_answer(intent, works)
         used = [
-            {"document_id": w["document_id"], "version_id": None, "chunk_id": None, "page": None, "section": w["title"]}
+            {
+                "document_id": w["document_id"],
+                "version_id": None,
+                "chunk_id": None,
+                "page": None,
+                "section": w["title"],
+            }
             for w in works[:40]
         ]
-        outcome = "answer" if works else "partial"
+        # Deterministic inventory: empty → honest not_found; non-empty → answer.
+        outcome = "answer" if works else "not_found"
+        if not works:
+            answer = "не найдено в документах"
+        quality_meta = {
+            "generation_path": "catalog" if works else "not_found",
+            "support_ratio": 1.0 if works else 0.0,
+            "retrieval": {
+                **retrieval_trace,
+                "filters_applied": {
+                    "work_pin": False,
+                    "author_pin": bool(intent.author_key),
+                    "title_pin": bool(scope_title),
+                    "score_cutoff": False,
+                    "filename_prefix": bool(cfg.get("prefix")),
+                    "catalog": True,
+                    "genre_filter": genre_stem,
+                },
+                "catalog_n": len(works),
+            },
+            "answer_mode": "strict_documents",
+            "intent": intent.to_dict(),
+        }
     else:
         # Prefer filename transliteration token (chehov≠Chekhov) for ilike filter.
         # Pack/collection slugs must never become author_pin (false empty / wrong topic).
@@ -960,6 +1089,13 @@ def chat(
             if ("quoted" in _reason or re.search(r"(^|\+)title(\+|$)", _reason))
             else "soft"
         )
+        # Overview / multi-title thematic asks must not hard-pin a single work.
+        if overviewish or "multi_work" in (intent.notes or []) or "multi_quoted_overview" in (
+            intent.notes or []
+        ):
+            work_pin_mode = "soft"
+            title_contains = None
+            intent.title = None
         # Soft/character bindings must not apply title_contains (wrong-work pin).
         if work_pin_mode != "title":
             title_contains = None

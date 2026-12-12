@@ -586,7 +586,14 @@ def polish_answer_citations(
         refuse = True
         refuse_reason = f"grounded_ratio:{grounded_ratio:.2f}"
         polished = "не найдено в документах"
-    elif min_support is not None and support < float(min_support):
+    elif (
+        min_support is not None
+        and support < float(min_support)
+        # Paraphrased literary answers often keep grounded sentences + cites while
+        # citation_support_ratio under-scores; do not refuse solely on support_after
+        # when grounded_ratio already cleared the bar and at least one cite remains.
+        and not (grounded_ratio >= float(min_grounded_ratio or 0.5) and used_labels)
+    ):
         refuse = True
         refuse_reason = f"support_after:{support:.2f}"
         polished = "не найдено в документах"
@@ -961,6 +968,64 @@ def question_digit_anchors(question: str) -> list[str]:
     return out
 
 
+_ATTR_ASK_RE = re.compile(
+    r"(?P<color>какого\s+цвет|какой\s+цвет|какого\s+колор)|"
+    r"(?P<phone>номер\s+телефон|телефон\w*|мобильн\w*\s+номер|phone\s*number)|"
+    r"(?P<email>e-?mail|электронн\w*\s+почт|адрес\s+почт)|"
+    r"(?P<inn>\bинн\b)|"
+    r"(?P<birth>дата\s+рожден|год\s+рожден|когда\s+родил)|"
+    r"(?P<addr>домашн\w*\s+адрес|по\s+какому\s+адрес)",
+    re.I,
+)
+
+# Stems that must appear in evidence when the matching attribute is asked.
+_ATTR_EVIDENCE_STEMS: dict[str, tuple[str, ...]] = {
+    "color": ("цвет", "колор", "красн", "син", "зелён", "зелен", "бел", "чёрн", "черн", "жёлт", "желт", "сер"),
+    "phone": ("телефон", "phone", "мобильн", "номер"),
+    "email": ("email", "почт", "mail"),
+    "inn": ("инн",),
+    "birth": ("рожден", "родил", "родила", "родился"),
+    "addr": ("адрес", "улиц", "переул"),
+}
+
+
+def question_attribute_cues(question: str) -> list[str]:
+    """Which concrete attribute families the question asks for (empty if none)."""
+    q = question or ""
+    found: list[str] = []
+    for m in _ATTR_ASK_RE.finditer(q):
+        for k, v in (m.groupdict() or {}).items():
+            if v and k not in found:
+                found.append(k)
+    return found
+
+
+def attribute_evidence_missing(question: str, blob: str) -> list[str]:
+    """Return attribute families asked in the question but unsupported by evidence text."""
+    from apps.api.services.text_entities import stem_ru
+
+    cues = question_attribute_cues(question)
+    if not cues:
+        return []
+    bn = _norm(blob or "")
+    blob_stems = {stem_ru(t) for t in re.findall(r"[\wа-яё0-9]{3,}", bn, flags=re.UNICODE)}
+    missing: list[str] = []
+    for cue in cues:
+        needles = _ATTR_EVIDENCE_STEMS.get(cue) or ()
+        ok = False
+        for n in needles:
+            ns = stem_ru(n)
+            if ns and (ns in bn or any(bs.startswith(ns) or ns.startswith(bs) for bs in blob_stems if len(bs) >= 3)):
+                # phone: require digits in evidence too (avoid «телефон» prose without a number)
+                if cue == "phone" and not re.search(r"\d{3,}", bn):
+                    continue
+                ok = True
+                break
+        if not ok:
+            missing.append(cue)
+    return missing
+
+
 def evidence_sufficient(
     question: str,
     sources: list[str] | None = None,
@@ -975,6 +1040,7 @@ def evidence_sufficient(
     still allows LLM+guard (prefer false answer risk over false refusal).
     Default min_key_cover=0.5: half of content stems attested → try answer path.
     Hard rule: digit/year anchors from the question must appear in sources.
+    Attribute asks (color/phone/…) require matching attribute evidence in sources.
     """
 
     bodies: list[str] = []
@@ -986,20 +1052,22 @@ def evidence_sufficient(
     blob = " ".join(bodies)
     keys = question_content_stems(question)
     digits = question_digit_anchors(question)
-    if not keys and not digits:
+    attr_missing = attribute_evidence_missing(question, blob)
+    if not keys and not digits and not attr_missing:
         # No distinctive terms → do not hard-block (catalog/overview handled elsewhere)
         return {"ok": True, "cover": 1.0, "missing": [], "keys": [], "digits": []}
     hits, still_missing = _stem_hits_in_text(keys, blob) if keys else ([], [])
     cover = len(hits) / max(1, len(keys)) if keys else 1.0
     digit_missing = [d for d in digits if d not in _norm(blob)]
-    ok = cover >= float(min_key_cover) and not digit_missing
+    ok = cover >= float(min_key_cover) and not digit_missing and not attr_missing
     return {
         "ok": ok,
         "cover": cover,
-        "missing": still_missing + digit_missing,
+        "missing": still_missing + digit_missing + [f"attr:{a}" for a in attr_missing],
         "keys": keys,
         "digits": digits,
         "digit_missing": digit_missing,
+        "attr_missing": attr_missing,
         "min_key_cover": float(min_key_cover),
     }
 

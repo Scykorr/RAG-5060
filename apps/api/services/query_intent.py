@@ -48,18 +48,68 @@ def author_filename_tokens(author_key: str | None) -> list[str]:
 
 _CATALOG_RE = re.compile(
     r"(сколько|перечисл|список|вывед|назван|каталог|какие\s+произведен|какие\s+рассказ|"
-    r"какие\s+книг|что\s+есть\s+в\s+баз|в\s+базе|в\s+хран|индекс)",
+    r"какие\s+книг|какие\s+документ|какие\s+стать|какие\s+отч[её]т|какие\s+файл|"
+    r"какие\s+сказк|какие\s+повест|какие\s+част|"
+    r"что\s+есть\s+в\s+баз|в\s+базе|в\s+хран|индекс|загружен|"
+    r"распредел\w*\s+по\s+автор|одинаков\w*\s+назван)",
+    re.I,
+)
+_DOC_NOUN_RE = re.compile(
+    r"(произведен|рассказ|книг|повеств|роман|сказк|поэм|стать|отч[её]т|документ|файл|"
+    r"автор|писател|в\s+баз|в\s+хран|каталог|назван|част\w*\s+роман)",
     re.I,
 )
 _OVERVIEW_RE = re.compile(
     r"(творчеств|о\s+писател|что\s+(можно\s+)?сказать|расскажи\s+о\s+(творчеств|писател|автор)|"
     r"характеристик\s+творчеств|стиль\s+писател|особенност\s+творчеств|биограф|"
-    r"о\s+автор)",
+    r"о\s+автор|о\s+ч[её]м\s+(рассказ|повеству|говорят|посвящен)|"
+    r"главн\w*\s+тем|каков\w*\s+(сюжет|смысл)|кратко\s+(перескаж|обзор)|"
+    r"посвящен\w*\s+\w+|высмеива|относят\w*\s+к)",
     re.I,
 )
 _SUMMARY_RE = re.compile(
-    r"(изложен|кратк(ое|ий)\s+(содержан|пересказ|обзор)|саммари|summary|"
-    r"о\s+ч[её]м\s+(рассказ|повесть|роман|произведен)|перескаж|суммар)",
+    r"(излож|кратк(ое|ий)\s+(содержан|пересказ|обзор)|саммари|summary|"
+    r"о\s+ч[её]м\s+(рассказ|повесть|роман|произведен)\b|перескаж|суммар)",
+    re.I,
+)
+_GENRE_STEMS = {
+    "сказк",
+    "повест",
+    "рассказ",
+    "роман",
+    "поэм",
+    "стать",
+    "отчет",
+    "отчёт",
+    "част",
+}
+_INTERROGATIVE_SURFACES = {
+    "какие",
+    "какой",
+    "какая",
+    "какое",
+    "каким",
+    "каких",
+    "сколько",
+    "есть",
+    "нет",
+    "зачем",
+    "почему",
+    "откуда",
+    "куда",
+}
+
+
+def is_interrogative_surface(word: str) -> bool:
+    return _norm(word) in _INTERROGATIVE_SURFACES
+_INVENTORY_TAIL_RE = re.compile(
+    r"(есть\s+в\s+баз|загружен|в\s+хран|перечисл|вывед|назов|список|"
+    r"сколько|распредел|одинаков)",
+    re.I,
+)
+_GENRE_FILTER_RE = re.compile(
+    r"\b(сказк\w*|повест\w*|рассказ\w*|роман\w*|поэм\w*|стать\w*|отч[её]т\w*|"
+    r"документ\w*|файл\w*|част\w*)\b",
     re.I,
 )
 
@@ -112,19 +162,100 @@ def expand_work_tokens(stem: str | None) -> list[str]:
     return [stem.lower()]
 
 
-def extract_quoted_title(question: str) -> str | None:
-    for pat in (
-        r"[«\"]([^»\"]{2,120})[»\"]",
-        r"рассказа\s+[«\"]?([А-ЯЁA-Z][^»\"\n.]{2,80})",
-        r"повести\s+[«\"]?([А-ЯЁA-Z][^»\"\n.]{2,80})",
-        r"романа\s+[«\"]?([А-ЯЁA-Z][^»\"\n.]{2,80})",
-        r"произведения\s+[«\"]?([А-ЯЁA-Z][^»\"\n.]{2,80})",
+def extract_all_quoted_titles(question: str) -> list[str]:
+    """All explicitly quoted titles («…» / \"…\"), preserving order."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for m in re.finditer(r"[«\"]([^»\"]{2,120})[»\"]", question or ""):
+        t = m.group(1).strip(" «»\"'.")
+        key = _norm(t)
+        if len(t) >= 2 and key not in seen:
+            seen.add(key)
+            out.append(t)
+    return out
+
+
+def _looks_like_inventory_false_title(cand: str) -> bool:
+    """Reject unquoted genre-captures that ate «Author есть в базе…»."""
+    t = (cand or "").strip()
+    if not t or len(t) > 80:
+        return True
+    if _INVENTORY_TAIL_RE.search(t):
+        return True
+    if len(t.split()) > 8:
+        return True
+    # Lone author alias / surname in genitive is not a work title.
+    if not AUTHOR_ALIASES:
+        reload_author_dicts()
+    tn = _norm(t)
+    for ru in AUTHOR_ALIASES:
+        if tn == _norm(ru) or tn.startswith(_norm(ru) + " "):
+            # «Пушкина» or «Пушкина есть…»
+            rest = tn[len(_norm(ru)) :].strip()
+            if not rest or _INVENTORY_TAIL_RE.search(rest) or _DOC_NOUN_RE.search(rest):
+                return True
+    # Single Capitalized surname-like token after «произведения …».
+    if len(t.split()) == 1 and re.fullmatch(
+        r"[А-ЯЁA-Z][а-яёa-z]{2,}(?:ов|ев|ин|ын|ский|цкий|ая|а|я)?",
+        t,
     ):
-        m = re.search(pat, question or "", flags=re.I)
-        if m:
-            t = m.group(1).strip(" «»\"'.")
-            if len(t) >= 2:
-                return t
+        return True
+    return False
+
+
+def extract_quoted_title(question: str) -> str | None:
+    """Prefer explicit quotes; unquoted genre+Title only for short clean titles."""
+    quoted = extract_all_quoted_titles(question)
+    if quoted:
+        return quoted[0]
+    q = question or ""
+    # Inventory asks («какие произведения X есть в базе») must not invent a title.
+    if _INVENTORY_TAIL_RE.search(q) or re.search(r"\bкакие\b", q, flags=re.I):
+        return None
+    for pat in (
+        r"рассказа\s+[«\"]?([А-ЯЁA-Z][^»\"\n.?!]{2,60})",
+        r"повести\s+[«\"]?([А-ЯЁA-Z][^»\"\n.?!]{2,60})",
+        r"романа\s+[«\"]?([А-ЯЁA-Z][^»\"\n.?!]{2,60})",
+        r"произведения\s+[«\"]?([А-ЯЁA-Z][^»\"\n.?!]{2,60})",
+    ):
+        m = re.search(pat, q, flags=re.I)
+        if not m:
+            continue
+        t = m.group(1).strip(" «»\"'.")
+        # Cut inventory tails if the pattern still swallowed them.
+        t = re.split(
+            r"\s+(?:есть|загружен|в\s+баз|перечисл|вывед|назов|список)\b",
+            t,
+            maxsplit=1,
+            flags=re.I,
+        )[0].strip(" «»\"'.")
+        if len(t) >= 2 and not _looks_like_inventory_false_title(t):
+            return t
+    return None
+
+
+def detect_genre_filter(question: str) -> str | None:
+    """Optional title/filename stem filter for catalog (сказк / стать / отчёт…)."""
+    from apps.api.services.text_entities import stem_ru
+
+    qn = _norm(question or "")
+    # Prefer the noun right after «какие/какие ещё»
+    m = re.search(
+        r"(?:какие|какой|какая|какое)\s+(?:ещ[её]\s+)?([а-яё]{4,})",
+        qn,
+    )
+    if m:
+        raw = m.group(1)
+        st = stem_ru(raw)
+        if raw.startswith("произведен") or st in {"автор", "писател", "документ", "файл", "назван"}:
+            return None
+        if st in _GENRE_STEMS or any(st.startswith(g) for g in _GENRE_STEMS):
+            return st
+    # Only accept genre nouns as whole tokens (not «рассказывают» ⊃ рассказ).
+    for tok in re.findall(r"[а-яё]{4,}", qn):
+        st = stem_ru(tok)
+        if st in _GENRE_STEMS:
+            return st
     return None
 
 
@@ -205,6 +336,42 @@ def analyze_query(
         pass
 
     author_ru, author_key = detect_author(q)
+    all_quoted = extract_all_quoted_titles(q)
+    if not author_key:
+        # Catalog/overview: accept a Capitalized RU surname-like token as a soft author
+        # surface for filename matching (any corpus, not only alias dictionary).
+        from apps.api.services.text_entities import stem_ru as _stem_ru
+
+        # Mask quoted titles so «Метель» is not mistaken for an author.
+        q_masked = q
+        for qt in all_quoted:
+            q_masked = q_masked.replace(f"«{qt}»", " ").replace(f'"{qt}"', " ")
+        _skip_surface = {
+            "баз",
+            "корпус",
+            "хранил",
+            "документ",
+            "файл",
+            "произведен",
+            "автор",
+            "писател",
+            "назван",
+            "скольк",
+            "есть",
+            "нет",
+            "разн",
+            "одинаков",
+        }
+        for m in re.finditer(r"(?<![А-Яа-яЁёA-Za-z])([А-ЯЁ][а-яё]{3,})(?![а-яё])", q_masked):
+            if m.start() == 0:
+                continue  # skip sentence-initial interrogatives «Какие»
+            raw = m.group(1)
+            st = _stem_ru(_norm(raw))
+            if st in _GENRE_STEMS or st in _skip_surface or is_interrogative_surface(raw):
+                continue
+            author_ru = raw
+            author_key = raw  # filename / stem match via _author_catalog_tokens
+            break
     quoted = extract_quoted_title(q)
     title = quoted
     qn = _norm(q)
@@ -213,17 +380,31 @@ def analyze_query(
 
     want_titles = bool(re.search(r"(назван|список|перечисл|вывед|какие)", qn))
     want_count = bool(re.search(r"(сколько|число|количество|кол-во)", qn))
+    genre_filter = detect_genre_filter(q)
+    corpus_inventory = bool(
+        re.search(
+            r"(сколько\s+всего|распредел\w*\s+по\s+автор|одинаков\w*\s+назван|"
+            r"разных\s+автор\w*\s+с\s+одинаков|все\s+произведен\w*\s+в\s+баз)",
+            qn,
+        )
+    )
 
     # «Есть ли Мёртвые души в корпусе?» → treat phrase as title for catalog match
-    if not title and existence_ask:
+    # Skip «Есть ли в базе …» inventory (no concrete title between cue and corpus).
+    if not title and existence_ask and not corpus_inventory:
         m_ex = re.search(
-            r"(?:есть ли|нет ли)\s+(.+?)(?:\s+в\s+(?:корпус\w*|баз\w*|загружен\w*)|\s*\?|$)",
+            r"(?:есть ли|нет ли)\s+(?!в\s+(?:корпус\w*|баз\w*|загружен\w*))(.+?)"
+            r"(?:\s+в\s+(?:корпус\w*|баз\w*|загружен\w*)|\s*\?|$)",
             qn,
         )
         if m_ex:
             cand = m_ex.group(1).strip(" «»\"'")
             cand = re.sub(r"\s+(ли|же)$", "", cand).strip()
-            if len(cand) >= 4 and not re.search(r"^(произведен|рассказ|роман|повесть)$", cand):
+            if (
+                len(cand) >= 4
+                and not re.search(r"^(произведен|рассказ|роман|повесть|в\s+баз)", cand)
+                and not _looks_like_inventory_false_title(cand)
+            ):
                 title = cand
 
     work_stem: str | None = None
@@ -311,29 +492,54 @@ def analyze_query(
             base["notes"] = list(notes) + list(kwargs.get("notes") or [])
         return QueryIntent(**base)
 
-    # Catalog only for a real detected author (aliases), never pack-derived author_key.
+    # Catalog: inventory of docs/works — author-scoped or whole corpus.
     # Bare «сколько у Марса…» must stay fact/extractive, not catalog_by_author.
-    catalog_cue = bool(
-        _CATALOG_RE.search(q)
-        and re.search(
-            r"(произведен|рассказ|книг|повеств|роман|автор|писател|в\s+баз|в\s+хран|каталог|назван)",
+    strong_inventory = bool(
+        want_count
+        or want_titles
+        or corpus_inventory
+        or re.search(
+            r"(перечисл|список|вывед\w*\s+назван|загружен\w*\s+в\s+баз|"
+            r"какие\s+(произведен|рассказ|книг|сказк|повест|част|документ|стать|отч|файл))",
             qn,
         )
     )
-    if (
-        author_ru
-        and author_key
-        and (catalog_cue or ((want_count or want_titles) and re.search(r"(произведен|рассказ|книг|назван)", qn)))
-        and not quoted
+    inventory_ask = bool(strong_inventory and _DOC_NOUN_RE.search(qn))
+    thematic_overview = bool(
+        _OVERVIEW_RE.search(q)
+        or re.search(r"о\s+ч[её]м\b", qn)
+        or re.search(r"(посвящен\w+|высмеива|относят\w*\s+к)", qn)
+    )
+    # Explicit quotes naming a *cycle/work* still allow catalog when the ask is inventory
+    # («какие части романа «…»», «какие сказки»), but pure «о чём «Title»» stays summarize.
+    summary_of_one = bool(
+        title
+        and len(all_quoted) <= 1
+        and (_SUMMARY_RE.search(q) or re.search(r"(излож|перескаж|о\s+ч[её]м\s+[«\"])", qn))
+        and not want_titles
+        and not want_count
+        and not genre_filter
+    )
+    # Thematic «о чём произведения…» / multi-quote overview beats weak inventory.
+    if inventory_ask and not summary_of_one and not (
+        thematic_overview and not want_titles and not want_count and not genre_filter
     ):
+        cat_notes = ["catalog_by_author"] if author_key else ["catalog_corpus"]
+        if genre_filter:
+            cat_notes.append(f"genre_filter:{genre_filter}")
+        if title and author_key:
+            cat_notes.append("catalog_title_scope")
+        if corpus_inventory and re.search(r"одинаков\w*\s+назван", qn):
+            cat_notes.append("catalog_homonym_titles")
         return QueryIntent(
             intent="catalog",
             author_ru=author_ru,
             author_key=author_key,
+            title=title if (title and author_key) else None,
             want_titles=want_titles or True,
             want_count=want_count or True,
             confidence=0.9,
-            notes=["catalog_by_author"],
+            notes=cat_notes,
         )
 
     if missing_work and title:
@@ -343,14 +549,30 @@ def analyze_query(
             notes=["missing_work"],
         )
 
+    # Multi-quoted thematic ask → author/multi overview (do not pin a single title).
+    if len(all_quoted) >= 2 and (_OVERVIEW_RE.search(q) or re.search(r"о\s+ч[её]м", qn)):
+        if not work_stems:
+            from apps.api.services.text_entities import stem_ru
+
+            work_stems = [stem_ru(_norm(t)) for t in all_quoted if len(stem_ru(_norm(t))) >= 3]
+            work_stem = work_stems[0] if work_stems else work_stem
+        notes.append("multi_quoted_overview")
+        return _with_work(
+            intent="author_overview" if author_key else "general",
+            author_ru=author_ru,
+            author_key=author_key,
+            title=None,
+            confidence=0.84,
+            notes=["author_overview", "multi_work"],
+        )
+
     # Author overview beats accidental character/work binding («творчество Пушкина»).
     if (
         author_key
         and _OVERVIEW_RE.search(q)
-        and not quoted
         and not existence_ask
         and not want_ending
-        and not (title and (_SUMMARY_RE.search(q) or re.search(r"(изложен|перескаж|о\s+ч[её]м)", qn)))
+        and not summary_of_one
     ):
         return QueryIntent(
             intent="author_overview",
@@ -359,6 +581,9 @@ def analyze_query(
             confidence=0.85,
             notes=["author_overview"],
         )
+
+    if title and summary_of_one:
+        return _with_work(intent="summarize", confidence=0.88, notes=["summary_of_title"])
 
     if title and (_SUMMARY_RE.search(q) or re.search(r"(изложен|перескаж|о\s+ч[её]м)", qn)):
         return _with_work(intent="summarize", confidence=0.88, notes=["summary_of_title"])
