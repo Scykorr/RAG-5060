@@ -38,7 +38,7 @@ html[data-theme="light"] {
   --graph-node: #555555;
   --graph-panel: rgba(255, 255, 255, 0.96);
   --graph-panel-border: rgba(28, 36, 48, 0.14);
-  --graph-label-plate: rgba(255, 255, 255, 0.9);
+  --graph-label-plate: rgba(247, 248, 251, 0.94);
 }
 
 * { box-sizing: border-box; }
@@ -449,6 +449,13 @@ pre.sys {
 /* Obsidian-style graph stage */
 #panel-graph { display: flex; flex-direction: column; min-height: 0; }
 #panel-graph.panel:not(.hidden) { min-height: calc(100vh - 5.5rem); }
+.graph-order-hint {
+  margin: 0 0 0.45rem;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: var(--muted);
+}
+.soft-banner-hint { display: none !important; }
 .graph-stage {
   position: relative;
   flex: 1;

@@ -210,7 +210,8 @@ function setDefaultPasswordBanner(show) {
   } catch (_) {}
   const visible = Boolean(show) && !dismissed;
   el.classList.toggle("hidden", !visible);
-  if (hint) hint.classList.toggle("hidden", !visible);
+  // Hint kept in DOM for a11y copy but visually suppressed (vertical space on laptops).
+  if (hint) hint.classList.add("hidden");
 }
 
 function applyTheme(next) {

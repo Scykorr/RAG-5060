@@ -207,6 +207,9 @@
       drawRoundedRect(context, lx, ly, tw, th, 4);
       context.fillStyle = p.labelPlate;
       context.fill();
+      context.strokeStyle = p.light ? "rgba(28,36,48,0.16)" : "rgba(255,255,255,0.12)";
+      context.lineWidth = 1;
+      context.stroke();
       context.fillStyle = p.labelColor;
       context.textAlign = "center";
       context.textBaseline = "middle";
