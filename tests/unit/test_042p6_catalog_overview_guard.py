@@ -90,7 +90,7 @@ def test_parse_filename_author_dash_for_catalog_docs() -> None:
 def test_attribute_cues_block_unanswerable_without_evidence() -> None:
     assert "color" in question_attribute_cues("Какого цвета была новая шинель?")
     assert "phone" in question_attribute_cues("Какой номер телефона был у героя?")
-    blob = "Портной чинил шинель по черной лестнице и фраки без указания окраски."
+    blob = "Портной чинил шинель по черной лестнице и фраки; тон ткани в тексте не описан."
     assert "color" in attribute_evidence_missing("Какого цвета была новая шинель?", blob)
     ok_blob = "Новая шинель была серого цвета, заказал портному."
     assert attribute_evidence_missing("Какого цвета была новая шинель?", ok_blob) == []
