@@ -340,11 +340,16 @@ def _strip_label_prefix(text: str | None) -> str | None:
         cleaned = nxt
     if labels.is_prompt_echo_label(cleaned):
         return None
-    words = [w.strip(" ,;:«»\"'") for w in re.split(r"[\s,;]+", cleaned) if w.strip(" ,;:«»\"'")]
-    words = labels.dedupe_wordforms(words, max_n=5)
-    if not words:
-        return None
-    out = ", ".join(words) if len(words) > 1 else words[0]
+    # Comma/semicolon lists: collapse same-stem duplicates. Keep space/"и" phrases
+    # intact so glue detection (label_is_top6_glue) still rejects them.
+    if "," in cleaned or ";" in cleaned:
+        words = [w.strip(" ,;:«»\"'") for w in re.split(r"[,;]+", cleaned) if w.strip(" ,;:«»\"'")]
+        words = labels.dedupe_wordforms(words, max_n=5)
+        if not words:
+            return None
+        out = ", ".join(words)
+    else:
+        out = cleaned
     if labels.is_prompt_echo_label(out):
         return None
     return out
