@@ -697,7 +697,7 @@ Closed remaining items from `.cursor/plans/admin_ui_launcher_1e36b3e7.plan.md`:
 
 ## 2026-12-12 — 0.4.2-part5 (classic-ru-100 general fixes)
 
-Oblique-case `work_index` + no `missing_work` short-circuit; em-dash `_parse_filename` + catalog stem match; soft `work_pin` boost; label prompt-echo filter; `retrieval_filename_prefix` default `""` (no registry fallback). Pytest **301**. Eval → `artifacts/classic_ru_100/eval_out_p5/`; отчёт `docs/SUMMARY_CLASSIC_RU_100_P5.md`. Откат `pre042p5`. Push нет.
+HEAD **`50bf921`** (`dc6112a`+label echo). Oblique-case `work_index` + no `missing_work` short-circuit; em-dash `_parse_filename` + catalog stem match; soft `work_pin` boost; label prompt-echo filter; `retrieval_filename_prefix` default `""` (no registry fallback). Pytest **301**. Index 134/7203/`chunks_v1`/zero_active=0; prefix `""` после restart. Eval → `artifacts/classic_ru_100/eval_out_p5/`: source_hit@5 **0.6→0.8**, ret_n=0 **33→3**, false_refusal **0.825→0.7**, refusal_acc neg 0.9, parametric 1.0, extractive_on_neg **0**. Отчёт `docs/SUMMARY_CLASSIC_RU_100_P5.md`. Откат `pre042p5`. Push нет.
 
 ## 2026-12-12 — 0.4.2-part4 (extractive neg + sibling disambiguation)
 

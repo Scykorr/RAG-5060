@@ -1,6 +1,6 @@
 # SUMMARY — classic-ru-100 после 0.4.2-part5
 
-Ветка `0.4.2-quality-laptop`. Коммиты: **`dc6112a`** (основной part5) + **`3891c47`** / **`01396bf`** (label echo + glue strip). Git-тег отката **`pre042p5`** → `23267d8`. Образ: `ghcr.io/scykorr/rag-5060-api:pre042p5` / `rag5060-api:pre042p5`. Push нет.
+Ветка `0.4.2-quality-laptop`. Коммиты: **`dc6112a`** (основной part5) + **`3891c47`** / **`01396bf`** (label echo + glue strip) + **`50bf921`** (этот SUMMARY). Git-тег отката **`pre042p5`** → `23267d8`. Образ: `ghcr.io/scykorr/rag-5060-api:pre042p5` / runtime tag `0.4.0`. Push нет.
 
 ## 1. Pytest / стенд / индекс / prefix
 
@@ -8,8 +8,8 @@
 | --- | --- |
 | Unit pytest | **301 passed**, 0 failed / 0 errors / 0 KI (`tests/unit`) |
 | `/api/health` | ok, ready; emb `bge-m3-Q8_0`; collection **`chunks_v1`** |
-| Индекс | **134** active docs / **7203** active chunks / `zero_vectors=0` (без reset-rag) |
-| `retrieval_filename_prefix` | **`""`** до и после `docker restart api` |
+| Индекс | **134** active docs / **7203** active chunks / **`zero_vectors=0`** на active (Qdrant points 9994 incl. tombstones) |
+| `retrieval_filename_prefix` | **`""`** в `app_settings` до и после `docker restart api` |
 | `chat_prompt_mode` | **`general`** (штатный LLM-путь; baseline был extractive) |
 | Graph topics rebuild | `scope=topics&sync=true`, `assign_mode=full`, noop=false |
 
@@ -47,6 +47,8 @@
 | — catalog | 0.700 | 0.700 |
 | — multi_hop | 0.500 | **0.833** |
 | — overview | 0.250 | 0.250 |
+| — омонимы (n=5) | 0.600 | **1.000** |
+| ret_n=0 | 33 | **3** |
 | citation_hit | 0.125 | **0.225** |
 | answerable ok | 0.050 | **0.087** |
 | false_refusal (answerable) | 0.825 | **0.700** |
@@ -56,8 +58,6 @@
 | extractive_on_negatives | **0** | **0** (paths: llm/not_found only) |
 | latency mean / p50 / p95 | 3.03 / 1.75 / 10.68 | 5.31 / 3.87 / 12.40 |
 
-Омонимы (style/`source_hit@5`): улучшение retrieval на fact/multi_hop (в т.ч. Метель/Пророк/Узник/Кавказский пленник в top5 чаще); точный author-pin на омонимах ещё не идеален (CL007 top5 содержит оба автора).
-
 ## 5. Вывод
 
-part5 дал **+20 п.п. source_hit@5** и снижение false_refusal при сохранении **parametric_trap=100%** и **extractive_on_negatives=0**. Подписи графа очищены от эха промпта. Catalog answer_ok пока 0 (intent/route всё ещё часто уходит в hybrid+not_found) — следующий срез, без подгонки под конкретные названия корпуса.
+part5 дал **+20 п.п. source_hit@5**, **ret_n=0: 33→3**, омонимы **0.6→1.0**, снижение false_refusal при сохранении **parametric_trap=100%** и **extractive_on_negatives=0**. Подписи графа очищены от эха промпта. Catalog answer_ok пока 0 (intent/route всё ещё часто уходит в hybrid+not_found) — следующий срез, без подгонки под конкретные названия корпуса.
