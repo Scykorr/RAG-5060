@@ -533,6 +533,72 @@ def _title_from_question(q: str) -> str:
     return (t[:72] + "…") if len(t) > 72 else t or "Новый чат"
 
 
+def _author_catalog_tokens(author_key: str) -> list[str]:
+    """Tokens for matching author in filenames: latin pack tokens + RU aliases/display."""
+    from apps.api.services.author_catalog import author_aliases, author_display_ru
+    from apps.api.services.text_entities import stem_ru
+
+    tokens: list[str] = []
+    seen: set[str] = set()
+
+    def _add(raw: str | None) -> None:
+        t = (raw or "").strip()
+        if len(t) < 3:
+            return
+        low = t.lower().replace("ё", "е")
+        if low in seen:
+            return
+        seen.add(low)
+        tokens.append(t)
+        st = stem_ru(low)
+        if st and st not in seen and len(st) >= 3:
+            seen.add(st)
+            tokens.append(st)
+
+    for t in qi.author_filename_tokens(author_key) or []:
+        _add(t)
+    _add(author_key)
+    # Reverse aliases: any RU form pointing at this key.
+    key_l = (author_key or "").strip().lower()
+    for ru, key in (author_aliases() or {}).items():
+        if str(key).lower() == key_l or str(key).lower() == key_l.replace(" ", ""):
+            _add(ru)
+    for dk, disp in (author_display_ru() or {}).items():
+        if dk.lower() == key_l or str(disp).lower() == key_l:
+            _add(disp)
+            _add(dk)
+    return tokens
+
+
+def _filename_matches_author(filename: str, tokens: list[str]) -> bool:
+    """Word-boundary / stem match for author in ``Author — Title`` or ``author_title`` names."""
+    from apps.api.services.text_entities import stem_ru
+
+    name = (filename or "").replace("\\", "/").split("/")[-1]
+    base = re.sub(r"\.(txt|pdf|docx|md)$", "", name, flags=re.I)
+    low = base.lower().replace("ё", "е")
+    # Underscore-packed form for boundary checks.
+    packed = f"_{re.sub(r'[^a-zа-я0-9]+', '_', low, flags=re.I)}_"
+    for tok in tokens:
+        t = (tok or "").lower().replace("ё", "е").strip()
+        if len(t) < 3:
+            continue
+        # ``Автор — Название`` / leading author token
+        if re.match(rf"^{re.escape(t)}\s*[—–-]", low, flags=re.I):
+            return True
+        if re.search(rf"(?<![a-zа-я0-9]){re.escape(t)}(?![a-zа-я0-9])", low, flags=re.I):
+            return True
+        if f"_{t}_" in packed:
+            return True
+        st = stem_ru(t)
+        if len(st) >= 4:
+            # Stem against first path segment / leading word
+            head = re.split(r"[\s_—–-]+", low, maxsplit=1)[0]
+            if stem_ru(head) == st or head.startswith(st) or st.startswith(stem_ru(head)):
+                return True
+    return False
+
+
 def _list_author_works(
     db: Session,
     tenant_id,
@@ -543,8 +609,9 @@ def _list_author_works(
     """Catalog works for an author from document filenames (offline metadata)."""
     from sqlalchemy import or_
 
-    tokens = qi.author_filename_tokens(author_key) or [author_key.lower()]
-    name_filters = [DocumentVersion.original_name.ilike(f"%_{tok}_%") for tok in tokens]
+    from apps.api.services.work_catalog import authors_compatible, get_work_index
+
+    tokens = _author_catalog_tokens(author_key)
     q = (
         db.query(DocumentVersion)
         .join(Document, Document.id == DocumentVersion.document_id)
@@ -553,7 +620,6 @@ def _list_author_works(
             Document.deleted_at.is_(None),
             Document.status != "deleted",
             Document.active_version_id == DocumentVersion.id,
-            or_(*name_filters),
         )
     )
     prefixes = [p.strip() for p in (filename_prefix or "").split(",") if p.strip()]
@@ -561,23 +627,33 @@ def _list_author_works(
         q = q.filter(DocumentVersion.original_name.startswith(prefixes[0]))
     elif len(prefixes) > 1:
         q = q.filter(or_(*[DocumentVersion.original_name.startswith(p) for p in prefixes]))
+    # Broad SQL prefilter (any token substring), then precise boundary/stem match in Python.
+    if tokens:
+        q = q.filter(or_(*[DocumentVersion.original_name.ilike(f"%{tok}%") for tok in tokens[:24]]))
     rows = q.order_by(DocumentVersion.original_name.asc()).all()
     # Prefer live work_catalog titles (meta / heading) over translit filenames.
     title_by_file: dict[str, str] = {}
+    author_by_file: dict[str, str | None] = {}
     try:
-        from apps.api.services.work_catalog import get_work_index
-
         for entry in get_work_index(db, tenant_id).values():
             for fn in entry.filenames or []:
                 title_by_file[fn] = entry.title or title_by_file.get(fn, "")
+                author_by_file[fn] = entry.author_key
     except Exception:  # noqa: BLE001
         pass
     seen: set[str] = set()
     out: list[dict[str, str]] = []
     for ver in rows:
-        meta_title = title_by_file.get(ver.original_name or "")
+        fn = ver.original_name or ""
+        # Accept via filename surface OR work_index author_key compatibility.
+        if not (
+            _filename_matches_author(fn, tokens)
+            or authors_compatible(author_key, author_by_file.get(fn))
+        ):
+            continue
+        meta_title = title_by_file.get(fn)
         title = qi.display_title_for_document(
-            filename=ver.original_name or "",
+            filename=fn,
             work_title=meta_title,
         )
         key = _norm_ru(title)
@@ -593,7 +669,7 @@ def _list_author_works(
         out.append(
             {
                 "title": base or title,
-                "filename": ver.original_name,
+                "filename": fn,
                 "document_id": str(ver.document_id),
             }
         )
@@ -819,53 +895,9 @@ def chat(
     answer = ""
     outcome = "partial"
 
-    # Asked work not present in loaded corpus — honest refusal + nearest titles.
-    if intent.missing_work:
-        nearest = intent.nearest_works or []
-        shown = intent.title or "указанного произведения"
-        lines = [
-            f"В загруженных документах произведения «{shown}» нет.",
-        ]
-        if nearest:
-            lines.append("Ближайшие по названию в корпусе:")
-            for n in nearest[:5]:
-                auth = n.get("author_key") or "?"
-                lines.append(f"- {n.get('title') or n.get('work_key')} ({auth})")
-        else:
-            lines.append("Подходящих названий в индексе тоже не нашлось.")
-        answer = "\n".join(lines)
-        outcome = "not_found"
-        asst = ChatMessage(
-            session_id=session.id,
-            tenant_id=user.tenant_id,
-            role="assistant",
-            content=answer,
-            citations=[],
-            model=model,
-            outcome=outcome,
-        )
-        db.add(asst)
-        session.updated_at = datetime.now(timezone.utc)
-        db.commit()
-        db.refresh(session)
-        retrieval_trace["filters_applied"] = {
-            "work_pin": False,
-            "author_pin": False,
-            "score_cutoff": False,
-            "missing_work_short_circuit": True,
-        }
-        return {
-            "session_id": str(session.id),
-            "title": session.title,
-            "outcome": outcome,
-            "status": outcome,
-            "answer": answer,
-            "citations": [],
-            "model": model,
-            "message_id": str(asst.id),
-            "intent": intent.to_dict(),
-            "quality": {"generation_path": "not_found", "retrieval": retrieval_trace},
-        }
+    # Note: do NOT short-circuit on intent.missing_work — quoted oblique cases or
+    # imperfect work_index hits must still run hybrid retrieval; answer_guard /
+    # not_found after search covers true absences (parametric_trap / unanswerable).
 
     # --- Catalog: count + titles from index metadata (no LLM required) ---
     if effective_mode == "catalog" and intent.author_key:
@@ -888,13 +920,27 @@ def chat(
 
         _atok = None
         if intent.author_key and not is_pack_like_author(intent.author_key):
-            _atok = (qi.author_filename_tokens(intent.author_key) or [None])[0]
-        name_contains = f"_{_atok}_" if _atok else None
+            # Prefer a surface that matches both underscore packs and «Автор — …».
+            toks = _author_catalog_tokens(intent.author_key)
+            # Longest distinctive token first (avoid tiny stems).
+            toks_sorted = sorted(toks, key=lambda t: len(t or ""), reverse=True)
+            _atok = next((t for t in toks_sorted if len(t or "") >= 4), None)
+        # Substring pin (no forced underscores) so «Пушкин — Метель.md» matches.
+        name_contains = _atok if _atok else None
         title_contains = intent.title
         # Multi-work compare: do not pin a single author filename filter.
         if "multi_work" in (intent.notes or []) or len(intent.work_keys or []) >= 2:
             name_contains = None
             title_contains = None
+        # Homonym with author + title: hard work pin must stay author-scoped.
+        if (
+            intent.author_key
+            and (intent.title or intent.work_stem)
+            and "multi_work" not in (intent.notes or [])
+            and name_contains
+        ):
+            # Keep name_contains; title pin mode below uses author-filtered stems.
+            pass
         # Overview/summarize need broader scan inside author/title docs
         scan = cfg["scan"]
         limit = cfg["limit"]
@@ -1272,11 +1318,13 @@ def chat(
             }
 
             # Unified evidence gate (strict): insufficient → not_found, never extractive, no LLM.
+            # 0.4 cover: literary paraphrase often shares ~half of content stems;
+            # digit/year anchors remain hard via evidence_sufficient.
             _ev = evidence_sufficient(
                 body.question,
                 numbered,
                 chunks=packed_chunks,
-                min_key_cover=0.5,
+                min_key_cover=0.4,
             )
             quality_meta["evidence"] = {
                 "ok": _ev.get("ok"),

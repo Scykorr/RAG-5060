@@ -42,3 +42,10 @@ def test_default_label_uses_stem_dedupe() -> None:
     assert parts[2] == "сила"
     assert len({wordform_stem_key(p) for p in parts}) == 3
     assert "голова, голова" not in label
+
+
+def test_bomb_wordforms_collapse() -> None:
+    assert wordform_stem_key("бомбы") == wordform_stem_key("бомб")
+    assert dedupe_wordforms(["бомбы", "бомб", "бомб"]) == ["бомб"] or len(
+        dedupe_wordforms(["бомбы", "бомб", "бомб"])
+    ) == 1

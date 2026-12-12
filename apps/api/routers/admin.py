@@ -605,9 +605,10 @@ def reset_rag(
 
     if body.clear_retrieval_prefix:
         _chat_eval_set(db, "retrieval_filename_prefix", "")
-        _chat_eval_set(db, "chat_prompt_mode", "extractive")
+        # Keep normal chat LLM path (general); extractive-only was a leftover eval default.
+        _chat_eval_set(db, "chat_prompt_mode", "general")
         out["retrieval_filename_prefix"] = ""
-        out["chat_prompt_mode"] = "extractive"
+        out["chat_prompt_mode"] = "general"
 
     db.commit()
 

@@ -495,12 +495,13 @@ def sync_active_retrieval_prefixes(db: Session) -> str:
         m = re.match(r"^([a-z][a-z0-9]{1,24}_)", (name or "").lower())
         if m:
             prefixes.add(m.group(1))
-    # keep only prefixes that still have docs when possible
+    # Keep only prefixes that still have docs. Never fall back to stale registry-only
+    # packs (e.g. testkit_ after corpus switch) — empty active → "" default.
     active: list[str] = []
     for p in sorted(prefixes):
         if any((name or "").startswith(p) for (name,) in rows):
             active.append(p)
-    value = ",".join(active) if active else ",".join(sorted(prefixes))
+    value = ",".join(active)
     row = db.get(AppSetting, PREFIX_SETTING)
     if row:
         row.value = value

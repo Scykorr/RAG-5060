@@ -227,8 +227,14 @@ def _boost_fused_by_filename(
     filenames_by_chunk: dict[uuid.UUID, str],
     *,
     title_weight: float = 0.35,
+    work_stems: list[str] | None = None,
+    soft_work_boost: float = 0.55,
 ) -> list[tuple[uuid.UUID, float]]:
-    """Rebalance RRF with filename/title term overlap (BM25/dense stay unchanged)."""
+    """Rebalance RRF with filename/title term overlap (BM25/dense stay unchanged).
+
+    Optional ``work_stems`` apply a soft boost for matching filenames without
+    dropping non-matching hybrid candidates.
+    """
 
     if not fused:
         return fused
@@ -238,14 +244,18 @@ def _boost_fused_by_filename(
         for t in re.findall(r"[\wа-яА-ЯёЁ]{4,}", qn, flags=re.UNICODE)
         if t not in _STOP
     ]
+    stems = [s.lower() for s in (work_stems or []) if s]
     out: list[tuple[uuid.UUID, float]] = []
     for cid, score in fused:
         name = filenames_by_chunk.get(cid) or ""
         name_l = _norm_ru(name.replace("_", " ").replace("__", " "))
+        name_pack = (name or "").lower().replace(" ", "_")
         hits = sum(1 for t in terms if t in name_l) if terms else 0
         bonus = title_weight * (hits / max(1, min(3, len(terms)))) if terms else 0.0
         if hits >= 2:
             bonus += title_weight * 0.5
+        if stems and any(s in name_pack or s.replace("_", " ") in name_l for s in stems):
+            bonus += soft_work_boost
         # Sibling version/law disambiguation at fusion stage.
         bonus += 0.85 * specifier_score_delta(question, name)
         out.append((cid, score + bonus))
@@ -691,7 +701,15 @@ def hybrid_retrieve(
             .all()
         )
         name_by_chunk = {r[0]: (r[1] or "") for r in rows}
-        fused = _boost_fused_by_filename(question, fused, name_by_chunk)
+        pin_mode_early = (work_pin_mode or "title").strip().lower()
+        # Soft pin: stronger RRF boost for work stems; title pin still boosts lightly.
+        fused = _boost_fused_by_filename(
+            question,
+            fused,
+            name_by_chunk,
+            work_stems=stems or None,
+            soft_work_boost=0.65 if pin_mode_early in {"soft", "boost"} else 0.3,
+        )
     top_ids = [cid for cid, _ in fused[: max(limit * pool_mult, limit)]]
     if diag is not None:
         diag["bm25_top5_docs"] = _unique_doc_names(db, lex_ids, limit=5)
@@ -801,36 +819,37 @@ def hybrid_retrieve(
             scoped = [c for _, c in scored[: max(limit * 3, limit)]]
 
         # Merge policy:
-        # - title/quoted/stem pin: scoped first (work-bound), then fusion hits.
-        # - character-only soft pin: keep fusion order first so a weak character
-        #   binding cannot replace a stronger BM25/dense neighbor with another topic.
-        # Soft pin: if stems match nothing usable, keep unfiltered fusion (do not empty).
+        # - title/quoted hard pin: scoped first (work-bound), then fusion hits.
+        # - soft pin: RRF/rerank boost only — keep full hybrid pool; optionally
+        #   append scoped extras that fusion missed (never drop strong neighbors).
         pin_mode = (work_pin_mode or "title").strip().lower()
         promote_scoped = pin_mode in {"title", "hard", "strict"}
         seen: set[uuid.UUID] = set()
         merged: list[Chunk] = []
-        primary = scoped + filtered if promote_scoped else (filtered + scoped)
-        # When soft: prefer original fusion order among filtered, then scoped extras.
-        if not promote_scoped and ordered:
-            fusion_first = [c for c in ordered if c.id in {x.id for x in filtered}]
-            primary = fusion_first + [c for c in scoped if c.id not in {x.id for x in fusion_first}]
-        for c in primary:
-            if c.id in seen:
-                continue
-            seen.add(c.id)
-            merged.append(c)
-        if merged:
-            ordered = merged
-        elif stem_ver_ids:
-            # Stems resolved to versions but cover filter emptied scoped — keep fusion hits
-            # that belong to those versions, else keep original ordered.
-            by_stem = [c for c in ordered if c.version_id in set(stem_ver_ids)]
-            if by_stem:
-                ordered = by_stem
-            # else: leave ordered (soft fallback — work pin must not yield empty)
+        if promote_scoped:
+            primary = scoped + filtered
+            for c in primary:
+                if c.id in seen:
+                    continue
+                seen.add(c.id)
+                merged.append(c)
+            if merged:
+                ordered = merged
+            elif stem_ver_ids:
+                by_stem = [c for c in ordered if c.version_id in set(stem_ver_ids)]
+                if by_stem:
+                    ordered = by_stem
         else:
-            # Stems did not match any filename — ignore pin (soft).
-            pass
+            # Soft: keep fusion order intact; append unused scoped chunks at the end.
+            for c in ordered:
+                seen.add(c.id)
+                merged.append(c)
+            for c in scoped:
+                if c.id in seen:
+                    continue
+                seen.add(c.id)
+                merged.append(c)
+            ordered = merged
         if diag is not None:
             fa = diag.setdefault("filters_applied", {})
             fa["work_pin_mode"] = pin_mode

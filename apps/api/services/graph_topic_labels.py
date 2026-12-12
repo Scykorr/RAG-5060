@@ -31,10 +31,56 @@ def wordform_stem_key(token: str) -> str:
                     break
         return s
     s = stem_ru(n)
-    # Second pass: drop trailing vowels so «алюминий»/«алюминия» share a key.
-    while len(s) >= 6 and s[-1] in "аяуюыиеоё":
+    # Aggressive collapse: strip trailing vowels repeatedly so «бомбы»/«бомб»
+    # and «алюминий»/«алюминия» share one key.
+    while len(s) >= 4 and s[-1] in "аяуюыиеоёьъ":
         s = s[:-1]
+    # Soft consonants / doubled endings residue.
+    while len(s) >= 5 and s.endswith(("ов", "ев", "ин", "ын")) and len(s) - 2 >= 4:
+        # Do not strip productive roots; only peel if a shorter stem_ru agrees.
+        shorter = stem_ru(s[:-2])
+        if shorter and shorter == s[:-2]:
+            break
+        break
     return s
+
+
+_LLM_LABEL_ECHO = re.compile(
+    r"(?i)^\s*(?:"
+    r"слова(?:\s*,?\s*которые)?|"
+    r"требования\s*:|"
+    r"найди\s+в\s+документах|"
+    r"следует\s+учитывать|"
+    r"следующий\s+шаг|"
+    r"характерные\s+термины|"
+    r"центральные\s+произведения|"
+    r"дай\s+короткое|"
+    r"без\s+кавычек"
+    r")"
+)
+
+
+def is_prompt_echo_label(text: str) -> bool:
+    """True when an LLM label echoes the prompt or meta instructions."""
+    t = (text or "").strip()
+    if not t:
+        return True
+    low = t.lower().replace("ё", "е")
+    if _LLM_LABEL_ECHO.search(low):
+        return True
+    # Inline echo fragments anywhere in the label.
+    for frag in (
+        "слова, которые",
+        "слова которые",
+        "требования:",
+        "найди в документах",
+        "следует учитывать",
+        "следующий шаг",
+        "слова:",
+    ):
+        if frag in low:
+            return True
+    return False
 
 
 def dedupe_wordforms(terms: list[str], *, max_n: int | None = None) -> list[str]:
@@ -199,9 +245,17 @@ def maybe_llm_label(
             continue
         line = cleaned
         break
-    words = [w for w in line.split() if w]
-    if not words:
+    if is_prompt_echo_label(line):
         return None
-    label = " ".join(words[:5])[:120]
+    # Strip leading meta «Слова:» if somehow partial.
+    line = re.sub(r"(?i)^\s*слова\s*:\s*", "", line).strip()
+    words = [w.strip(" ,;:«»\"'") for w in re.split(r"[\s,;]+", line) if w.strip(" ,;:«»\"'")]
+    words = dedupe_wordforms(words, max_n=5)
+    if not words or is_prompt_echo_label(" ".join(words)):
+        return None
+    label = ", ".join(words[:5]) if len(words) > 1 else (words[0] if words else "")
+    label = label[:120]
+    if not label or is_prompt_echo_label(label):
+        return None
     cache[cache_key] = label
     return label

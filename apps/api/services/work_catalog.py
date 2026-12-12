@@ -121,7 +121,17 @@ def _tokens(s: str) -> list[str]:
 
 
 def _stem(tok: str, n: int = 5) -> str:
+    """Prefix stem for fuzzy overlap; prefer shared stem_ru when available."""
     t = _norm(tok)
+    try:
+        from apps.api.services.text_entities import stem_ru
+
+        sr = stem_ru(t)
+        if sr and len(sr) >= 3:
+            # Keep prefix cut for very long stems used by older callers.
+            return sr if len(sr) <= max(n, 8) else sr[: max(n, 8)]
+    except Exception:  # noqa: BLE001
+        pass
     if len(t) <= n:
         return t
     return t[:n]
@@ -211,12 +221,71 @@ def is_pack_like_author(author_key: str | None) -> bool:
     return False
 
 
+def _canon_author_key(author: str | None) -> str | None:
+    """Map RU surface / latin token to a stable author key when aliases exist."""
+    if not author or is_pack_like_author(author):
+        return None
+    raw = str(author).strip()
+    try:
+        from apps.api.services.author_catalog import author_aliases, latin_normalize_map
+
+        aliases = author_aliases()
+        low = raw.lower().replace("ё", "е")
+        if low in aliases:
+            return aliases[low]
+        # Already a catalog key (Pushkin) or latin filename token.
+        lat = latin_normalize_map()
+        tl = _translit(low).replace(" ", "")
+        if tl in lat:
+            # Map chehov → chekhov display key family
+            return next(
+                (aliases[k] for k, v in aliases.items() if _translit(k).replace(" ", "") == tl),
+                lat[tl].title() if lat[tl] else raw,
+            )
+        for ru, key in aliases.items():
+            if _translit(ru).replace(" ", "") == tl:
+                return key
+            if key.lower() == raw.lower() or key.lower() == tl:
+                return key
+    except Exception:  # noqa: BLE001
+        pass
+    return raw
+
+
+def authors_compatible(a: str | None, b: str | None) -> bool:
+    """True when two author labels refer to the same person (RU/latin/alias)."""
+    if not a or not b:
+        return False
+    ca = _canon_author_key(a) or _norm(a)
+    cb = _canon_author_key(b) or _norm(b)
+    if _norm(str(ca)) == _norm(str(cb)):
+        return True
+    return _translit(_norm(str(ca))).replace(" ", "") == _translit(_norm(str(cb))).replace(" ", "")
+
+
 def _parse_filename(name: str) -> tuple[str | None, str, list[str]]:
-    """Return (author_key, title_guess, stem_tokens)."""
+    """Return (author_key, title_guess, stem_tokens).
+
+    Supports user-facing names:
+    - ``Автор — Название`` / ``Автор – Название`` / ``Автор - Название``
+    - underscore packs ``Author_Title`` / ``classic_Author_Title``
+    - ``pack_topic__Title`` (pack is not a literary author)
+    """
 
     raw = (name or "").replace("\\", "/").split("/")[-1]
     base = re.sub(r"\.(txt|pdf|docx|md)$", "", raw, flags=re.I)
     base = re.sub(r"_[0-9a-f]{8,}$", "", base, flags=re.I)
+    # Human-readable "Author — Title" (em/en dash or spaced hyphen) before underscore packs.
+    for sep in (" — ", " – ", " - "):
+        if sep in base and "__" not in base:
+            left, right = base.split(sep, 1)
+            author = (left or "").strip() or None
+            title = (right or "").strip() or base
+            title_tokens = re.findall(r"[\wа-яА-ЯёЁ]{3,}", title, flags=re.UNICODE)
+            stems = [t.lower() for t in title_tokens]
+            if is_pack_like_author(author):
+                author = None
+            return author, title, stems
     # pack_topic__Title → pack is collection, not author; stems from title after __
     if "__" in base:
         left, right = base.split("__", 1)
@@ -336,7 +405,14 @@ def build_work_index(db: Session, tenant_id: uuid.UUID | None = None) -> dict[st
         author_key = pref or file_author
         if meta_author and not author_key:
             author_key = meta_author.split()[0]
+        author_key = _canon_author_key(author_key) or author_key
         title = meta_title or file_title
+        # Heading «# Автор — Название» often carries both when filename had no author.
+        if meta_title and not file_author:
+            fa2, ft2, _ = _parse_filename(f"{meta_title}.md")
+            if fa2:
+                author_key = _canon_author_key(fa2) or author_key
+                title = ft2 or title
         # Explicit work_key from metadata wins for cycle grouping
         explicit_key = None
         for c in chunks:
@@ -531,14 +607,22 @@ def _score_title(query_norm: str, entry: WorkEntry) -> float:
             # Avoid «мёртвых душ» ≈ «мёртвой царевне» on a single shared stem.
             if cover >= 0.66 and inter >= 2:
                 best = max(best, 0.55 + 0.45 * cover)
-        elif cover >= 1.0 and len(vtoks[0]) >= 6:
-            best = max(best, 0.7)
-        # prefix fuzzy
+        elif cover >= 1.0 and (len(vtoks[0]) >= 5 or (vstems and next(iter(vstems)) in q_stems)):
+            # Single-token titles: stem_ru lets «метели» hit «метель».
+            best = max(best, 0.85 if next(iter(vstems), "") in q_stems else 0.7)
+        # prefix / inflection fuzzy (oblique cases in quotes)
         hits = 0
         for vt in vtoks:
             vs = _stem(vt, 4)
-            if any(_stem(qt, 4).startswith(vs) or vs.startswith(_stem(qt, 4)) for qt in q_tokens):
+            if any(
+                _stem(qt, 4) == vs
+                or _stem(qt, 4).startswith(vs)
+                or vs.startswith(_stem(qt, 4))
+                for qt in q_tokens
+            ):
                 hits += 1
+        if hits and len(vtoks) == 1 and hits >= 1 and len(vtoks[0]) >= 4:
+            best = max(best, 0.82)
         if hits and len(vtoks) >= 2 and hits >= 2:
             best = max(best, 0.55 * hits / max(1, len(vtoks)))
     return best
@@ -625,6 +709,18 @@ def match_works_in_question(
             ):
                 score = max(score, 0.93)
                 reasons.append("quoted_title")
+            # Oblique cases: stem_ru(«метели») == stem_ru(«метель»)
+            qt_stem = _stem(qt)
+            title_stem = _stem(title_n.split()[-1] if title_n.split() else title_n)
+            if (
+                len(qt) >= 4
+                and qt_stem
+                and title_stem
+                and len(qt_stem) >= 4
+                and (qt_stem == title_stem or qt_stem.startswith(title_stem) or title_stem.startswith(qt_stem))
+            ):
+                score = max(score, 0.9)
+                reasons.append("quoted_title")
             ts = _score_title(qt, entry)
             if ts >= 0.55:
                 score = max(score, 0.75 + 0.25 * ts)
@@ -647,10 +743,14 @@ def match_works_in_question(
             if tr and len(tr) >= 6 and tr in _translit(qn):
                 score = max(score, 0.68)
                 reasons.append("translit_stem")
-        if author_key and entry.author_key and _norm(entry.author_key) == _norm(author_key):
-            if score > 0:
-                score = min(1.0, score + 0.08)
+        if author_key and entry.author_key:
+            same = authors_compatible(author_key, entry.author_key)
+            if same and score > 0:
+                score = min(1.0, score + 0.12)
                 reasons.append("author_boost")
+            elif author_key and quoted_title and score > 0 and not same:
+                # Homonym with explicit author: demote other authors' same title.
+                score *= 0.45
         if score >= min_score:
             scored.append(
                 WorkMatch(
@@ -672,6 +772,11 @@ def match_works_in_question(
             scored = qt_hits
         else:
             scored = []
+        # Author + quoted title (homonyms): keep matching author when present.
+        if author_key and scored:
+            same_auth = [m for m in scored if authors_compatible(author_key, m.author_key)]
+            if same_auth:
+                scored = same_auth
     # Keep a tight cluster around the best hit; for multi-character compares
     # also keep the best hit per author when several characters are named.
     if scored:

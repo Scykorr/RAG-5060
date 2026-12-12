@@ -695,9 +695,13 @@ Closed remaining items from `.cursor/plans/admin_ui_launcher_1e36b3e7.plan.md`:
 - Smoke: «сколько Чехова…» → catalog, 77 названий; AGENTS.md секция «Chat: произвольные RU-запросы»
 - Канон: S33–S34, A12; зеркала `Обучение/docs/*`
 
+## 2026-12-12 — 0.4.2-part5 (classic-ru-100 general fixes)
+
+Oblique-case `work_index` + no `missing_work` short-circuit; em-dash `_parse_filename` + catalog stem match; soft `work_pin` boost; label prompt-echo filter; `retrieval_filename_prefix` default `""` (no registry fallback). Pytest **301**. Eval → `artifacts/classic_ru_100/eval_out_p5/`; отчёт `docs/SUMMARY_CLASSIC_RU_100_P5.md`. Откат `pre042p5`. Push нет.
+
 ## 2026-12-12 — 0.4.2-part4 (extractive neg + sibling disambiguation)
 
-Закрыта утечка extractive на parametric (digit/year anchors + строгий stem-hit). Sibling boost/штраф для моделей/ФЗ; soft work_pin без title-pin на character-only. Pytest **287**. Отчёт `docs/SUMMARY_042_PART4.md`; eval `artifacts/042_full102_p4/graph_off/`. Push нет.
+HEAD **`0c22e07`** (`9ebae23`+attribute). Extractive on neg **0**; refusal_acc neg **1.0**; source_hit@5 **0.786→0.833**; misses 18→14. Pytest **288**. Отчёт `docs/SUMMARY_042_PART4.md`; eval `artifacts/042_full102_p4/graph_off/`. Откат `pre042p4`. Push нет.
 
 ## 2026-12-11 — 0.4.2-part3 (retrieval diagnostics + fact misses)
 

@@ -141,8 +141,8 @@ def citation_hit(q: dict, citations) -> int | str:
     blob_parts = []
     for c in citations or []:
         if isinstance(c, dict):
-            blob_parts.append(c.get("document") or "")
-            blob_parts.append(c.get("label") or "")
+            blob_parts.append(str(c.get("document") or ""))
+            blob_parts.append(str(c.get("label") or ""))
         else:
             blob_parts.append(str(c))
     blob = norm(" | ".join(blob_parts))
