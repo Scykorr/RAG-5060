@@ -1581,6 +1581,7 @@ def chat(
                     min_support=min_sup_f,
                     copy_ngram=copy_n,
                     copy_overlap=copy_r,
+                    question=qtext,
                     **polish_kw,
                 )
                 quality_meta["support_ratio"] = gate.get("support")
@@ -1588,11 +1589,10 @@ def chat(
                 quality_meta["polish"] = gate.get("polish")
                 quality_meta["citation_labels"] = gate.get("citation_labels")
                 if gate.get("refuse"):
-                    # Extractive only when evidence gate passed; else pure not_found.
-                    if evidence_ok and packed_chunks:
-                        fb = _extractive_fallback()
-                        if fb and "не найдено" not in (fb or "").lower():
-                            return fb
+                    # Guard refuse (grounded_ratio / support_after / attribute /
+                    # digit mismatch, …) → clean not_found. Never ship
+                    # honest_extractive «фрагмент источника» after a guard refuse
+                    # (that path inflated extractive_on_negatives).
                     quality_meta["generation_path"] = "not_found"
                     return "не найдено в документах"
                 if gate.get("ok"):
@@ -1630,6 +1630,7 @@ def chat(
                     min_support=min_sup_f,
                     copy_ngram=copy_n,
                     copy_overlap=copy_r,
+                    question=qtext,
                     **polish_kw,
                 )
                 quality_meta["support_ratio"] = gate2.get("support")
@@ -1639,7 +1640,9 @@ def chat(
                 if gate2.get("ok") and not gate2.get("refuse"):
                     quality_meta["generation_path"] = "llm_strict_retry"
                     return gate2.get("answer") or raw2 or ""
-                return _extractive_fallback()
+                # Second-pass guard/quality failure: clean not_found (no extractive).
+                quality_meta["generation_path"] = "not_found"
+                return "не найдено в документах"
 
             if not evidence_ok:
                 quality_meta["generation_path"] = "not_found"

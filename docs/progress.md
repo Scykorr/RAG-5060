@@ -1,4 +1,9 @@
-﻿## 2026-12-10 — 0.4.1 fix3 step 3 (live Q metrics + SUMMARY)
+﻿## 2026-12-12 — 0.4.2-part6-fix (refusal_acc negatives)
+
+- Тег отката `pre042p6fix` → `77a0b93`. Фикс: после `answer_guard` refuse — только `not_found` (без `honest_extractive`); digit anchors с границами числа + glued `M8`; атрибуты price/ram/depth/relative в evidence/cited gate.
+- pytest unit **324 passed**, 0 failed/KI. Стенд `:28080` → eval `artifacts/eval_testkit_p6fix/`. Push/tag remote нет.
+
+## 2026-12-10 — 0.4.1 fix3 step 3 (live Q metrics + SUMMARY)
 
 - Факт-чат/classic/OOC на test2 **200**; `retrieved` top‑4 + цитаты; budget ok. Артефакты `artifacts/20261209-041-fix3-step3/`.
 - Q-02 judge control: **partial** (wrong ok; correct/empty/partial нестабильны). Q-03 A/B факты: без ухудшения. UI-05 run start→running. UI-03 overview **nodes=18**.

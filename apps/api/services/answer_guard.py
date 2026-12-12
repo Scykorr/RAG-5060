@@ -504,11 +504,14 @@ def polish_answer_citations(
     min_grounded_ratio: float = 0.5,
     sentence_support_token_min: float | None = None,
     allow_general_knowledge: bool = False,
+    question: str | None = None,
 ) -> dict[str, Any]:
     """
     Scrub invalid cites; drop ungrounded sentences; keep ≤max_per_sentence valid cites.
     If grounded ratio < min_grounded_ratio or support < min_support → refuse.
     With allow_general_knowledge: ungrounded sentences kept with an explicit mark.
+    Optional ``question``: refuse when cited evidence lacks asked digit anchors
+    (model/version) or measurable attribute stems.
     """
 
     max_label = max(1, len(sources))
@@ -598,6 +601,29 @@ def polish_answer_citations(
         refuse_reason = f"support_after:{support:.2f}"
         polished = "не найдено в документах"
 
+    # Question-scoped checks on *cited* evidence (or all sources if no labels).
+    if not refuse and question and not allow_general_knowledge and polished:
+        cited_parts: list[str] = []
+        if used_labels:
+            for i in sorted(used_labels):
+                if 1 <= i <= len(sources):
+                    cited_parts.append(_source_body(sources[i - 1]))
+        cited_blob = " ".join(cited_parts) if cited_parts else " ".join(
+            _source_body(s) for s in sources
+        )
+        digit_miss = [
+            d for d in question_digit_anchors(question) if not digit_in_text(d, cited_blob)
+        ]
+        attr_miss = attribute_evidence_missing(question, cited_blob)
+        if digit_miss:
+            refuse = True
+            refuse_reason = f"digit_anchor_mismatch:{digit_miss[0]}"
+            polished = "не найдено в документах"
+        elif attr_miss:
+            refuse = True
+            refuse_reason = f"missing_attribute:{attr_miss[0]}"
+            polished = "не найдено в документах"
+
     cites_per = []
     for s in out_sents:
         cites_per.append(len(re.findall(r"\[\d+\]", s)))
@@ -663,6 +689,7 @@ def validate_answer(
     min_grounded_ratio: float = 0.5,
     sentence_support_token_min: float | None = None,
     allow_general_knowledge: bool = False,
+    question: str | None = None,
 ) -> dict[str, Any]:
     """Hard refuse on fragment/copy/reasoning/continuation; blocking support gate."""
 
@@ -681,6 +708,7 @@ def validate_answer(
             min_grounded_ratio=min_grounded_ratio,
             sentence_support_token_min=sentence_support_token_min,
             allow_general_knowledge=allow_general_knowledge,
+            question=question,
         )
         answer = polished.get("answer") or answer
         polish_meta = polished.get("metrics") or {}
@@ -916,8 +944,8 @@ def _stem_hits_in_text(keys: list[str], text: str) -> tuple[list[str], list[str]
     missing: list[str] = []
     for k in keys:
         if k.isdigit() or re.fullmatch(r"\d{3,}", k or ""):
-            # Digits must appear literally (1492 ≠ 2010).
-            if k in blob or k in re.sub(r"\D", " ", blob):
+            # Digits must appear as whole numbers (8 ≠ inside 2018; 1492 ≠ 2010).
+            if digit_in_text(k, blob):
                 hits.append(k)
             else:
                 missing.append(k)
@@ -936,11 +964,25 @@ def _stem_hits_in_text(keys: list[str], text: str) -> tuple[list[str], list[str]
     return hits, missing
 
 
+def digit_in_text(digit: str, text: str) -> bool:
+    """True if ``digit`` appears as its own number (not a substring of a longer id).
+
+    «8» must not match inside «2018»; «12» must not match inside «2012».
+    """
+
+    d = (digit or "").strip()
+    if not d or not d.isdigit():
+        return False
+    blob = _norm(text or "")
+    return bool(re.search(rf"(?<!\d){re.escape(d)}(?!\d)", blob))
+
+
 def question_digit_anchors(question: str) -> list[str]:
     """Distinctive numbers/years from the question that must appear in evidence/excerpts.
 
     Years (4+ digits) are always hard anchors. Short model/law numbers are hard
     anchors only when the question names a *single* such code (not «7 или 8»).
+    Covers spaced forms (``Device 8``) and glued codes (``M8``, ``А12``).
     """
 
     q = question or ""
@@ -955,10 +997,12 @@ def question_digit_anchors(question: str) -> list[str]:
     shorts: list[str] = []
     short_seen: set[str] = set()
     for m in re.finditer(
-        r"(?i)(?:№\s*|фз\s*|fz\s*)(\d{1,4})\b|([A-Za-z][A-Za-z0-9\-]{1,30})\s*(\d{1,3})\b",
+        r"(?i)(?:№\s*|фз\s*|fz\s*)(\d{1,4})\b|"
+        r"([A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё0-9\-]{0,30})\s+(\d{1,3})\b|"
+        r"\b([A-Za-zА-Яа-яЁё]+)(\d{1,3})\b",
         q,
     ):
-        d = m.group(1) or m.group(3)
+        d = m.group(1) or m.group(3) or m.group(5)
         if d and d not in short_seen and d not in seen:
             short_seen.add(d)
             shorts.append(d)
@@ -974,7 +1018,16 @@ _ATTR_ASK_RE = re.compile(
     r"(?P<email>e-?mail|электронн\w*\s+почт|адрес\s+почт)|"
     r"(?P<inn>\bинн\b)|"
     r"(?P<birth>дата\s+рожден|год\s+рожден|когда\s+родил)|"
-    r"(?P<addr>домашн\w*\s+адрес|по\s+какому\s+адрес)",
+    r"(?P<addr>домашн\w*\s+адрес|по\s+какому\s+адрес)|"
+    r"(?P<price>скольк\w*\s+стоил|какова\s+цена|какая\s+цена|стоимост\w*|"
+    r"цена\s+(?:на|у|устройства|прибор)|retail\s+price)|"
+    r"(?P<ram>оперативн\w*\s+памят|\bозу\b|\bram\b|оперативн\w*\s+память)|"
+    r"(?P<depth>макс\w*\s+глубин|какова\s+глубин|какая\s+глубин|глубин\w*\s+"
+    r"(?:озер|мор|карьер|скважин|водоём|водоем)|глубин[аыуе]\b)|"
+    r"(?P<weight>каков\w*\s+вес|какая\s+масса|скольк\w*\s+весит|\bвес\b\s+"
+    r"(?:устройств|прибор|издели))|"
+    r"(?P<relative>как\s+звали\s+жен|имя\s+жен[ыи]|как\s+звали\s+муж|"
+    r"как\s+звали\s+(?:отц|мат|сын|доч|брат|сестр)|супруг[аи]?)",
     re.I,
 )
 
@@ -988,6 +1041,14 @@ _ATTR_EVIDENCE_STEMS: dict[str, tuple[str, ...]] = {
     "inn": ("инн",),
     "birth": ("рожден", "родил", "родила", "родился"),
     "addr": ("адрес", "улиц", "переул"),
+    # Price: dates/features alone must not count as answering «сколько стоил».
+    "price": ("цен", "стоил", "стоимост", "руб", "usd", "dollar", "$"),
+    # RAM: storage/flash «Гб памяти» / накопитель must not count as ОЗУ.
+    "ram": ("оперативн", "озу", "ram"),
+    # Depth: elevation / «ниже уровня» without «глубин*» must not count.
+    "depth": ("глубин",),
+    "weight": ("вес", "масс", "килограмм", "грамм", "кг"),
+    "relative": ("жен", "муж", "супруг", "супруга", "отец", "мать", "сын", "дочь", "брат", "сестр"),
 }
 
 
@@ -1060,7 +1121,7 @@ def evidence_sufficient(
         return {"ok": True, "cover": 1.0, "missing": [], "keys": [], "digits": []}
     hits, still_missing = _stem_hits_in_text(keys, blob) if keys else ([], [])
     cover = len(hits) / max(1, len(keys)) if keys else 1.0
-    digit_missing = [d for d in digits if d not in _norm(blob)]
+    digit_missing = [d for d in digits if not digit_in_text(d, blob)]
     ok = cover >= float(min_key_cover) and not digit_missing and not attr_missing
     return {
         "ok": ok,
@@ -1154,8 +1215,7 @@ def excerpt_relevant_to_question(
             "min_stem_hits": hits_thr,
             "mode": "empty",
         }
-    ex_n = _norm(excerpt or "")
-    digit_missing = [d for d in digits if d not in ex_n]
+    digit_missing = [d for d in digits if not digit_in_text(d, excerpt or "")]
     hits, missing = _stem_hits_in_text(keys or anchors, excerpt)
     cover = len(hits) / max(1, len(keys or anchors)) if (keys or anchors) else 1.0
     need_hits = min(hits_thr, len(keys or anchors)) if (keys or anchors) else 0
