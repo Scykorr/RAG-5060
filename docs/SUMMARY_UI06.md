@@ -4,6 +4,8 @@
 **Commits:**
 - `7dc798a` — `0.4.2-ui06: responsive laptop layout, light theme fixes, and graph label polish`
 - `9bdc0a5` — `0.4.2-ui06: clearer graph label plates and tighter graph page chrome`
+- `46246a7` — `0.4.2-ui06: add SUMMARY_UI06 with laptop theme and graph polish notes`
+- `c955c29` — `0.4.2-ui06: sidebar SVG icons and 720p graph viewport fit`
 
 **Stand:** `D:\RAG5060` (`http://127.0.0.1:28080`, compose `rag5060`)  
 **Rollback image tag:** `ghcr.io/scykorr/rag-5060-api:pre_ui06`  
@@ -43,10 +45,16 @@
 
 | Файл | Содержание |
 | --- | --- |
-| `artifacts/ui06/graph-dark-1280x720.png` | Граф, тёмная тема |
-| `artifacts/ui06/graph-light-1280x720.png` | Граф, светлая тема |
+| `artifacts/ui06/graph-dark-1280x720.png` | Граф, тёмная тема (раньше) |
+| `artifacts/ui06/graph-light-1280x720.png` | Граф, светлая тема (раньше) |
 | `artifacts/ui06/chat-dark-1280x720.png` | Чат, тёмная тема |
 | `artifacts/ui06/chat-light-1280x720.png` | Чат, светлая тема |
+| `artifacts/ui06/sidebar-expanded-dark-1280x720.png` | Граф + развёрнутый сайдбар (SVG), dark |
+| `artifacts/ui06/sidebar-collapsed-dark-1280x720.png` | Граф + rail SVG, dark; `scrollHeight=720` |
+| `artifacts/ui06/sidebar-expanded-light-1280x720.png` | Граф + развёрнутый сайдбар (SVG), light |
+| `artifacts/ui06/sidebar-collapsed-light-1280x720.png` | Граф + rail SVG, light |
+| `artifacts/ui06/graph-fit-dark-1280x720.png` | Контроль влезания графа 720p, dark |
+| `artifacts/ui06/graph-fit-light-1280x720.png` | Контроль влезания графа 720p, light |
 
 ## Затронутые пути
 
