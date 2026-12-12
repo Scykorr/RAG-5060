@@ -40,15 +40,44 @@
           <div class="brand">RAG5060</div>
           <button type="button" class="sidebar-toggle" id="btn-sidebar-toggle" title="Свернуть панель" aria-label="Свернуть панель" aria-expanded="true">‹</button>
         </div>
-        <button class="nav-btn active" data-tab="chat" data-short="Ч" title="Чат">Чат</button>
-        <button class="nav-btn" data-tab="dispatcher" data-short="D" title="Dashboard">Dashboard</button>
-        <button class="nav-btn" data-tab="system" data-short="S" title="System">System</button>
-        <button class="nav-btn" data-tab="documents" data-short="Док" title="Документы">Документы</button>
-        <button class="nav-btn" data-tab="graph" data-short="Гр" title="Граф">Граф</button>
-        <button class="nav-btn" data-tab="storage" data-short="Хр" title="Хранилище">Хранилище</button>
-        <button class="nav-btn" data-tab="quality" data-short="Кач" title="Качество">Качество</button>
-        <button class="nav-btn" data-tab="models" data-short="Мод" title="Модели">Модели</button>
-        <button class="nav-btn" data-tab="settings" data-short="Пр" title="Профиль">Профиль</button>
+        <nav class="sidebar-nav" aria-label="Разделы">
+          <button class="nav-btn active" data-tab="chat" title="Чат" aria-label="Чат">
+            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H7l-4 3V11.5a8.5 8.5 0 1 1 18 0Z"/><circle cx="8.5" cy="11.5" r="0.9" fill="currentColor" stroke="none"/><circle cx="12" cy="11.5" r="0.9" fill="currentColor" stroke="none"/><circle cx="15.5" cy="11.5" r="0.9" fill="currentColor" stroke="none"/></svg>
+            <span class="nav-label">Чат</span>
+          </button>
+          <button class="nav-btn" data-tab="dispatcher" title="Dashboard" aria-label="Dashboard">
+            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg>
+            <span class="nav-label">Dashboard</span>
+          </button>
+          <button class="nav-btn" data-tab="system" title="System" aria-label="System">
+            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><path d="M2 14h4M10 8h4M18 16h4"/></svg>
+            <span class="nav-label">System</span>
+          </button>
+          <button class="nav-btn" data-tab="documents" title="Документы" aria-label="Документы">
+            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M9 13h6M9 17h6M9 9h1"/></svg>
+            <span class="nav-label">Документы</span>
+          </button>
+          <button class="nav-btn" data-tab="graph" title="Граф" aria-label="Граф">
+            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2.25"/><circle cx="18" cy="6" r="2.25"/><circle cx="8" cy="18" r="2.25"/><circle cx="17" cy="16" r="2.25"/><path d="M8 8.8 16.2 7.2M7.7 16.2 16 14.6M17.7 8.1 16.5 13.8"/></svg>
+            <span class="nav-label">Граф</span>
+          </button>
+          <button class="nav-btn" data-tab="storage" title="Хранилище" aria-label="Хранилище">
+            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>
+            <span class="nav-label">Хранилище</span>
+          </button>
+          <button class="nav-btn" data-tab="quality" title="Качество" aria-label="Качество">
+            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>
+            <span class="nav-label">Качество</span>
+          </button>
+          <button class="nav-btn" data-tab="models" title="Модели" aria-label="Модели">
+            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="M9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4"/></svg>
+            <span class="nav-label">Модели</span>
+          </button>
+          <button class="nav-btn" data-tab="settings" title="Профиль" aria-label="Профиль">
+            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5.5 19.5a6.5 6.5 0 0 1 13 0"/></svg>
+            <span class="nav-label">Профиль</span>
+          </button>
+        </nav>
         <div class="sidebar-foot">
           <div class="muted sidebar-user" id="user-label">admin</div>
           <div class="pill local-pill" title="UI без CDN — всё на этом ПК">локально</div>
@@ -74,7 +103,6 @@
           <button type="button" class="btn ghost soft-banner-cta" id="btn-default-pw-profile">Профиль</button>
           <button type="button" class="btn ghost soft-banner-dismiss" id="btn-default-pw-dismiss" title="Скрыть до конца сессии" aria-label="Закрыть">×</button>
         </div>
-        <p id="default-pw-hint" class="muted soft-banner-hint hidden">Подсказка: после смены пароля баннер исчезнет. Можно закрыть × на эту сессию.</p>
 
         <section id="panel-chat" class="panel chat-layout">
           <aside class="chat-sessions card">
@@ -189,11 +217,16 @@
         </section>
 
         <section id="panel-graph" class="panel hidden">
-          <p class="muted graph-order-hint" id="graph-order-hint">Порядок: эмбеддинги готовы → ↻ Rebuild. Пока векторы не готовы, граф тем пуст.</p>
           <div id="graph-stage" class="graph-stage">
             <div class="graph-topbar">
               <nav id="graph-crumbs" class="graph-crumbs" aria-label="Навигация графа"></nav>
               <div class="graph-topbar-actions">
+                <div class="graph-help-wrap">
+                  <button type="button" class="graph-icon-btn" id="btn-graph-help" title="Порядок сборки графа" aria-label="Справка" aria-expanded="false" aria-controls="graph-order-hint">?</button>
+                  <div id="graph-order-hint" class="graph-help-pop hidden" role="tooltip">
+                    Порядок: сначала дождитесь пересчёта эмбеддингов (System → «Пересчитать эмбеддинги» / авто), затем при необходимости ↻ Rebuild. Пока векторы не готовы, граф тем будет пустым.
+                  </div>
+                </div>
                 <button type="button" class="graph-icon-btn" id="btn-graph-back" title="Назад" aria-label="Назад">←</button>
                 <button type="button" class="graph-icon-btn" id="btn-graph-theme" title="Светлая/тёмная тема" aria-label="Тема">◐</button>
                 <button type="button" class="graph-icon-btn" id="btn-graph-rebuild" title="Перестроить граф" aria-label="Перестроить">↻</button>

@@ -202,16 +202,12 @@ function startLoginHealthPoll() {
 
 function setDefaultPasswordBanner(show) {
   const el = $("#default-pw-banner");
-  const hint = $("#default-pw-hint");
   if (!el) return;
   let dismissed = false;
   try {
     dismissed = sessionStorage.getItem("rag5060.ui.defaultPwBannerDismissed") === "1";
   } catch (_) {}
-  const visible = Boolean(show) && !dismissed;
-  el.classList.toggle("hidden", !visible);
-  // Hint kept in DOM for a11y copy but visually suppressed (vertical space on laptops).
-  if (hint) hint.classList.add("hidden");
+  el.classList.toggle("hidden", !(Boolean(show) && !dismissed));
 }
 
 function applyTheme(next) {
@@ -732,6 +728,14 @@ function updateGraphOrderHint(autoRebuild) {
     autoTxt;
 }
 
+function setGraphHelpOpen(open) {
+  const pop = $("#graph-order-hint");
+  const btn = $("#btn-graph-help");
+  if (!pop || !btn) return;
+  pop.classList.toggle("hidden", !open);
+  btn.setAttribute("aria-expanded", open ? "true" : "false");
+}
+
 function renderSystem() {
   const s = state.system || {};
   const disk = s.disk || {};
@@ -1178,6 +1182,18 @@ function wire() {
     setDefaultPasswordBanner(false);
   });
   $("#btn-default-pw-profile")?.addEventListener("click", () => setTab("settings"));
+  $("#btn-graph-help")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const pop = $("#graph-order-hint");
+    setGraphHelpOpen(!!(pop && pop.classList.contains("hidden")));
+  });
+  document.addEventListener("click", (e) => {
+    const wrap = e.target && e.target.closest ? e.target.closest(".graph-help-wrap") : null;
+    if (!wrap) setGraphHelpOpen(false);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") setGraphHelpOpen(false);
+  });
 
   $("#login-form").addEventListener("submit", async (e) => {
     e.preventDefault();
