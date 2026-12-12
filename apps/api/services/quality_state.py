@@ -161,53 +161,30 @@ def snapshot_chat_config(db: Session) -> dict[str, Any]:
 
 
 def apply_recipe(db: Session, attempt: int) -> dict[str, Any]:
-    """Fixed local recipes (no network) — mirrors Обучение apply_improvement."""
+    """Fixed local recipes (no network) — mirrors Обучение apply_improvement.
+
+    Retrieval knobs only: never clobber operator `chat_prompt_mode` (extractive
+    was forcing false refusals on paraphrased literary answers after restart).
+    """
     if attempt <= 1:
-        cfg = {
-            "chat_prompt_mode": "extractive",
-            "retrieve_limit": "8",
-            "retrieve_scan": "600",
-        }
-        note = "baseline extractive"
+        cfg = {"retrieve_limit": "8", "retrieve_scan": "600"}
+        note = "baseline retrieval"
     elif attempt == 2:
-        cfg = {
-            "chat_prompt_mode": "extractive",
-            "retrieve_limit": "10",
-            "retrieve_scan": "800",
-        }
+        cfg = {"retrieve_limit": "10", "retrieve_scan": "800"}
         note = "wider scan"
     elif attempt == 3:
-        cfg = {
-            "chat_prompt_mode": "extractive",
-            "retrieve_limit": "12",
-            "retrieve_scan": "1200",
-        }
+        cfg = {"retrieve_limit": "12", "retrieve_scan": "1200"}
         note = "more chunks"
     elif attempt == 4:
-        cfg = {
-            "chat_prompt_mode": "extractive",
-            "retrieve_limit": "16",
-            "retrieve_scan": "2000",
-        }
+        cfg = {"retrieve_limit": "16", "retrieve_scan": "2000"}
         note = "aggressive retrieval"
     elif attempt == 5:
-        cfg = {
-            "chat_prompt_mode": "general",
-            "retrieve_limit": "12",
-            "retrieve_scan": "1200",
-        }
-        note = "general prompt"
+        cfg = {"retrieve_limit": "12", "retrieve_scan": "1200"}
+        note = "mid retrieval"
     else:
-        cfg = {
-            "chat_prompt_mode": "extractive",
-            "retrieve_limit": "20",
-            "retrieve_scan": "2500",
-        }
+        cfg = {"retrieve_limit": "20", "retrieve_scan": "2500"}
         note = "max retrieval"
     for k, v in cfg.items():
         _set(db, k, str(v))
-    # keep existing prefix unless empty
-    if not _get(db, "retrieval_filename_prefix", ""):
-        pass
     db.commit()
     return {"note": note, "config": {**snapshot_chat_config(db)}}

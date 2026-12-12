@@ -1,12 +1,12 @@
 # SUMMARY — classic-ru-100 после 0.4.2-part5
 
-Ветка `0.4.2-quality-laptop`. Коммиты: **`dc6112a`** (основной part5) + **`3891c47`** / **`01396bf`** (label echo + glue strip) + **`50bf921`** (этот SUMMARY). Git-тег отката **`pre042p5`** → `23267d8`. Образ: `ghcr.io/scykorr/rag-5060-api:pre042p5` / runtime tag `0.4.0`. Push нет.
+Ветка `0.4.2-quality-laptop`. Коммиты: **`dc6112a`** (основной part5) + **`3891c47`** / **`01396bf`** (label echo) + SUMMARY + **`quality_state.apply_recipe` не трогает `chat_prompt_mode`**. Git-тег отката **`pre042p5`** → `23267d8`. Push нет.
 
 ## 1. Pytest / стенд / индекс / prefix
 
 | Проверка | Результат |
 | --- | --- |
-| Unit pytest | **301 passed**, 0 failed / 0 errors / 0 KI (`tests/unit`) |
+| Unit pytest | **302 passed**, 0 failed / 0 errors / 0 KI (`tests/unit`) |
 | `/api/health` | ok, ready; emb `bge-m3-Q8_0`; collection **`chunks_v1`** |
 | Индекс | **134** active docs / **7203** active chunks / **`zero_vectors=0`** на active (Qdrant points 9994 incl. tombstones) |
 | `retrieval_filename_prefix` | **`""`** в `app_settings` до и после `docker restart api` |

@@ -173,3 +173,27 @@ def test_maybe_llm_label_drops_echo() -> None:
     )
     assert out2 is not None
     assert "слова" not in out2.lower()
+
+
+def test_apply_recipe_preserves_chat_prompt_mode(monkeypatch) -> None:
+    """Auto-improve must not force extractive and clobber operator mode."""
+    from apps.api.services import quality_state as qstate
+
+    store: dict[str, str] = {"chat_prompt_mode": "general", "retrieval_filename_prefix": ""}
+
+    def _get(_db, key: str, default: str = "") -> str:
+        return store.get(key, default)
+
+    def _set(_db, key: str, value: str) -> None:
+        store[key] = value
+
+    class _DB:
+        def commit(self) -> None:
+            return None
+
+    monkeypatch.setattr(qstate, "_get", _get)
+    monkeypatch.setattr(qstate, "_set", _set)
+    out = qstate.apply_recipe(_DB(), 1)
+    assert store["chat_prompt_mode"] == "general"
+    assert out["config"]["chat_prompt_mode"] == "general"
+    assert store["retrieve_limit"] == "8"
