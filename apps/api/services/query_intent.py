@@ -520,8 +520,14 @@ def analyze_query(
         and not want_count
         and not genre_filter
     )
+    # Thematic curation («какие рассказы … посвящены / высмеивают …») is overview,
+    # not a bare filename inventory dump.
+    thematic_curation = bool(
+        thematic_overview
+        and re.search(r"(посвящен|высмеива|относят\w*\s+к|фольклор|нравствен|вер[еы]|обывател)", qn)
+    )
     # Thematic «о чём произведения…» / multi-quote overview beats weak inventory.
-    if inventory_ask and not summary_of_one and not (
+    if inventory_ask and not summary_of_one and not thematic_curation and not (
         thematic_overview and not want_titles and not want_count and not genre_filter
     ):
         cat_notes = ["catalog_by_author"] if author_key else ["catalog_corpus"]

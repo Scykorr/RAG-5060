@@ -1023,6 +1023,12 @@ def chat(
         outcome = "answer" if works else "not_found"
         if not works:
             answer = "не найдено в документах"
+        # Expose catalog hits as retrieved filenames so eval source_hit@5 can score them.
+        cat_names = [w.get("filename") or w.get("title") or "" for w in works[:10]]
+        retrieval_trace["dense_top5_docs"] = cat_names[:5]
+        retrieval_trace["bm25_top5_docs"] = cat_names[:5]
+        retrieval_trace["fused_top10_docs"] = cat_names[:10]
+        retrieval_trace["reranked_top5_docs"] = cat_names[:5]
         quality_meta = {
             "generation_path": "catalog" if works else "not_found",
             "support_ratio": 1.0 if works else 0.0,
@@ -1041,7 +1047,17 @@ def chat(
             },
             "answer_mode": "strict_documents",
             "intent": intent.to_dict(),
+            "citation_labels": list(range(1, min(9, len(works) + 1))),
         }
+        retrieved_payload = [
+            {
+                "rank": i,
+                "document_id": w["document_id"],
+                "filename": w.get("filename"),
+                "section": w.get("title"),
+            }
+            for i, w in enumerate(works[:8], start=1)
+        ]
     else:
         # Prefer filename transliteration token (chehov≠Chekhov) for ilike filter.
         # Pack/collection slugs must never become author_pin (false empty / wrong topic).

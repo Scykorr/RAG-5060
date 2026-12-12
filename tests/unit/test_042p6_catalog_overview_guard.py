@@ -90,18 +90,27 @@ def test_parse_filename_author_dash_for_catalog_docs() -> None:
 def test_attribute_cues_block_unanswerable_without_evidence() -> None:
     assert "color" in question_attribute_cues("Какого цвета была новая шинель?")
     assert "phone" in question_attribute_cues("Какой номер телефона был у героя?")
-    blob = "Портной чинил шинель и фраки, но оттенок ткани не назван."
+    blob = "Портной чинил шинель по черной лестнице и фраки без указания окраски."
     assert "color" in attribute_evidence_missing("Какого цвета была новая шинель?", blob)
     ok_blob = "Новая шинель была серого цвета, заказал портному."
     assert attribute_evidence_missing("Какого цвета была новая шинель?", ok_blob) == []
 
     ev = evidence_sufficient(
         "Какого цвета была новая шинель у героя?",
-        ["[1] Портной Петрович чинил панталоны и фраки."],
+        ["[1] Портной Петрович чинил панталоны и фраки по черной лестнице."],
         min_key_cover=0.3,
     )
     assert ev["ok"] is False
     assert any(str(m).startswith("attr:") for m in (ev.get("missing") or []))
+
+
+def test_thematic_curation_is_overview_not_catalog() -> None:
+    i = analyze_query(
+        "Какие рассказы Петровой в базе посвящены поставкам и отчётам?",
+        prompt_mode="general",
+    )
+    assert i.intent in {"author_overview", "general"}
+    assert i.intent != "catalog"
 
 
 def test_paraphrase_not_refused_on_support_after_alone() -> None:

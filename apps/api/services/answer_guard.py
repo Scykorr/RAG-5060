@@ -980,8 +980,10 @@ _ATTR_ASK_RE = re.compile(
 
 # Stems that must appear in evidence when the matching attribute is asked.
 _ATTR_EVIDENCE_STEMS: dict[str, tuple[str, ...]] = {
-    "color": ("цвет", "колор", "красн", "син", "зелён", "зелен", "бел", "чёрн", "черн", "жёлт", "желт", "сер"),
-    "phone": ("телефон", "phone", "мобильн", "номер"),
+    # Color asks need an explicit «цвет/color» cue in evidence — bare «черной лестнице»
+    # must not count as answering «какого цвета».
+    "color": ("цвет", "колор", "окраск", "оттенок"),
+    "phone": ("телефон", "phone", "мобильн"),
     "email": ("email", "почт", "mail"),
     "inn": ("инн",),
     "birth": ("рожден", "родил", "родила", "родился"),
