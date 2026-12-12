@@ -202,8 +202,68 @@ function startLoginHealthPoll() {
 
 function setDefaultPasswordBanner(show) {
   const el = $("#default-pw-banner");
+  const hint = $("#default-pw-hint");
   if (!el) return;
-  el.classList.toggle("hidden", !show);
+  let dismissed = false;
+  try {
+    dismissed = sessionStorage.getItem("rag5060.ui.defaultPwBannerDismissed") === "1";
+  } catch (_) {}
+  const visible = Boolean(show) && !dismissed;
+  el.classList.toggle("hidden", !visible);
+  if (hint) hint.classList.toggle("hidden", !visible);
+}
+
+function applyTheme(next) {
+  const theme = next === "light" ? "light" : "dark";
+  if (theme === "light") document.documentElement.setAttribute("data-theme", "light");
+  else document.documentElement.removeAttribute("data-theme");
+  try {
+    localStorage.setItem("rag5060.ui.theme", theme);
+  } catch (_) {}
+  try {
+    window.GraphUI?.applyTheme?.(theme);
+  } catch (_) {}
+}
+
+function initThemeFromStorage() {
+  try {
+    if (localStorage.getItem("rag5060.ui.theme") === "light") {
+      document.documentElement.setAttribute("data-theme", "light");
+    }
+  } catch (_) {}
+}
+
+function setSidebarCollapsed(collapsed) {
+  const shell = $("#app-shell");
+  if (!shell) return;
+  shell.classList.toggle("sidebar-collapsed", Boolean(collapsed));
+  const btn = $("#btn-sidebar-toggle");
+  if (btn) {
+    btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    btn.textContent = collapsed ? "›" : "‹";
+    btn.title = collapsed ? "Развернуть панель" : "Свернуть панель";
+  }
+  try {
+    localStorage.setItem("rag5060.ui.sidebarCollapsed", collapsed ? "1" : "0");
+  } catch (_) {}
+  try {
+    window.GraphUI && window.dispatchEvent(new Event("resize"));
+  } catch (_) {}
+}
+
+function initSidebarLayout() {
+  const shell = $("#app-shell");
+  if (!shell) return;
+  let collapsed = null;
+  try {
+    const stored = localStorage.getItem("rag5060.ui.sidebarCollapsed");
+    if (stored === "1") collapsed = true;
+    else if (stored === "0") collapsed = false;
+  } catch (_) {}
+  if (collapsed == null) {
+    collapsed = window.matchMedia && window.matchMedia("(max-width: 1280px)").matches;
+  }
+  setSidebarCollapsed(collapsed);
 }
 
 async function enterApp(me) {
@@ -977,16 +1037,17 @@ function renderDocs() {
   }
   const rows = state.docs || [];
   $("#doc-table").innerHTML = rows.length
-    ? `<table><thead><tr><th>Name</th><th>Status</th><th>Version</th><th></th></tr></thead><tbody>${rows
-        .map(
-          (d) => `<tr>
-      <td>${esc(d.original_name || d.id)}</td>
+    ? `<div class="table-scroll"><table><thead><tr><th>Name</th><th>Status</th><th>Version</th><th></th></tr></thead><tbody>${rows
+        .map((d) => {
+          const name = d.original_name || d.id;
+          return `<tr>
+      <td class="cell-ellipsis" title="${esc(name)}">${esc(name)}</td>
       <td><span class="pill">${esc(d.status || "")}</span></td>
       <td class="mono">${esc(String(d.active_version_id || "—").slice(0, 8))}</td>
       <td><button class="btn ghost" data-del="${d.id}">delete</button></td>
-    </tr>`
-        )
-        .join("")}</tbody></table>`
+    </tr>`;
+        })
+        .join("")}</tbody></table></div>`
     : `<p class="muted">Документов нет — загрузите файл или импортируйте папку.</p>`;
   $$("[data-del]").forEach((b) =>
     b.addEventListener("click", async () => {
@@ -1012,7 +1073,7 @@ async function refreshInbox() {
   $("#inbox-files").innerHTML = files.length
     ? `<strong>${files.length} файл(ов)</strong><ul style="margin:0.4rem 0 0;padding-left:1.1rem;max-height:8rem;overflow:auto">${files
         .slice(0, 40)
-        .map((f) => `<li class="mono">${esc(f.relative_path)} · ${fmtBytes(f.size)}</li>`)
+        .map((f) => `<li class="mono cell-ellipsis" title="${esc(f.relative_path)}">${esc(f.relative_path)} · ${fmtBytes(f.size)}</li>`)
         .join("")}${files.length > 40 ? "<li>…</li>" : ""}</ul>`
     : `<span>В папке нет PDF/DOCX/TXT.</span>`;
   const st = data.import || {};
@@ -1077,7 +1138,18 @@ function wirePasswordToggles() {
 }
 
 function wire() {
-  $$(".nav-btn").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
+  initThemeFromStorage();
+  initSidebarLayout();
+
+  $$(".nav-btn").forEach((b) =>
+    b.addEventListener("click", () => {
+      setTab(b.dataset.tab);
+      const shell = $("#app-shell");
+      if (shell && window.matchMedia && window.matchMedia("(max-width: 980px)").matches) {
+        shell.classList.remove("sidebar-open");
+      }
+    })
+  );
   // Graph module may load deferred; wire when present
   try {
     window.GraphUI?.wire?.();
@@ -1085,6 +1157,26 @@ function wire() {
     /* graph optional at boot */
   }
   wirePasswordToggles();
+
+  $("#btn-sidebar-toggle")?.addEventListener("click", () => {
+    const shell = $("#app-shell");
+    if (!shell) return;
+    setSidebarCollapsed(!shell.classList.contains("sidebar-collapsed"));
+  });
+  $("#btn-sidebar-open")?.addEventListener("click", () => {
+    $("#app-shell")?.classList.toggle("sidebar-open");
+  });
+  $("#btn-theme-toggle")?.addEventListener("click", () => {
+    const cur = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+    applyTheme(cur === "light" ? "dark" : "light");
+  });
+  $("#btn-default-pw-dismiss")?.addEventListener("click", () => {
+    try {
+      sessionStorage.setItem("rag5060.ui.defaultPwBannerDismissed", "1");
+    } catch (_) {}
+    setDefaultPasswordBanner(false);
+  });
+  $("#btn-default-pw-profile")?.addEventListener("click", () => setTab("settings"));
 
   $("#login-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -1526,8 +1618,6 @@ function wire() {
       toast(err.message, "bad");
     }
   });
-
-  $("#btn-default-pw-profile")?.addEventListener("click", () => setTab("settings"));
 
   $("#password-form").addEventListener("submit", async (e) => {
     e.preventDefault();

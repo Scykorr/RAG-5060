@@ -69,15 +69,29 @@
     const d = display || {};
     return {
       light,
-      bg: d.bg || cssVar("--graph-bg", light ? "#ffffff" : "#1e1e1e"),
+      bg: d.bg || cssVar("--graph-bg", light ? "#f7f8fb" : "#1e1e1e"),
       accent: d.accent || cssVar("--graph-accent", "#7f6df2"),
-      nodeColor: d.nodeColor || (light ? "#666666" : "#999999"),
-      edgeColor: d.edgeColor || (light ? "rgba(154,154,154,0.42)" : "rgba(138,138,138,0.38)"),
-      labelColor: d.labelColor || (light ? "#222222" : "#dcddde"),
-      hoverPlate: light ? "rgba(255,255,255,0.92)" : "rgba(42,42,42,0.9)",
-      hoverText: light ? "#222222" : "#dcddde",
-      dimEdge: light ? "rgba(154,154,154,0.18)" : "rgba(138,138,138,0.14)",
+      nodeColor: d.nodeColor || cssVar("--graph-node", light ? "#555555" : "#999999"),
+      edgeColor: d.edgeColor || (light ? "rgba(90,100,120,0.45)" : "rgba(138,138,138,0.38)"),
+      labelColor: d.labelColor || (light ? "#1c2430" : "#dcddde"),
+      labelPlate: cssVar("--graph-label-plate", light ? "rgba(255,255,255,0.9)" : "rgba(30,30,30,0.88)"),
+      hoverPlate: light ? "rgba(255,255,255,0.94)" : "rgba(42,42,42,0.9)",
+      hoverText: light ? "#1c2430" : "#dcddde",
+      dimEdge: light ? "rgba(90,100,120,0.18)" : "rgba(138,138,138,0.14)",
     };
+  }
+
+  function polishLabel(raw) {
+    try {
+      if (global.GraphLabelUtils && global.GraphLabelUtils.polishTopicLabel) {
+        return global.GraphLabelUtils.polishTopicLabel(raw);
+      }
+    } catch (_) {}
+    return String(raw || "");
+  }
+
+  function boxesOverlap(a, b) {
+    return !(a.x + a.w < b.x || b.x + b.w < a.x || a.y + a.h < b.y || b.y + b.h < a.y);
   }
 
   function parseHex(hex) {
@@ -141,17 +155,62 @@
     ctx.closePath();
   }
 
-  function makeDrawNodeLabel(getPalette) {
+  function makeDrawNodeLabel(getPalette, state) {
     return function drawNodeLabel(context, data, settings) {
       if (!data.label) return;
       const p = getPalette();
+      const label = polishLabel(data.label);
+      if (!label) return;
+
+      // LOD: when zoomed out, keep theme / forced / large nodes only.
+      let ratio = 1;
+      try {
+        if (state && state.sigma && state.sigma.getCamera) {
+          ratio = Number(state.sigma.getCamera().getState().ratio) || 1;
+        }
+      } catch (_) {}
+      const isTheme = data.nodeKind === "theme" || data.forceLabel;
+      const nodeSize = Number(data.size) || 4;
+      if (ratio > 1.35 && !isTheme && nodeSize < 7) return;
+      if (ratio > 2.1 && !isTheme) return;
+
       const size = settings.labelSize || 12;
       const font = `${settings.labelWeight || "400"} ${size}px ${settings.labelFont || "sans-serif"}`;
       context.font = font;
+      const padX = 5;
+      const padY = 3;
+      const metrics = context.measureText(label);
+      const tw = metrics.width + padX * 2;
+      const th = size + padY * 2;
+      let lx = data.x - tw / 2;
+      let ly = data.y + nodeSize + 4;
+      const box = { x: lx, y: ly, w: tw, h: th, pri: isTheme ? 2 : nodeSize };
+
+      const boxes = (state && state._labelBoxes) || [];
+      if (!isTheme) {
+        for (let i = 0; i < boxes.length; i++) {
+          if (boxesOverlap(box, boxes[i])) return;
+        }
+      } else {
+        let tries = 0;
+        while (tries < 5 && boxes.some((b) => boxesOverlap(box, b))) {
+          box.y += th + 2;
+          ly = box.y;
+          tries += 1;
+        }
+      }
+      if (state) {
+        if (!state._labelBoxes) state._labelBoxes = [];
+        state._labelBoxes.push(box);
+      }
+
+      drawRoundedRect(context, lx, ly, tw, th, 4);
+      context.fillStyle = p.labelPlate;
+      context.fill();
       context.fillStyle = p.labelColor;
       context.textAlign = "center";
-      context.textBaseline = "top";
-      context.fillText(data.label, data.x, data.y + data.size + 4);
+      context.textBaseline = "middle";
+      context.fillText(label, data.x, ly + th / 2);
     };
   }
 
@@ -160,6 +219,7 @@
       if (!data.label) return;
       const p = getPalette();
       const size = data.size || 4;
+      const label = polishLabel(data.label);
       // Accent ring — no white halo around the disc.
       context.beginPath();
       context.arc(data.x, data.y, size + 3, 0, Math.PI * 2);
@@ -172,7 +232,7 @@
       context.font = font;
       const padX = 6;
       const padY = 4;
-      const metrics = context.measureText(data.label);
+      const metrics = context.measureText(label);
       const tw = metrics.width + padX * 2;
       const th = labelSize + padY * 2;
       const lx = data.x - tw / 2;
@@ -183,7 +243,7 @@
       context.fillStyle = p.hoverText;
       context.textAlign = "center";
       context.textBaseline = "middle";
-      context.fillText(data.label, data.x, ly + th / 2);
+      context.fillText(label, data.x, ly + th / 2);
     };
   }
 
@@ -261,6 +321,7 @@
     }
 
     const getPalette = () => readThemePalette(state.display);
+    const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 2.5);
 
     state.sigma = new S(state.graph, container, {
       renderLabels: true,
@@ -268,8 +329,8 @@
       labelSize: 12,
       labelWeight: "400",
       labelColor: { color: getPalette().labelColor },
-      labelGridCellSize: 80,
-      labelDensity: 0.7,
+      labelGridCellSize: 72,
+      labelDensity: 0.55,
       defaultEdgeType: "line",
       defaultNodeType: "circle",
       defaultNodeColor: state.display.nodeColor,
@@ -280,11 +341,32 @@
       allowInvalidContainer: true,
       // Keep buffer so screenshots / captureStream see the last frame.
       webGLContextOptions: { preserveDrawingBuffer: true, antialias: true },
-      defaultDrawNodeLabel: makeDrawNodeLabel(getPalette),
+      defaultDrawNodeLabel: makeDrawNodeLabel(getPalette, state),
       defaultDrawNodeHover: makeDrawNodeHover(getPalette),
       nodeReducer: (node, data) => reduceNode(state, node, data),
       edgeReducer: (edge, data) => reduceEdge(state, edge, data),
     });
+
+    try {
+      if (state.sigma.setSetting) state.sigma.setSetting("resolution", dpr);
+    } catch (_) {}
+
+    try {
+      state.sigma.on("beforeRender", () => {
+        state._labelBoxes = [];
+      });
+    } catch (_) {}
+
+    if (typeof ResizeObserver !== "undefined") {
+      state._ro = new ResizeObserver(() => {
+        if (state.destroyed || !state.sigma) return;
+        try {
+          state.sigma.resize();
+          state.sigma.refresh();
+        } catch (_) {}
+      });
+      state._ro.observe(container);
+    }
 
     applySigmaTheme(state);
     wireSigmaEvents(state);
@@ -436,16 +518,19 @@
     state.display.bg = p.bg;
     state.display.accent = p.accent;
     state.display.labelColor = p.labelColor;
-    state.display.nodeColor = state.display.nodeColor || p.nodeColor;
-    state.display.edgeColor = state.display.edgeColor || p.edgeColor;
+    state.display.nodeColor = p.nodeColor;
+    state.display.edgeColor = p.edgeColor;
     const getPalette = () => readThemePalette(state.display);
     state.sigma.setSetting("labelColor", { color: p.labelColor });
     state.sigma.setSetting("defaultNodeColor", p.nodeColor);
     state.sigma.setSetting("defaultEdgeColor", p.edgeColor);
-    state.sigma.setSetting("defaultDrawNodeLabel", makeDrawNodeLabel(getPalette));
+    state.sigma.setSetting("defaultDrawNodeLabel", makeDrawNodeLabel(getPalette, state));
     state.sigma.setSetting("defaultDrawNodeHover", makeDrawNodeHover(getPalette));
     const thr = state.display.labelThreshold != null ? state.display.labelThreshold : 0.55;
     state.sigma.setSetting("labelRenderedSizeThreshold", 4 + (1 - thr) * 28);
+    try {
+      if (state.container) state.container.style.background = p.bg;
+    } catch (_) {}
   }
 
   function animateHighlight(state, h) {
@@ -588,7 +673,7 @@
   function normalizeNodes(raw) {
     return (raw || []).map((n) => ({
       id: String(n.id),
-      label: String(n.label || n.id),
+      label: polishLabel(String(n.label || n.id)),
       type: String(n.type || "work"),
       size: Number(n.size) || 1,
       degree: Number((n.attrs && n.attrs.degree) || n.degree || 0),
@@ -1153,6 +1238,12 @@
   function destroy(state) {
     state.destroyed = true;
     if (state._fadeRaf) cancelAnimationFrame(state._fadeRaf);
+    if (state._ro) {
+      try {
+        state._ro.disconnect();
+      } catch (_) {}
+      state._ro = null;
+    }
     if (state.sim) state.sim.stop();
     if (state._dragClean) state._dragClean();
     if (state.sigma) {

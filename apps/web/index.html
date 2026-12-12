@@ -35,35 +35,46 @@
     </div>
 
     <div id="app-shell" class="hidden">
-      <aside class="sidebar">
-        <div class="brand">RAG5060</div>
-        <button class="nav-btn active" data-tab="chat">Чат</button>
-        <button class="nav-btn" data-tab="dispatcher">Dashboard</button>
-        <button class="nav-btn" data-tab="system">System</button>
-        <button class="nav-btn" data-tab="documents">Документы</button>
-        <button class="nav-btn" data-tab="graph">Граф</button>
-        <button class="nav-btn" data-tab="storage">Хранилище</button>
-        <button class="nav-btn" data-tab="quality">Качество</button>
-        <button class="nav-btn" data-tab="models">Модели</button>
-        <button class="nav-btn" data-tab="settings">Профиль</button>
+      <aside class="sidebar" id="app-sidebar">
+        <div class="sidebar-head">
+          <div class="brand">RAG5060</div>
+          <button type="button" class="sidebar-toggle" id="btn-sidebar-toggle" title="Свернуть панель" aria-label="Свернуть панель" aria-expanded="true">‹</button>
+        </div>
+        <button class="nav-btn active" data-tab="chat" data-short="Ч" title="Чат">Чат</button>
+        <button class="nav-btn" data-tab="dispatcher" data-short="D" title="Dashboard">Dashboard</button>
+        <button class="nav-btn" data-tab="system" data-short="S" title="System">System</button>
+        <button class="nav-btn" data-tab="documents" data-short="Док" title="Документы">Документы</button>
+        <button class="nav-btn" data-tab="graph" data-short="Гр" title="Граф">Граф</button>
+        <button class="nav-btn" data-tab="storage" data-short="Хр" title="Хранилище">Хранилище</button>
+        <button class="nav-btn" data-tab="quality" data-short="Кач" title="Качество">Качество</button>
+        <button class="nav-btn" data-tab="models" data-short="Мод" title="Модели">Модели</button>
+        <button class="nav-btn" data-tab="settings" data-short="Пр" title="Профиль">Профиль</button>
         <div class="sidebar-foot">
-          <div class="muted" id="user-label">admin</div>
+          <div class="muted sidebar-user" id="user-label">admin</div>
           <div class="pill local-pill" title="UI без CDN — всё на этом ПК">локально</div>
           <div class="pill api-pill is-unknown" id="api-link-pill" title="Связь браузера с API">API…</div>
           <div class="pill api-pill is-unknown" id="cap-pill" title="Политика RAG по профилю fastagg">политика…</div>
-          <button class="btn ghost" id="btn-logout">Выйти</button>
+          <button class="btn ghost" id="btn-logout" title="Выйти">Выйти</button>
         </div>
       </aside>
 
       <main class="main">
         <div class="topbar">
-          <h2 id="page-title">Чат</h2>
-          <button class="btn" id="btn-refresh">Обновить</button>
+          <div class="topbar-left">
+            <button type="button" class="sidebar-toggle mobile-only" id="btn-sidebar-open" title="Меню" aria-label="Меню">☰</button>
+            <h2 id="page-title">Чат</h2>
+          </div>
+          <div class="topbar-actions">
+            <button type="button" class="btn ghost topbar-icon" id="btn-theme-toggle" title="Светлая/тёмная тема" aria-label="Тема">◐</button>
+            <button class="btn" id="btn-refresh">Обновить</button>
+          </div>
         </div>
         <div id="default-pw-banner" class="soft-banner hidden" role="status">
-          Пароль по умолчанию, можно сменить в профиле.
+          <span class="soft-banner-text">Используется пароль по умолчанию — смените в профиле.</span>
           <button type="button" class="btn ghost soft-banner-cta" id="btn-default-pw-profile">Профиль</button>
+          <button type="button" class="btn ghost soft-banner-dismiss" id="btn-default-pw-dismiss" title="Скрыть до конца сессии" aria-label="Закрыть">×</button>
         </div>
+        <p id="default-pw-hint" class="muted soft-banner-hint hidden">Подсказка: после смены пароля баннер исчезнет. Можно закрыть × на эту сессию.</p>
 
         <section id="panel-chat" class="panel chat-layout">
           <aside class="chat-sessions card">
@@ -183,15 +194,15 @@
             <div class="graph-topbar">
               <nav id="graph-crumbs" class="graph-crumbs" aria-label="Навигация графа"></nav>
               <div class="graph-topbar-actions">
-                <button type="button" class="btn ghost" id="btn-graph-back" title="Назад">←</button>
-                <button type="button" class="btn ghost" id="btn-graph-theme" title="Светлая/тёмная тема графа">◐</button>
-                <button type="button" class="btn ghost" id="btn-graph-rebuild" title="Перестроить граф">↻</button>
+                <button type="button" class="graph-icon-btn" id="btn-graph-back" title="Назад" aria-label="Назад">←</button>
+                <button type="button" class="graph-icon-btn" id="btn-graph-theme" title="Светлая/тёмная тема" aria-label="Тема">◐</button>
+                <button type="button" class="graph-icon-btn" id="btn-graph-rebuild" title="Перестроить граф" aria-label="Перестроить">↻</button>
                 <button type="button" class="graph-icon-btn" id="btn-graph-settings" title="Настройки" aria-label="Настройки">⚙</button>
               </div>
             </div>
             <div id="graph-banner" class="graph-banner muted hidden"></div>
             <div id="graph-truncated" class="graph-truncated muted hidden"></div>
-            <div id="graph-local-bar" class="graph-local-bar hidden"></div>
+            <div id="graph-local-bar" class="graph-local-bar graph-panel-compact hidden" data-collapsed="0"></div>
             <div id="graph-canvas" class="graph-canvas" aria-label="Холст графа"></div>
             <div id="graph-empty" class="graph-empty muted hidden">
               <p id="graph-empty-msg" style="margin:0 0 0.75rem">Граф пуст: индекс тем ещё не собран или уровень без узлов.</p>
@@ -370,6 +381,7 @@
     <script src="/vendor/d3/d3-quadtree.min.js" defer></script>
     <script src="/vendor/d3/d3-force.min.js" defer></script>
     <script src="/js/graph/i18n.js" defer></script>
+    <script src="/js/graph/label-utils.js" defer></script>
     <script src="/js/graph/graph-settings.js" defer></script>
     <script src="/js/graph/graph-view.js" defer></script>
     <script src="/js/graph/graph-app.js" defer></script>

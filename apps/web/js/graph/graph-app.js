@@ -69,11 +69,34 @@
     const light = document.documentElement.getAttribute("data-theme") === "light";
     return {
       accent: cssVar("--graph-accent", "#7f6df2"),
-      nodeColor: light ? "#666666" : "#999999",
-      edgeColor: light ? "rgba(154,154,154,0.42)" : "rgba(138,138,138,0.38)",
-      labelColor: light ? "#222222" : "#dcddde",
-      bg: cssVar("--graph-bg", light ? "#ffffff" : "#1e1e1e"),
+      nodeColor: cssVar("--graph-node", light ? "#555555" : "#999999"),
+      edgeColor: light ? "rgba(90,100,120,0.45)" : "rgba(138,138,138,0.38)",
+      labelColor: light ? "#1c2430" : "#dcddde",
+      bg: cssVar("--graph-bg", light ? "#f7f8fb" : "#1e1e1e"),
     };
+  }
+
+  function applyUiTheme(next) {
+    const root = document.documentElement;
+    const theme = next === "light" ? "light" : "dark";
+    if (theme === "light") root.setAttribute("data-theme", "light");
+    else root.removeAttribute("data-theme");
+    try {
+      localStorage.setItem("rag5060.ui.theme", theme);
+    } catch (_) {}
+    if (state.view) {
+      const colors = themeColors();
+      state.view.setDisplay({
+        accent: colors.accent,
+        nodeColor: colors.nodeColor,
+        edgeColor: colors.edgeColor,
+        labelColor: colors.labelColor,
+        bg: colors.bg,
+      });
+      try {
+        state.view.resize && state.view.resize();
+      } catch (_) {}
+    }
   }
 
   function api(path, opts) {
@@ -773,13 +796,30 @@
     const local = state.route.level === "local";
     box.classList.toggle("hidden", !local);
     if (!local) return;
+    let collapsed = "0";
+    try {
+      collapsed = localStorage.getItem("rag5060.ui.graphDepthCollapsed") === "1" ? "1" : "0";
+    } catch (_) {}
+    box.setAttribute("data-collapsed", collapsed);
     const L = state.settings.local || { depth: 2, incoming: true, outgoing: true, undirected: true };
     box.innerHTML = `
-      <label>${t("depth")} <input type="range" id="graph-depth-range" min="1" max="3" step="1" value="${L.depth || 2}" /><span id="graph-depth-val">${L.depth || 2}</span></label>
-      <label class="chk"><input type="checkbox" id="graph-dir-in" ${L.incoming !== false ? "checked" : ""}/> ${t("incoming")}</label>
-      <label class="chk"><input type="checkbox" id="graph-dir-out" ${L.outgoing !== false ? "checked" : ""}/> ${t("outgoing")}</label>
-      <label class="chk"><input type="checkbox" id="graph-dir-und" ${L.undirected !== false ? "checked" : ""}/> ${t("neighbors")}</label>
+      <button type="button" class="graph-local-toggle" id="graph-local-collapse" title="Свернуть панель глубины">${collapsed === "1" ? "Глубина ▸" : "Глубина ▾"}</button>
+      <div class="graph-local-body">
+        <label>${t("depth")} <input type="range" id="graph-depth-range" min="1" max="3" step="1" value="${L.depth || 2}" /><span id="graph-depth-val">${L.depth || 2}</span></label>
+        <label class="chk"><input type="checkbox" id="graph-dir-in" ${L.incoming !== false ? "checked" : ""}/> ${t("incoming")}</label>
+        <label class="chk"><input type="checkbox" id="graph-dir-out" ${L.outgoing !== false ? "checked" : ""}/> ${t("outgoing")}</label>
+        <label class="chk"><input type="checkbox" id="graph-dir-und" ${L.undirected !== false ? "checked" : ""}/> ${t("neighbors")}</label>
+      </div>
     `;
+    document.getElementById("graph-local-collapse")?.addEventListener("click", () => {
+      const next = box.getAttribute("data-collapsed") === "1" ? "0" : "1";
+      box.setAttribute("data-collapsed", next);
+      try {
+        localStorage.setItem("rag5060.ui.graphDepthCollapsed", next);
+      } catch (_) {}
+      const btn = document.getElementById("graph-local-collapse");
+      if (btn) btn.textContent = next === "1" ? "Глубина ▸" : "Глубина ▾";
+    });
     const apply = () => {
       state.settings.local = {
         depth: Number(document.getElementById("graph-depth-range").value),
@@ -1152,24 +1192,8 @@
     document.getElementById("btn-graph-rebuild")?.addEventListener("click", () => rebuild());
     document.getElementById("btn-graph-build-topics")?.addEventListener("click", () => rebuild());
     document.getElementById("btn-graph-theme")?.addEventListener("click", () => {
-      const root = document.documentElement;
-      const next = root.getAttribute("data-theme") === "light" ? "dark" : "light";
-      if (next === "light") root.setAttribute("data-theme", "light");
-      else root.removeAttribute("data-theme");
-      try {
-        localStorage.setItem("rag5060.ui.theme", next);
-      } catch (_) {}
-      // Update sigma settings in place (no layout reset / no page reload).
-      if (state.view) {
-        const colors = themeColors();
-        state.view.setDisplay({
-          accent: colors.accent,
-          nodeColor: colors.nodeColor,
-          edgeColor: colors.edgeColor,
-          labelColor: colors.labelColor,
-          bg: colors.bg,
-        });
-      }
+      const cur = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+      applyUiTheme(cur === "light" ? "dark" : "light");
     });
     document.getElementById("btn-graph-fit")?.addEventListener("click", () => state.view?.fit());
     document.getElementById("btn-graph-zoom-in")?.addEventListener("click", () => state.view?.zoomBy(0.8));
@@ -1181,7 +1205,6 @@
         document.documentElement.setAttribute("data-theme", "light");
       }
     } catch (_) {}
-
     window.addEventListener("hashchange", () => {
       if (!state.visible) return;
       const next = parseHash();
@@ -1244,5 +1267,5 @@
     }
   }
 
-  global.GraphUI = { wire, onShow, onHide, navigate, reload };
+  global.GraphUI = { wire, onShow, onHide, navigate, reload, applyTheme: applyUiTheme };
 })(typeof window !== "undefined" ? window : globalThis);

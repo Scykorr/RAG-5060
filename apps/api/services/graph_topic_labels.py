@@ -7,8 +7,65 @@ still succeeds. No external APIs.
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter
 from typing import Any, Callable
+
+from apps.api.services.text_entities import norm_ru, stem_ru
+
+_LATIN_WORD = re.compile(r"^[a-z0-9]+$", re.IGNORECASE)
+_LATIN_ENDS = ("ies", "es", "s", "ing", "ed")
+
+
+def wordform_stem_key(token: str) -> str:
+    """Shared stem key for RU/Latin wordforms used in topic label dedupe."""
+    n = norm_ru(token)
+    if not n:
+        return ""
+    if _LATIN_WORD.fullmatch(n):
+        s = n
+        if len(s) >= 5:
+            for end in _LATIN_ENDS:
+                if s.endswith(end) and len(s) - len(end) >= 4:
+                    s = s[: -len(end)]
+                    break
+        return s
+    s = stem_ru(n)
+    # Second pass: drop trailing vowels so «алюминий»/«алюминия» share a key.
+    while len(s) >= 6 and s[-1] in "аяуюыиеоё":
+        s = s[:-1]
+    return s
+
+
+def dedupe_wordforms(terms: list[str], *, max_n: int | None = None) -> list[str]:
+    """Collapse same-stem surfaces to one form (prefer shortest, then earlier).
+
+    Examples: ``голова, голова`` → one; ``объект, объекты, объектов`` → one;
+    ``алюминия, алюминий`` → shortest unique surface.
+    """
+    best: dict[str, str] = {}
+    order: list[str] = []
+    for raw in terms:
+        t = str(raw or "").strip()
+        if not t:
+            continue
+        key = wordform_stem_key(t)
+        if not key:
+            key = t.casefold()
+        prev = best.get(key)
+        if prev is None:
+            best[key] = t
+            order.append(key)
+            continue
+        # Prefer shorter surface; keep earlier on ties.
+        if len(t) < len(prev):
+            best[key] = t
+        elif len(t) == len(prev) and t.casefold() < prev.casefold():
+            best[key] = t
+    out = [best[k] for k in order]
+    if max_n is not None:
+        out = out[: max(0, max_n)]
+    return out
 
 
 def ctfidf(
@@ -68,17 +125,12 @@ def default_label(
     """Fallback label: up to ``n_terms`` characteristic terms (no work title by default).
 
     Slice 2d: spare titles are ``term1, term2, term3`` — never ``terms — <work>``.
+    Same-stem wordforms are collapsed before the join.
     """
-    picked: list[str] = []
-    for raw in terms:
-        t = str(raw or "").strip()
-        if not t:
-            continue
-        if t.casefold() in {p.casefold() for p in picked}:
-            continue
-        picked.append(t)
-        if len(picked) >= max(1, min(4, n_terms)):
-            break
+    limit = max(1, min(4, n_terms))
+    # Over-fetch then stem-dedupe so we still fill n_terms with distinct concepts.
+    picked = dedupe_wordforms([str(raw or "").strip() for raw in terms], max_n=None)
+    picked = picked[:limit]
     head = ", ".join(picked[:n_terms])
     if with_title:
         title = (central_title or "").strip()
