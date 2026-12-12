@@ -55,8 +55,8 @@
 | S30 | Deny-list `_manifest` / служебных файлов | Чистый корпус | Tombstone/deny при import | N6 |
 | S31 | Preview → UI выбор pack → confirm import | Импорт папки | Не писать в индекс до кнопки «Загрузить» | corpus_packs + UI |
 | S32 | `import-folder/preview` до import | API import | Preview → затем import с `pack_mode`/`pack_id` | documents.py |
-| S33 | Intent: catalog / overview / summarize / extractive / cloze | Произвольные RU вопросы | `query_intent.py` → ветка в `chat.py` | query_intent |
-| S34 | Catalog «сколько/названия» из имён файлов | Точный счётчик | Без LLM; aggregate filename author | chat catalog |
+| S33 | Intent: catalog / overview / summarize / extractive / cloze | Произвольные RU вопросы | `query_intent.py`: inventory ≠ fake title; multi-quote → overview soft-pin; thematic «посвящены» ≠ catalog dump → `chat.py` | `test_042p6_*` |
+| S34 | Catalog «сколько/названия» из имён файлов | Точный счётчик | Без LLM; `Автор —/–/-` + author_key/genre/homonym/corpus; empty → not_found; filenames в retrieval | chat catalog + p6 |
 | S35 | Граф: PG edges + Cytoscape vendor; ACL=tenant | Вкладка «Граф» | `/api/graph*`; UI tab; offline vendor | docs/graph/ |
 | S36 | Нулевые Qdrant vectors → lexical + DEGRADED | Graph similarity | `token_jaccard_v1`; не выдавать fake cosine | graph detectors |
 | S37 | UI: `http://127.0.0.1:18080` | Логин / лаунчер | `RAG_UI_PORT`; не `:8080` | compose + launcher |
