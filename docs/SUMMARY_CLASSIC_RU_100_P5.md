@@ -1,6 +1,6 @@
 # SUMMARY — classic-ru-100 после 0.4.2-part5
 
-Ветка `0.4.2-quality-laptop`. Коммиты: **`dc6112a`** (основной part5) + **`3891c47`** / **`01396bf`** (label echo) + SUMMARY + **`quality_state.apply_recipe` не трогает `chat_prompt_mode`**. Git-тег отката **`pre042p5`** → `23267d8`. Push нет.
+Ветка `0.4.2-quality-laptop`. HEAD **`2a2e048`**. Основной срез `dc6112a` + label echo + SUMMARY + **`apply_recipe` не трогает `chat_prompt_mode`**. Git-тег отката **`pre042p5`** → `23267d8`. Push нет.
 
 ## 1. Pytest / стенд / индекс / prefix
 
@@ -20,6 +20,7 @@
 3. **work_pin:** омоним с автором → keep author; soft pin = RRF/rerank boost без выкидывания hybrid-пула.
 4. **false_refusal:** eval на `general` + мягче evidence meta-stems / `min_key_cover=0.4`; negatives остаются на answer_guard.
 5. **Граф / prefix:** фильтр эха промпта + `dedupe_wordforms`; `sync_active_retrieval_prefixes` больше не откатывается на registry-only `testkit_`.
+6. **Auto-improve:** `apply_recipe` меняет только retrieve_limit/scan — после рестарта больше не форсирует `extractive`.
 
 ## 3. Подписи кластеров после rebuild (без эха)
 
