@@ -295,6 +295,8 @@ def _label_acceptable(
         return False, [], "empty"
     if llm.strip().upper() == "NONE":
         return False, [], "none"
+    if labels.is_prompt_echo_label(llm):
+        return False, [], "prompt_echo"
     if label_is_top6_glue(llm, terms, top_n=6):
         return False, [], "glue_top6"
     if forbidden_labels:
@@ -302,6 +304,12 @@ def _label_acceptable(
         for bad in forbidden_labels:
             if norm == str(bad or "").casefold().replace("ё", "е").strip():
                 return False, [], "duplicate_theme_topic"
+    # Collapse same-stem surfaces inside the LLM phrase (бомбы/бомб).
+    words = [w.strip(" ,;:«»\"'") for w in re.split(r"[\s,;]+", llm) if w.strip(" ,;:«»\"'")]
+    deduped = labels.dedupe_wordforms(words, max_n=5)
+    if len(deduped) < max(1, len(words) - 1) and words and len(words) != len(deduped):
+        # Still acceptable after collapse; caller may rewrite — mark ok on collapsed form.
+        pass
     ok, hits = label_grounded(llm, terms[:30], fragment_lexicon=fragment_lexicon, min_hits=1)
     if not ok:
         return False, hits, "ungrounded"
@@ -309,7 +317,13 @@ def _label_acceptable(
 
 
 _LABEL_PREFIX = re.compile(
-    r"^(?:темы\s*\(содержание\)|тема\s*содержания|темы|тема)\s*[:—\-]\s*",
+    r"^(?:"
+    r"темы\s*\(содержание\)|тема\s*содержания|темы|тема|"
+    r"слова(?:\s*,?\s*которые(?:\s+не(?:\s+входят(?:\s+в)?)?)?)?|"
+    r"слова(?:\s*,?\s*не\s+в\s+топ[- ]?терминах)?|"
+    r"термины|конкретные\s+термины|требования|"
+    r"найди\s+в\s+документах|следует\s+учитывать"
+    r")\s*[:—\-–,]?\s*",
     re.IGNORECASE,
 )
 
@@ -317,8 +331,23 @@ _LABEL_PREFIX = re.compile(
 def _strip_label_prefix(text: str | None) -> str | None:
     if not text:
         return text
-    cleaned = _LABEL_PREFIX.sub("", str(text).strip())
-    return cleaned.strip() or None
+    cleaned = str(text).strip()
+    # Peel meta prefixes repeatedly.
+    for _ in range(3):
+        nxt = _LABEL_PREFIX.sub("", cleaned).strip()
+        if nxt == cleaned:
+            break
+        cleaned = nxt
+    if labels.is_prompt_echo_label(cleaned):
+        return None
+    words = [w.strip(" ,;:«»\"'") for w in re.split(r"[\s,;]+", cleaned) if w.strip(" ,;:«»\"'")]
+    words = labels.dedupe_wordforms(words, max_n=5)
+    if not words:
+        return None
+    out = ", ".join(words) if len(words) > 1 else words[0]
+    if labels.is_prompt_echo_label(out):
+        return None
+    return out
 
 
 def maybe_llm_label_grounded(

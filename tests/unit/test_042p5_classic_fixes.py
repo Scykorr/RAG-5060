@@ -129,10 +129,14 @@ def test_soft_work_pin_boosts_without_dropping_neighbors() -> None:
 
 def test_prompt_echo_label_rejected_and_bomb_dedupe() -> None:
     assert is_prompt_echo_label("Слова, которые не входят в")
+    assert is_prompt_echo_label("Слова, не в топ-терминах: козак")
+    assert is_prompt_echo_label("Термины: барон, браслет")
+    assert is_prompt_echo_label("Конкретные термины: архиерей")
     assert is_prompt_echo_label("Требования: не использовать слова: княжна")
     assert is_prompt_echo_label("Найди в документах: 1) архиерей")
     assert is_prompt_echo_label("Следует учитывать, что: - доктор")
     assert not is_prompt_echo_label("Кавказ и война")
+    assert not is_prompt_echo_label("алеко, гарем, хаджи")
 
     assert wordform_stem_key("бомбы") == wordform_stem_key("бомб")
     out = dedupe_wordforms(["бомбы", "бомб", "бомб", "бомб"])
