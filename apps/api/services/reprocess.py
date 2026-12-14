@@ -325,6 +325,7 @@ def _upsert_clean(
         clean_vecs,
         model_ref=str(emb.get("model_ref") or model_ref),
         collection=new_coll,
+        db=None,
     )
     for c in clean_chunks:
         meta = dict(c.metadata_json or {})

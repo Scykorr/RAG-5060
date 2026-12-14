@@ -22,6 +22,42 @@ def clean_answer_text(answer: str) -> str:
     return a.strip()
 
 
+def strip_trailing_not_found(answer: str) -> str:
+    """If a confirmed factual head is followed by «не найдено…», keep the head.
+
+    Otherwise leave refusal intact for validate_answer to record a reason.
+    """
+
+    a = (answer or "").strip()
+    if not a:
+        return a
+    # Split on sentence boundary before a not-found clause.
+    m = re.search(
+        r"(?is)(?<=[.!?…])\s*((?:краткий\s+ответ\s*:\s*)?не\s+найдено\b.*)$"
+        r"|^(?P<only>(?:краткий\s+ответ\s*:\s*)?не\s+найдено\b.*)$",
+        a,
+    )
+    if not m:
+        # Also: «4400 км. Не найдено в документах.» without relying on lookbehind alone
+        m2 = re.search(
+            r"(?is)^(?P<head>.+?[.!?…])\s+"
+            r"(?:краткий\s+ответ\s*:\s*)?не\s+найдено\b.*$",
+            a,
+        )
+        if not m2:
+            return a
+        head = (m2.group("head") or "").strip()
+        if _peel_head_has_reliable_anchor(head) and "не найдено" not in head.lower():
+            return head
+        return a
+    if m.groupdict().get("only"):
+        return a
+    head = a[: m.start()].strip()
+    if _peel_head_has_reliable_anchor(head) and "не найдено" not in head.lower():
+        return head
+    return a
+
+
 def peel_final_answer(answer: str) -> str:
     """Pull the conclusive Russian answer out of visible chain-of-thought dumps."""
 
@@ -37,6 +73,7 @@ def peel_final_answer(answer: str) -> str:
     ).strip()
     # Lone leading digits / list markers (model prefill junk): "1\n\n\nСтолица…"
     a = re.sub(r"(?m)^\s*\d{1,3}\s*(?:[.)])?\s*\n+", "", a, count=1).strip()
+    a = strip_trailing_not_found(a)
     # Short cited/factual head before an explicit «полный ответ» dump — prefer the head
     # only when it has a reliable anchor (year / measure / long enough). Else take full answer.
     full_ans = re.search(
@@ -469,8 +506,18 @@ def _entity_in_source(ent: str, src_blob: str) -> bool:
     digits = re.sub(r"\D", "", e)
     if digits and len(digits) >= 2 and digits in re.sub(r"\D", "", src_blob):
         return True
+    # Multi-word / initialed names: match on surname-like tokens (stemmed).
+    parts = [p for p in re.findall(r"[a-zа-яё]{2,}", e, flags=re.UNICODE) if p]
+    # Drop single-letter initials noise already removed by {2,}; keep longer stems.
+    src_stems = {stem_ru(t) for t in re.findall(r"[\wа-яё]{3,}", src_blob, flags=re.UNICODE)}
+    for part in parts:
+        st = stem_ru(part)
+        if len(st) >= 4 and (st in src_blob or st in src_stems):
+            return True
+        if len(part) >= 4 and part in src_blob:
+            return True
     st = stem_ru(e)
-    if len(st) >= 3 and st in src_blob:
+    if len(st) >= 3 and (st in src_blob or st in src_stems):
         return True
     # Proper-name cases: Иваном/Петровым vs Иван/Петров — prefix ≥4 chars
     if len(e) >= 4:
@@ -479,6 +526,8 @@ def _entity_in_source(ent: str, src_blob: str) -> bool:
             return True
         for tok in re.findall(r"[\wа-яё]{3,}", src_blob, flags=re.UNICODE):
             if tok.startswith(pref[:4]) or e.startswith(tok[:4]):
+                return True
+            if stem_ru(tok) == st and len(st) >= 4:
                 return True
     return False
 
@@ -591,6 +640,8 @@ _AGENT_NAME_QUESTION_RE = re.compile(
 _NAME_STOP = {
     "это", "также", "таким", "образом", "согласно", "документам", "источнику",
     "выдержке", "ссылка", "ответ", "полный", "вопрос", "однако", "поэтому",
+    "планета", "планету", "планеты", "телескоп", "астроном", "год", "года",
+    "документ", "источник", "время", "помощь", "системе", "система",
 }
 
 
@@ -604,31 +655,76 @@ def question_asks_agent_or_name(question: str) -> bool:
 
 
 def _answer_name_candidates(answer: str) -> list[str]:
-    """Strict name/entity tokens from the answer (Capitals, multiword, ALLCAPS)."""
+    """Strict name/entity tokens from the answer (Capitals, multiword, initials, ALLCAPS)."""
 
     body = re.sub(r"\s*\[\d+\]", "", answer or "")
     body = re.sub(r"(?i)\bссылка\.?\b", "", body)
     out: list[str] = []
     seen: set[str] = set()
+
+    def _add(tok: str) -> None:
+        tok = (tok or "").strip(" .,;:«»\"'")
+        low = _norm(tok)
+        if not tok or low in _NAME_STOP or len(tok) < 2:
+            return
+        if low not in seen:
+            seen.add(low)
+            out.append(tok)
+
+    # Initial + surname: «У. Гершель», «М. В. Ломоносов»
+    for m in re.finditer(
+        r"\b((?:[A-ZА-ЯЁ]\.\s*){1,3}[A-ZА-ЯЁ][\wа-яёA-ZА-ЯЁ\-]{2,})\b",
+        body,
+    ):
+        _add(m.group(1))
+        # Also expose bare surname for stem match against oblique cases in sources.
+        parts = m.group(1).replace(".", " ").split()
+        if parts:
+            _add(parts[-1])
     # Multi-word Capitalized spans: «Александр Белл», «Пётр Северный»
     for m in re.finditer(
         r"\b([A-ZА-ЯЁ][\wа-яёA-ZА-ЯЁ\-]{1,}(?:\s+[A-ZА-ЯЁ][\wа-яёA-ZА-ЯЁ\-]{1,}){0,3})\b",
         body,
     ):
-        tok = m.group(1).strip()
-        low = _norm(tok)
-        if low in _NAME_STOP or len(tok) < 2:
-            continue
-        if low not in seen:
-            seen.add(low)
-            out.append(tok)
+        _add(m.group(1))
+        parts = m.group(1).split()
+        if len(parts) >= 2:
+            _add(parts[-1])
     for m in re.finditer(r"\b([А-ЯЁ]{2,})\b", body):
-        tok = m.group(1)
-        low = _norm(tok)
-        if low not in seen:
-            seen.add(low)
-            out.append(tok)
+        _add(m.group(1))
     return out
+
+
+def _name_entity_in_source(ent: str, src_blob: str) -> bool:
+    """Stricter than ``_entity_in_source`` for person/agent names (cases + initials).
+
+    Avoids loose 4-char prefixes that match verbs («Открытие»↔«открыл»).
+    """
+
+    from apps.api.services.text_entities import stem_ru
+
+    e = _norm(ent)
+    if not e or len(e) < 2:
+        return False
+    if e in src_blob:
+        return True
+    parts = [p for p in re.findall(r"[a-zа-яё]{3,}", e, flags=re.UNICODE)]
+    src_toks = re.findall(r"[\wа-яё]{3,}", src_blob, flags=re.UNICODE)
+    src_stems = {stem_ru(t) for t in src_toks}
+    for part in parts:
+        st = stem_ru(part)
+        if len(st) < 4:
+            continue
+        if st in src_blob or st in src_stems:
+            return True
+        # Oblique cases: Гершелем ↔ Гершель — shared stem or long shared prefix
+        for tok in src_toks:
+            tst = stem_ru(tok)
+            if st == tst:
+                return True
+            if len(st) >= 5 and len(tst) >= 5 and (st.startswith(tst) or tst.startswith(st)):
+                return True
+    return False
 
 
 def answer_has_grounded_agent_entity(answer: str, sources: list[str]) -> bool:
@@ -638,7 +734,7 @@ def answer_has_grounded_agent_entity(answer: str, sources: list[str]) -> bool:
         return False
     src_blob = _norm(" ".join(_source_body(s) for s in sources))
     for ent in _answer_name_candidates(answer):
-        if _entity_in_source(ent, src_blob):
+        if _name_entity_in_source(ent, src_blob):
             return True
     return False
 
@@ -918,12 +1014,14 @@ def validate_answer(
         reasons.append("meta_banner")
     low = (answer or "").lower()
     if any(x in low for x in ("не найдено", "not found", "нет в источниках")):
+        polish_meta = dict(polish_meta or {})
+        polish_meta["refuse_reason"] = polish_meta.get("refuse_reason") or "model_not_found"
         return {
             "ok": True,
             "refuse": True,
-            "reasons": ["honest_not_found"],
+            "reasons": ["honest_not_found", polish_meta["refuse_reason"]],
             "support": 0.0,
-            "answer": answer,
+            "answer": "не найдено в документах",
             "citation_labels": sorted(citation_labels),
             "polish": polish_meta,
         }
@@ -946,6 +1044,8 @@ def validate_answer(
         and len(answer or "") > 40
         and not polish_ok_exception
     ):
+        polish_meta = dict(polish_meta or {})
+        polish_meta["refuse_reason"] = polish_meta.get("refuse_reason") or f"low_support:{support:.2f}"
         return {
             "ok": True,
             "refuse": True,
@@ -955,6 +1055,12 @@ def validate_answer(
             "citation_labels": [],
             "polish": polish_meta,
         }
+    if reasons:
+        # Non-refuse quality failure (fragment / leak / …) — still tag for callers
+        # that map ok=False → not_found so refuse_reason is never empty.
+        polish_meta = dict(polish_meta or {})
+        if not polish_meta.get("refuse_reason"):
+            polish_meta["refuse_reason"] = f"quality:{reasons[0]}"
     return {
         "ok": not reasons,
         "refuse": False,

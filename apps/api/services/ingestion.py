@@ -20,13 +20,21 @@ def _qdrant_upsert_vectors(
     *,
     model_ref: str,
     collection: str | None = None,
+    db: Session | None = None,
 ) -> int:
-    """Upsert only real vectors. Never writes zeros."""
+    """Upsert only real vectors. Never writes zeros.
+
+    Collection defaults to ``active_collection(db)`` — same pointer retrieval uses.
+    """
 
     settings = get_settings()
     from apps.api.services.qdrant_active import active_collection
+    from apps.api.services.qdrant_payload import (
+        chunk_payload_filename_fields,
+        ensure_filename_payload_index,
+    )
 
-    coll = collection or active_collection()
+    coll = collection or active_collection(db)
     if len(pieces) != len(vectors) or not vectors:
         return 0
     dim = len(vectors[0])
@@ -42,6 +50,8 @@ def _qdrant_upsert_vectors(
             collection_name=coll,
             vectors_config=qmodels.VectorParams(size=dim, distance=qmodels.Distance.COSINE),
         )
+    ensure_filename_payload_index(client, coll)
+    name_fields = chunk_payload_filename_fields(version.original_name)
     points = []
     version_uuid = uuid.UUID(str(version.id))
     for i, (piece, vec) in enumerate(zip(pieces, vectors)):
@@ -70,6 +80,7 @@ def _qdrant_upsert_vectors(
                     "embedding_model_id": model_ref,
                     "embedding_stub": False,
                     "text_preview": (piece.get("text") or "")[:180],
+                    **name_fields,
                 },
             )
         )
@@ -237,6 +248,7 @@ def process_job(db: Session, job_id: uuid.UUID) -> None:
                 pieces,
                 emb["vectors"],
                 model_ref=str(emb.get("model_ref") or "unknown"),
+                db=db,
             )
             # stamp provenance on chunks
             for ch in db.query(Chunk).filter(Chunk.version_id == version.id).all():

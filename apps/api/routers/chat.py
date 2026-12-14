@@ -993,6 +993,8 @@ def chat(
     # not_found after search covers true absences (parametric_trap / unanswerable).
 
     # --- Catalog: count + titles from index metadata (no LLM required) ---
+    # Empty catalog (catalog_n=0) → fall through to hybrid retrieval, not hard not_found.
+    catalog_done = False
     if effective_mode == "catalog":
         genre_stem = None
         for n in intent.notes or []:
@@ -1008,57 +1010,63 @@ def chat(
             scope_title=scope_title,
             homonym_titles_only="catalog_homonym_titles" in (intent.notes or []),
         )
-        answer = _format_catalog_answer(intent, works)
-        used = [
-            {
-                "document_id": w["document_id"],
-                "version_id": None,
-                "chunk_id": None,
-                "page": None,
-                "section": w["title"],
-            }
-            for w in works[:40]
-        ]
-        # Deterministic inventory: empty → honest not_found; non-empty → answer.
-        outcome = "answer" if works else "not_found"
-        if not works:
-            answer = "не найдено в документах"
-        # Expose catalog hits as retrieved filenames so eval source_hit@5 can score them.
-        cat_names = [w.get("filename") or w.get("title") or "" for w in works[:10]]
-        retrieval_trace["dense_top5_docs"] = cat_names[:5]
-        retrieval_trace["bm25_top5_docs"] = cat_names[:5]
-        retrieval_trace["fused_top10_docs"] = cat_names[:10]
-        retrieval_trace["reranked_top5_docs"] = cat_names[:5]
-        quality_meta = {
-            "generation_path": "catalog" if works else "not_found",
-            "support_ratio": 1.0 if works else 0.0,
-            "retrieval": {
-                **retrieval_trace,
-                "filters_applied": {
-                    "work_pin": False,
-                    "author_pin": bool(intent.author_key),
-                    "title_pin": bool(scope_title),
-                    "score_cutoff": False,
-                    "filename_prefix": bool(cfg.get("prefix")),
-                    "catalog": True,
-                    "genre_filter": genre_stem,
+        if works:
+            catalog_done = True
+            answer = _format_catalog_answer(intent, works)
+            used = [
+                {
+                    "document_id": w["document_id"],
+                    "version_id": None,
+                    "chunk_id": None,
+                    "page": None,
+                    "section": w["title"],
+                }
+                for w in works[:40]
+            ]
+            outcome = "answer"
+            cat_names = [w.get("filename") or w.get("title") or "" for w in works[:10]]
+            retrieval_trace["dense_top5_docs"] = cat_names[:5]
+            retrieval_trace["bm25_top5_docs"] = cat_names[:5]
+            retrieval_trace["fused_top10_docs"] = cat_names[:10]
+            retrieval_trace["reranked_top5_docs"] = cat_names[:5]
+            quality_meta = {
+                "generation_path": "catalog",
+                "support_ratio": 1.0,
+                "retrieval": {
+                    **retrieval_trace,
+                    "filters_applied": {
+                        "work_pin": False,
+                        "author_pin": bool(intent.author_key),
+                        "title_pin": bool(scope_title),
+                        "score_cutoff": False,
+                        "filename_prefix": bool(cfg.get("prefix")),
+                        "catalog": True,
+                        "genre_filter": genre_stem,
+                    },
+                    "catalog_n": len(works),
                 },
-                "catalog_n": len(works),
-            },
-            "answer_mode": "strict_documents",
-            "intent": intent.to_dict(),
-            "citation_labels": list(range(1, min(9, len(works) + 1))),
-        }
-        retrieved_payload = [
-            {
-                "rank": i,
-                "document_id": w["document_id"],
-                "filename": w.get("filename"),
-                "section": w.get("title"),
+                "answer_mode": "strict_documents",
+                "intent": intent.to_dict(),
+                "citation_labels": list(range(1, min(9, len(works) + 1))),
             }
-            for i, w in enumerate(works[:8], start=1)
-        ]
-    else:
+            retrieved_payload = [
+                {
+                    "rank": i,
+                    "document_id": w["document_id"],
+                    "filename": w.get("filename"),
+                    "section": w.get("title"),
+                }
+                for i, w in enumerate(works[:8], start=1)
+            ]
+        else:
+            # catalog_n=0 → hybrid fact/general path (clear false pins).
+            effective_mode = "general" if effective_mode == "catalog" else effective_mode
+            intent.author_key = None
+            intent.author_ru = None
+            intent.title = None
+            retrieval_trace["catalog_n"] = 0
+            retrieval_trace["catalog_fallback_hybrid"] = True
+    if not catalog_done:
         # Prefer filename transliteration token (chehov≠Chekhov) for ilike filter.
         # Pack/collection slugs must never become author_pin (false empty / wrong topic).
         from apps.api.services.work_catalog import is_pack_like_author
@@ -1594,6 +1602,13 @@ def chat(
                     # honest_extractive «фрагмент источника» after a guard refuse
                     # (that path inflated extractive_on_negatives).
                     quality_meta["generation_path"] = "not_found"
+                    rr = (gate.get("polish") or {}).get("refuse_reason") or (
+                        (gate.get("reasons") or ["guard_refuse"])[0]
+                    )
+                    quality_meta["refuse_reason"] = rr
+                    polish_blob = dict(quality_meta.get("polish") or {})
+                    polish_blob["refuse_reason"] = polish_blob.get("refuse_reason") or rr
+                    quality_meta["polish"] = polish_blob
                     return "не найдено в документах"
                 if gate.get("ok"):
                     quality_meta["generation_path"] = "llm"
@@ -1642,10 +1657,21 @@ def chat(
                     return gate2.get("answer") or raw2 or ""
                 # Second-pass guard/quality failure: clean not_found (no extractive).
                 quality_meta["generation_path"] = "not_found"
+                rr2 = (gate2.get("polish") or {}).get("refuse_reason") or (
+                    (gate2.get("reasons") or ["strict_retry_failed"])[0]
+                )
+                quality_meta["refuse_reason"] = rr2
+                polish_blob = dict(quality_meta.get("polish") or {})
+                polish_blob["refuse_reason"] = polish_blob.get("refuse_reason") or rr2
+                quality_meta["polish"] = polish_blob
                 return "не найдено в документах"
 
             if not evidence_ok:
                 quality_meta["generation_path"] = "not_found"
+                quality_meta["refuse_reason"] = "evidence_gate"
+                polish_blob = dict(quality_meta.get("polish") or {})
+                polish_blob["refuse_reason"] = "evidence_gate"
+                quality_meta["polish"] = polish_blob
                 answer = "не найдено в документах"
                 outcome = "not_found"
             elif effective_mode == "cloze" or (cfg["mode"] == "cloze" and "_____" in body.question):

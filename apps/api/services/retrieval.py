@@ -567,12 +567,30 @@ def dense_rank_ids(
 
     collection = active_collection(db)
     client = QdrantClient(url=settings.qdrant_url, timeout=20)
+    prefs = [p.strip() for p in (filename_prefix or "").split(",") if p.strip()]
     try:
         from qdrant_client.http import models as qmodels
 
+        must = [
+            qmodels.FieldCondition(
+                key="tenant_id", match=qmodels.MatchValue(value=str(tenant_id))
+            )
+        ]
+        # Prefix inside ANN filter so foreign corpus does not consume top-k.
+        if prefs:
+            must.append(
+                qmodels.FieldCondition(
+                    key="filename_prefix_key",
+                    match=qmodels.MatchAny(any=prefs),
+                )
+            )
         flt = qmodels.Filter(
-            must=[qmodels.FieldCondition(key="tenant_id", match=qmodels.MatchValue(value=str(tenant_id)))],
-            must_not=[qmodels.FieldCondition(key="embedding_stub", match=qmodels.MatchValue(value=True))],
+            must=must,
+            must_not=[
+                qmodels.FieldCondition(
+                    key="embedding_stub", match=qmodels.MatchValue(value=True)
+                )
+            ],
         )
         hits = client.search(
             collection_name=collection,
@@ -602,11 +620,17 @@ def dense_rank_ids(
             ver = db.get(DocumentVersion, ch.version_id)
             if not ver or name_contains.lower() not in (ver.original_name or "").lower():
                 continue
-        if filename_prefix:
-            ver = db.get(DocumentVersion, ch.version_id)
-            prefs = [p.strip() for p in filename_prefix.split(",") if p.strip()]
-            if ver and prefs and not any((ver.original_name or "").startswith(p) for p in prefs):
+        # Post-filter safety for points missing filename_prefix_key / stale payload.
+        if prefs:
+            pl_key = str(payload.get("filename_prefix_key") or "")
+            pl_name = str(payload.get("original_name") or "")
+            if pl_key and pl_key not in prefs:
                 continue
+            if not pl_key:
+                ver = db.get(DocumentVersion, ch.version_id)
+                oname = (ver.original_name if ver else "") or pl_name
+                if not any((oname or "").startswith(p) for p in prefs):
+                    continue
         out.append(ch.id)
     return out
 

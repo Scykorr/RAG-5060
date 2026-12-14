@@ -47,16 +47,19 @@ def author_filename_tokens(author_key: str | None) -> list[str]:
     return [author_key.lower()]
 
 _CATALOG_RE = re.compile(
-    r"(сколько|перечисл|список|вывед|назван|каталог|какие\s+произведен|какие\s+рассказ|"
+    r"(сколько|перечисл|список|вывед|"
+    r"\bназвания\b|как(ие|ов\w*)\s+назван|назван\w*\s+(произведен|рассказ|книг|документ|файл|стать)|"
+    r"каталог|какие\s+произведен|какие\s+рассказ|"
     r"какие\s+книг|какие\s+документ|какие\s+стать|какие\s+отч[её]т|какие\s+файл|"
-    r"какие\s+сказк|какие\s+повест|какие\s+част|"
+    r"какие\s+сказк|какие\s+повест|какие\s+част|какие\s+планет|"
     r"что\s+есть\s+в\s+баз|в\s+базе|в\s+хран|индекс|загружен|"
     r"распредел\w*\s+по\s+автор|одинаков\w*\s+назван)",
     re.I,
 )
 _DOC_NOUN_RE = re.compile(
     r"(произведен|рассказ|книг|повеств|роман|сказк|поэм|стать|отч[её]т|документ|файл|"
-    r"автор|писател|в\s+баз|в\s+хран|каталог|назван|част\w*\s+роман)",
+    r"автор|писател|в\s+баз|в\s+хран|каталог|планет|"
+    r"\bназвания\b|назван\w*\s+(произведен|рассказ|книг|документ|файл)|част\w*\s+роман)",
     re.I,
 )
 _OVERVIEW_RE = re.compile(
@@ -321,6 +324,140 @@ def detect_work(question: str) -> tuple[str | None, str | None, str | None]:
     return None, None, None
 
 
+_SOFT_AUTHOR_SKIP_STEMS = {
+    "баз",
+    "корпус",
+    "хранил",
+    "документ",
+    "файл",
+    "произведен",
+    "автор",
+    "писател",
+    "назван",
+    "скольк",
+    "есть",
+    "нет",
+    "разн",
+    "одинаков",
+    "планет",
+    "озер",
+    "речен",
+    "закон",
+    "стать",
+    "операц",
+    "арми",
+    "войн",
+    "битв",
+    "сражен",
+    "загружен",
+    "загруж",
+    "распредел",
+}
+_IMPERATIVE_STEMS = {
+    "назов",
+    "укаж",
+    "перечисл",
+    "опиш",
+    "расскаж",
+    "поясн",
+    "скаж",
+    "привед",
+    "покаж",
+    "найд",
+    "дай",
+    "вывед",
+    "перечисл",
+}
+
+
+def _soft_author_from_catalog(
+    question: str,
+    *,
+    quoted_titles: list[str] | None = None,
+    db: Any | None = None,
+    tenant_id: Any | None = None,
+) -> tuple[str | None, str | None]:
+    """Capitalized RU token → author only with alias or live filename evidence."""
+
+    from apps.api.services.text_entities import stem_ru as _stem_ru
+
+    q = (question or "").strip()
+    if not q:
+        return None, None
+    q_masked = q
+    for qt in quoted_titles or []:
+        q_masked = q_masked.replace(f"«{qt}»", " ").replace(f'"{qt}"', " ")
+
+    def _ok_surface(raw: str) -> bool:
+        st = _stem_ru(_norm(raw))
+        if (
+            st in _GENRE_STEMS
+            or st in _SOFT_AUTHOR_SKIP_STEMS
+            or st in _IMPERATIVE_STEMS
+            or is_interrogative_surface(raw)
+        ):
+            return False
+        if any(st.startswith(s) or s.startswith(st) for s in _IMPERATIVE_STEMS if len(st) >= 4):
+            return False
+        return len(st) >= 4
+
+    # Explicit author markers — enough for pin without live catalog.
+    # Do NOT use (?i) on [А-ЯЁ] groups (would accept «загружено» after «произведений»).
+    for m in re.finditer(
+        r"(?:(?i:\bавтор(?:а|у|ом|е)?\s+|\bу\s+))([А-ЯЁ][а-яё]{3,})"
+        r"|(?:(?i:произведен\w*|рассказ\w*|сказк\w*|роман\w*|книг\w*|повест\w*|поэм\w*|"
+        r"стать\w*|отч[её]т\w*|част\w*))\s+([А-ЯЁ][а-яё]{3,})"
+        r"|([А-ЯЁ][а-яё]{3,})\s+[«\"]",
+        q_masked,
+    ):
+        raw = next((g for g in m.groups() if g), None)
+        if not raw or not _ok_surface(raw):
+            continue
+        alias_ru, alias_key = detect_author(raw)
+        if alias_key:
+            return alias_ru or raw, alias_key
+        return raw, raw
+
+    # Bare Capitalized token — only with live filename / alias evidence.
+    bare: list[str] = []
+    for m in re.finditer(r"(?<![А-Яа-яЁёA-Za-z])([А-ЯЁ][а-яё]{3,})(?![а-яё])", q_masked):
+        if m.start() == 0:
+            continue
+        bare.append(m.group(1))
+
+    file_blob = ""
+    if db is not None:
+        try:
+            from apps.api.models import Document, DocumentVersion
+
+            q_files = (
+                db.query(DocumentVersion.original_name)
+                .join(Document, Document.id == DocumentVersion.document_id)
+                .filter(
+                    Document.deleted_at.is_(None),
+                    Document.status != "deleted",
+                    Document.active_version_id == DocumentVersion.id,
+                )
+            )
+            if tenant_id is not None:
+                q_files = q_files.filter(Document.tenant_id == tenant_id)
+            names = [r[0] or "" for r in q_files.limit(5000).all()]
+            file_blob = _norm(" ".join(names).replace("_", " "))
+        except Exception:  # noqa: BLE001
+            file_blob = ""
+
+    for raw in bare:
+        if not _ok_surface(raw):
+            continue
+        alias_ru, alias_key = detect_author(raw)
+        if alias_key:
+            return alias_ru or raw, alias_key
+        st = _stem_ru(_norm(raw))
+        if file_blob and st in file_blob:
+            return raw, raw
+    return None, None
+
+
 def analyze_query(
     question: str,
     *,
@@ -338,47 +475,27 @@ def analyze_query(
     author_ru, author_key = detect_author(q)
     all_quoted = extract_all_quoted_titles(q)
     if not author_key:
-        # Catalog/overview: accept a Capitalized RU surname-like token as a soft author
-        # surface for filename matching (any corpus, not only alias dictionary).
-        from apps.api.services.text_entities import stem_ru as _stem_ru
-
-        # Mask quoted titles so «Метель» is not mistaken for an author.
-        q_masked = q
-        for qt in all_quoted:
-            q_masked = q_masked.replace(f"«{qt}»", " ").replace(f'"{qt}"', " ")
-        _skip_surface = {
-            "баз",
-            "корпус",
-            "хранил",
-            "документ",
-            "файл",
-            "произведен",
-            "автор",
-            "писател",
-            "назван",
-            "скольк",
-            "есть",
-            "нет",
-            "разн",
-            "одинаков",
-        }
-        for m in re.finditer(r"(?<![А-Яа-яЁёA-Za-z])([А-ЯЁ][а-яё]{3,})(?![а-яё])", q_masked):
-            if m.start() == 0:
-                continue  # skip sentence-initial interrogatives «Какие»
-            raw = m.group(1)
-            st = _stem_ru(_norm(raw))
-            if st in _GENRE_STEMS or st in _skip_surface or is_interrogative_surface(raw):
-                continue
-            author_ru = raw
-            author_key = raw  # filename / stem match via _author_catalog_tokens
-            break
+        # Soft Capitalized token → author only when it matches aliases OR live
+        # document filenames (never imperative «Назови», bare genitive place-names).
+        author_ru, author_key = _soft_author_from_catalog(
+            q, quoted_titles=all_quoted, db=db, tenant_id=tenant_id
+        )
     quoted = extract_quoted_title(q)
     title = quoted
     qn = _norm(q)
     want_ending = bool(re.search(r"(чем\s+заканчив|концовк|финал|чем\s+кончает|последн(яя|ие)\s+глав)", qn))
     existence_ask = bool(re.search(r"(есть ли|нет ли|в корпус|в загружен)", qn))
 
-    want_titles = bool(re.search(r"(назван|список|перечисл|вывед|какие)", qn))
+    # Inventory «названия/какие», not every «названа/называлась» fact question.
+    want_titles = bool(
+        re.search(
+            r"(список|перечисл|вывед|"
+            r"\bназвания\b|как(ие|ов\w*)\s+назван|"
+            r"назван\w*\s+(произведен|рассказ|книг|документ|файл|стать|их)|"
+            r"\bкакие\b)",
+            qn,
+        )
+    )
     want_count = bool(re.search(r"(сколько|число|количество|кол-во)", qn))
     genre_filter = detect_genre_filter(q)
     corpus_inventory = bool(

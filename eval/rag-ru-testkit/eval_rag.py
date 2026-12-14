@@ -108,6 +108,55 @@ def _name_blob(name: str) -> list[str]:
     return [stem_name, short]
 
 
+def norm_doc_key(name: str) -> str:
+    """Comparable doc key for filenames and UI citation labels.
+
+    Handles ``normative_Title.md`` vs UI ``normative Title — normative`` by
+    dropping extension, unifying ``_``/spaces, and stripping a trailing tag that
+    repeats the leading corpus token.
+    """
+
+    raw = (name or "").replace("\\", "/").split("/")[-1]
+    stem = os.path.splitext(raw)[0].replace("_", " ").strip()
+    # Strip trailing " — <tag>" when <tag> equals the leading token (UI cite label).
+    m = re.match(
+        r"^(?P<head>\S+)\s+(?P<body>.+?)\s*[—\-]\s*(?P<tag>\S+)\s*$",
+        stem,
+    )
+    if m and m.group("head").casefold().replace("ё", "е") == m.group("tag").casefold().replace(
+        "ё", "е"
+    ):
+        stem = f"{m.group('head')} {m.group('body')}".strip()
+    return norm(stem)
+
+
+def doc_name_keys(name: str) -> list[str]:
+    """Keys for substring match: full key and key without leading corpus token."""
+
+    key = norm_doc_key(name)
+    if not key:
+        return []
+    out = [key]
+    toks = key.split()
+    if toks and toks[0] in {"normative", "classic", "wildlife", "testkit"} and len(toks) > 1:
+        out.append(" ".join(toks[1:]))
+    # legacy underscore-aware blob keys (still useful for plain filenames)
+    for k in _name_blob(name):
+        if k and k not in out:
+            out.append(k)
+    return out
+
+
+def doc_names_match(gold_name: str, observed: str) -> bool:
+    obs = norm_doc_key(observed)
+    if not obs:
+        return False
+    for k in doc_name_keys(gold_name):
+        if k and (k in obs or obs in k):
+            return True
+    return False
+
+
 def retrieved_docs(retrieved) -> list[str]:
     out = []
     for r in retrieved or []:
@@ -120,12 +169,10 @@ def retrieved_docs(retrieved) -> list[str]:
 
 def source_hit_at5(q: dict, retrieved) -> dict:
     docs = retrieved_docs(retrieved)[:5]
-    blob = norm(" | ".join(docs))
     files = q.get("source_files") or ([] if not q.get("source_file") else [q["source_file"]])
     hits = []
     for f in files:
-        keys = _name_blob(f)
-        hits.append(any(k and k in blob for k in keys))
+        hits.append(any(doc_names_match(f, d) for d in docs))
     return {
         "files": files,
         "any": int(any(hits)) if hits else "",
@@ -138,15 +185,16 @@ def citation_hit(q: dict, citations) -> int | str:
     files = q.get("source_files") or ([] if not q.get("source_file") else [q["source_file"]])
     if not files:
         return ""
-    blob_parts = []
+    observed: list[str] = []
     for c in citations or []:
         if isinstance(c, dict):
-            blob_parts.append(str(c.get("document") or ""))
-            blob_parts.append(str(c.get("label") or ""))
+            observed.append(str(c.get("document") or ""))
+            observed.append(str(c.get("section") or ""))
+            observed.append(str(c.get("label") or ""))
         else:
-            blob_parts.append(str(c))
-    blob = norm(" | ".join(blob_parts))
-    return int(any(any(k and k in blob for k in _name_blob(f)) for f in files))
+            observed.append(str(c))
+    observed = [o for o in observed if o and o != "None"]
+    return int(any(any(doc_names_match(f, o) for o in observed) for f in files))
 
 
 def slim_retrieved(retrieved) -> list[dict]:
