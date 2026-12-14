@@ -1,4 +1,10 @@
-﻿## 2026-12-12 — 0.4.2-part6-fix (refusal_acc negatives)
+﻿## 2026-12-14 — 0.4.2-part7 (answer_guard false refusals)
+
+- Диагностика: `artifacts/part7/GUARD_DIAG.md` — 36×`support_after=0` ≈ один баг **double-gate** (polish exception ≠ validate).
+- Фикс общий: validate mirrors polish grounded+cites; short year answers; peel «Полный ответ»; restore `.`; year-in-range `digit_in_text`. Pytest **334**.
+- test2: образ `pre042p7`; health 14B/8192/emb; индекс 117/1635/zeros0. Eval `artifacts/part7/eval_testkit_14b_p7_off/`: false_refusal **0.536→0.286**, answerable ok **0.369→0.571**, source_hit **0.917**, refusal_acc **0.944→0.889** (Q097 parametric — побочный эффект фикса; предложен focus-gate, без выкатки). Отчёт `artifacts/part7/SUMMARY_PART7.md`. Push нет.
+
+## 2026-12-12 — 0.4.2-part6-fix (refusal_acc negatives)
 
 - Тег отката `pre042p6fix` → `77a0b93`. HEAD **`9b14418`**. Фикс: после `answer_guard` refuse — только `not_found` (без `honest_extractive`); digit anchors с границами числа + glued `M8`; атрибуты price/ram/depth/relative в evidence/cited gate.
 - pytest unit **324 passed**, 0 failed/KI. Eval `artifacts/eval_testkit_p6fix/`: refusal_acc **1.000**, extractive_on_neg **0**, source_hit **0.845**; Q085–Q092 → not_found. Отчёт `artifacts/SUMMARY_REGRESSION_TESTKIT_P6FIX.md`. Push/tag remote нет.

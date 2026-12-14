@@ -35,6 +35,20 @@ def peel_final_answer(answer: str) -> str:
         "",
         a,
     ).strip()
+    # Lone leading digits / list markers (model prefill junk): "1\n\n\nСтолица…"
+    a = re.sub(r"(?m)^\s*\d{1,3}\s*(?:[.)])?\s*\n+", "", a, count=1).strip()
+    # Short cited/factual head before an explicit «полный ответ» dump — prefer the head.
+    full_ans = re.search(
+        r"(?is)(?:\n\s*)?(?:полный\s+ответ|развёрнутый\s+ответ|развернутый\s+ответ|"
+        r"подробный\s+ответ)\s*[:\-–]",
+        a,
+    )
+    if full_ans and full_ans.start() >= 8:
+        head = a[: full_ans.start()].strip()
+        # Keep brief year/date answers («1905 год [1].») and longer heads alike
+        if len(head) >= 8 and not mostly_non_russian(head):
+            if re.search(r"\d", head) or re.search(r"\[\d+\]", head) or len(head) >= 20:
+                return head
     # Prefill often yields a good first paragraph, then CoT — keep the head.
     cot_mid = re.search(
         r"(?is)(?:\n\s*)?(хорошо[,:]?\s+мне нужно|давай подумаем|сначала посмотр|"
@@ -48,6 +62,7 @@ def peel_final_answer(answer: str) -> str:
             return head
     markers = [
         r"(?is)(?:итоговый\s+ответ|краткий\s+ответ|финальный\s+ответ|"
+        r"полный\s+ответ|развёрнутый\s+ответ|развернутый\s+ответ|"
         r"ответ\s+должен\s+быть|так\s+что\s+ответ|значит[,:]?\s*(?:ответ\s*)?)\s*[:\-–]?\s*",
         r"(?is)\bответ\s*:\s*",
     ]
@@ -58,8 +73,10 @@ def peel_final_answer(answer: str) -> str:
             tail = re.split(r"\n\s*\n", tail)[0].strip()
             # Drop trailing planner residue
             tail = re.split(r"(?is)\b(?:нужно|теперь|провер|сначала)\b", tail)[0].strip()
-            if len(tail) >= 20 and not mostly_non_russian(tail):
-                return tail
+            # Allow short factual tails («9 мая 1945 года.») as well as long ones
+            if len(tail) >= 8 and not mostly_non_russian(tail):
+                if len(tail) >= 20 or re.search(r"\d", tail) or re.search(r"\[\d+\]", tail):
+                    return tail
     cot_start = re.match(
         r"(?is)^(хорошо|итак|давай|сначала|мне нужно|смотрю|вижу|hmm|okay|the user|"
         r"looking at|не пиши|в документе|в выдержке)",
@@ -70,7 +87,7 @@ def peel_final_answer(answer: str) -> str:
         for p in reversed(paras):
             if re.match(
                 r"(?is)^(хорошо|давай|сначала|мне нужно|смотрю|вижу|в выдержке|в документе|"
-                r"looking|hmm|okay|the |не пиши|отвечай)",
+                r"looking|hmm|okay|the |не пиши|отвечай|полный\s+ответ)",
                 p,
             ):
                 continue
@@ -441,16 +458,33 @@ def sentence_is_grounded(sent: str, sources: list[str], *, token_min: float) -> 
 
     RU stem overlap accepts paraphrase; numbers/proper names must match strictly.
     Exact 4-gram remains a strong positive signal but is not the only path.
+    Brief digit/year answers («1905 год») are accepted when the year is attested.
     """
 
     body = re.sub(r"\s*\[\d+\]", "", sent).strip()
-    if len(body) < 12:
+    body = re.sub(r"(?i)\bссылка\.?\b", "", body).strip(" ;")
+    if len(body) < 4:
         return False, 0.0, []
     src_blob = _norm(" ".join(_source_body(s) for s in sources))
+    nums = re.findall(r"\b(?:\d{1,3}(?:[.,]\d+)?|\d{4,}|1[5-9]\d{2}|20\d{2})\b", body)
+    strong_digit_hits = [
+        n for n in nums if len(re.sub(r"\D", "", n)) >= 4 and _entity_in_source(n, src_blob)
+    ]
+    # Short factual answers: year/date + optional light noun («1905 год», «9 мая 1945»)
+    if len(body) < 12:
+        if not strong_digit_hits:
+            return False, 0.0, []
+        scored_short: list[tuple[float, int]] = []
+        for i, src in enumerate(sources, start=1):
+            sb = _source_body(src)
+            if any(_entity_in_source(n, _norm(sb)) for n in strong_digit_hits):
+                scored_short.append((1.0, i))
+        if scored_short:
+            return True, 1.0, [i for _ov, i in scored_short]
+        return False, 0.0, []
     for ent in _strict_entities(body):
         if not _entity_in_source(ent, src_blob):
             return False, 0.0, []
-    nums = re.findall(r"\b(?:\d{1,3}(?:[.,]\d+)?|\d{4,}|1[5-9]\d{2}|20\d{2})\b", body)
     for num in nums:
         if not _entity_in_source(num, src_blob):
             return False, 0.0, []
@@ -468,10 +502,10 @@ def sentence_is_grounded(sent: str, sources: list[str], *, token_min: float) -> 
                 break
     elif len(words) >= 2:
         has_4gram = " ".join(words) in src_blob
-    strong_digits = [
-        n for n in nums if len(re.sub(r"\D", "", n)) >= 4 and _entity_in_source(n, src_blob)
-    ]
-    digit_grounded = len(strong_digits) >= 1 and _token_overlap(body, src_blob) >= max(0.08, token_min * 0.5)
+    strong_digits = strong_digit_hits
+    digit_grounded = len(strong_digits) >= 1 and (
+        _token_overlap(body, src_blob) >= max(0.08, token_min * 0.5) or len(body) < 40
+    )
     # ≥~28% content stems in sources ≈ paraphrase OK (principle, not question-tuned)
     stem_grounded = stem_hit >= max(0.28, float(token_min))
     scored: list[tuple[float, int]] = []
@@ -483,6 +517,8 @@ def sentence_is_grounded(sent: str, sources: list[str], *, token_min: float) -> 
         score = max(ov, st_ov)
         if score >= token_min * 0.7 or (digit_grounded and ov >= token_min * 0.35) or st_ov >= 0.28:
             scored.append((score, i))
+        elif digit_grounded and any(_entity_in_source(n, _norm(sb)) for n in strong_digits):
+            scored.append((max(score, 0.5), i))
     scored.sort(key=lambda t: (-t[0], t[1]))
     if not scored or not (has_4gram or digit_grounded or stem_grounded):
         return False, (scored[0][0] if scored else stem_hit), []
@@ -532,7 +568,10 @@ def polish_answer_citations(
         marked = [int(x) for x in re.findall(r"\[(\d+)\]", sent) if x.isdigit()]
         marked = [m for m in marked if 1 <= m <= max_label]
         body_only = re.sub(r"\s*\[\d+\]", "", sent).strip()
-        body_only = re.sub(r"(?i)\bссылка\.?\b", "", body_only).strip(" .;")
+        body_only = re.sub(r"(?i)\bссылка\.?\b", "", body_only).strip()
+        # Trim trailing separators but keep sentence-final .!? so later
+        # citation_support_ratio can still split (was: strip(" .;") → amalgam).
+        body_only = body_only.rstrip(" ;,")
         if not body_only or len(body_only) < 8:
             continue
         grounded, _best, support_ids = sentence_is_grounded(body_only, bodies, token_min=tok_min)
@@ -560,6 +599,8 @@ def polish_answer_citations(
         if len(marked) > max_per_sentence:
             pile_blocked += 1
         used_labels.update(chosen)
+        if body_only and body_only[-1] not in ".!?…":
+            body_only = body_only + "."
         cite = "".join(f" [{i}]" for i in chosen)
         out_sents.append(body_only + cite)
 
@@ -755,8 +796,23 @@ def validate_answer(
         }
     support = citation_support_ratio(answer, sources)
     overlap = ngram_overlap_ratio(answer, sources, n=copy_ngram)
-    # Blocking: low support after polish must refuse (no soft pass-through).
-    if min_support is not None and sources and support < float(min_support) and len(answer or "") > 40:
+    # Blocking: low support after polish must refuse — but mirror polish's
+    # grounded_ratio+cites exception. Otherwise paraphrase that already passed
+    # polish is double-refused when citation_support_ratio under-scores joined text.
+    polish_gr = float(polish_meta.get("grounded_ratio") or 0.0)
+    polish_ok_exception = (
+        polish
+        and polish_gr >= float(min_grounded_ratio or 0.5)
+        and bool(citation_labels)
+        and not polish_meta.get("refuse_reason")
+    )
+    if (
+        min_support is not None
+        and sources
+        and support < float(min_support)
+        and len(answer or "") > 40
+        and not polish_ok_exception
+    ):
         return {
             "ok": True,
             "refuse": True,
@@ -968,13 +1024,32 @@ def digit_in_text(digit: str, text: str) -> bool:
     """True if ``digit`` appears as its own number (not a substring of a longer id).
 
     «8» must not match inside «2018»; «12» must not match inside «2012».
+    A 4-digit year also matches when the text has an explicit inclusive range
+    ``YYYY—YYYY`` / ``YYYY-YYYY`` that contains the year (site-agnostic).
     """
 
     d = (digit or "").strip()
     if not d or not d.isdigit():
         return False
-    blob = _norm(text or "")
-    return bool(re.search(rf"(?<!\d){re.escape(d)}(?!\d)", blob))
+    raw = text or ""
+    blob = _norm(raw)
+    if re.search(rf"(?<!\d){re.escape(d)}(?!\d)", blob):
+        return True
+    if len(d) == 4:
+        try:
+            year = int(d)
+        except ValueError:
+            return False
+        # Match ranges on pre-norm text: _norm turns dashes into spaces.
+        for m in re.finditer(
+            r"(?<!\d)(\d{4})\s*[—–−\-]\s*(\d{4})(?!\d)",
+            raw.replace("ё", "е").replace("Ё", "Е"),
+        ):
+            a, b = int(m.group(1)), int(m.group(2))
+            lo, hi = (a, b) if a <= b else (b, a)
+            if lo <= year <= hi:
+                return True
+    return False
 
 
 def question_digit_anchors(question: str) -> list[str]:
