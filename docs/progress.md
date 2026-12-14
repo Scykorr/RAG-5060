@@ -1,4 +1,9 @@
-﻿## 2026-12-14 — normative-ru-100 baseline on part7-fix
+﻿## 2026-12-14 — 0.4.2-part8 STOP (критерии не выполнены)
+
+- Код `cdd9275`: upsert=`active_collection(db)`; Qdrant prefix filter + payload backfill; intent pins/markers; focus stem/refuse_reason; citation/gold_docs aliases. Pytest **360**. Образ `pre042p8`.
+- Eval: testkit prefix `""` как part7-fix — ok **0.488**, source **0.869**, refusal **0.889** (хуже 0.595/0.917/0.944). normative_ — ok **0.300**, source **0.675**, refusal **0.950** (цели роста/1.0 не достигнуты). SUMMARY: `artifacts/part8/SUMMARY_PART8.md`. **STOP** без дальнейших правок. Push нет.
+
+## 2026-12-14 — normative-ru-100 baseline on part7-fix
 
 - verify_qa **PASS**. Индекс на test2: prefix `normative_` (76 docs / 8044 chunks / section 100% / zeros0); testkit 117 не удаляли. Active Qdrant → `chunks_v1` (туда ушёл upsert).
 - Eval `artifacts/normative_14b/eval_p7_off/`: refusal_acc **1.0**, false_refusal **0.588**, answerable ok **0.325**, source_hit **0.700**. SUMMARY: `artifacts/normative_14b/SUMMARY_NORMATIVE_14B.md`. Отказы переносятся; answerable слабее testkit. Push нет.

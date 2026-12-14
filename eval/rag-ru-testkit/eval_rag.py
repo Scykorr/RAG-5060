@@ -89,6 +89,21 @@ def is_refusal(ans: str) -> bool:
     return bool(REFUSAL_RE.search(a))
 
 
+def reference_text(q: dict) -> str:
+    """Gold answer text — supports testkit ``reference_answer`` and pack ``expected_answer``."""
+
+    return (q.get("reference_answer") or q.get("expected_answer") or "") if q else ""
+
+
+def gold_source_files(q: dict) -> list[str]:
+    """Gold doc list — supports ``source_files`` / ``source_file`` / ``gold_docs``."""
+
+    files = q.get("source_files") or ([] if not q.get("source_file") else [q["source_file"]])
+    if not files:
+        files = list(q.get("gold_docs") or [])
+    return [f for f in files if f]
+
+
 def answer_ok(q: dict, ans: str) -> bool:
     if q["type"] in ("unanswerable", "parametric_trap"):
         return is_refusal(ans)
@@ -99,7 +114,7 @@ def answer_ok(q: dict, ans: str) -> bool:
         if q["type"] == "overview":
             return len(hits) / len(al) >= 0.6
         return len(hits) >= 1
-    return stem_recall(ans, q.get("reference_answer") or "") >= 0.5
+    return stem_recall(ans, reference_text(q)) >= 0.5
 
 
 def _name_blob(name: str) -> list[str]:
@@ -169,7 +184,7 @@ def retrieved_docs(retrieved) -> list[str]:
 
 def source_hit_at5(q: dict, retrieved) -> dict:
     docs = retrieved_docs(retrieved)[:5]
-    files = q.get("source_files") or ([] if not q.get("source_file") else [q["source_file"]])
+    files = gold_source_files(q)
     hits = []
     for f in files:
         hits.append(any(doc_names_match(f, d) for d in docs))
@@ -182,7 +197,7 @@ def source_hit_at5(q: dict, retrieved) -> dict:
 
 
 def citation_hit(q: dict, citations) -> int | str:
-    files = q.get("source_files") or ([] if not q.get("source_file") else [q["source_file"]])
+    files = gold_source_files(q)
     if not files:
         return ""
     observed: list[str] = []
