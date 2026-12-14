@@ -37,18 +37,22 @@ def peel_final_answer(answer: str) -> str:
     ).strip()
     # Lone leading digits / list markers (model prefill junk): "1\n\n\nСтолица…"
     a = re.sub(r"(?m)^\s*\d{1,3}\s*(?:[.)])?\s*\n+", "", a, count=1).strip()
-    # Short cited/factual head before an explicit «полный ответ» dump — prefer the head.
+    # Short cited/factual head before an explicit «полный ответ» dump — prefer the head
+    # only when it has a reliable anchor (year / measure / long enough). Else take full answer.
     full_ans = re.search(
         r"(?is)(?:\n\s*)?(?:полный\s+ответ|развёрнутый\s+ответ|развернутый\s+ответ|"
         r"подробный\s+ответ)\s*[:\-–]",
         a,
     )
-    if full_ans and full_ans.start() >= 8:
+    if full_ans and full_ans.start() >= 4:
         head = a[: full_ans.start()].strip()
-        # Keep brief year/date answers («1905 год [1].») and longer heads alike
-        if len(head) >= 8 and not mostly_non_russian(head):
-            if re.search(r"\d", head) or re.search(r"\[\d+\]", head) or len(head) >= 20:
-                return head
+        tail = a[full_ans.end() :].strip().strip("«»\"'")
+        tail = re.split(r"\n\s*\n", tail)[0].strip()
+        tail = re.split(r"(?is)\b(?:нужно|теперь|провер|сначала|если бы)\b", tail)[0].strip()
+        if _peel_head_has_reliable_anchor(head) and not mostly_non_russian(head):
+            return head
+        if len(tail) >= 12 and not mostly_non_russian(tail):
+            return tail
     # Prefill often yields a good first paragraph, then CoT — keep the head.
     cot_mid = re.search(
         r"(?is)(?:\n\s*)?(хорошо[,:]?\s+мне нужно|давай подумаем|сначала посмотр|"
@@ -113,6 +117,32 @@ def peel_final_answer(answer: str) -> str:
         if re.search(r"(?is)(смотрю на выдерж|давай подумаем|мне нужно ответить)", a):
             return ""
     return a
+
+
+def _peel_head_has_reliable_anchor(head: str) -> bool:
+    """True when a short pre-«Полный ответ» head is safe to keep alone."""
+
+    h = re.sub(r"\s*\[\d+\]", "", head or "").strip()
+    if not h or mostly_non_russian(h):
+        return False
+    if len(h) >= 40:
+        return True
+    # 4-digit year / long id
+    if re.search(r"\b\d{4,}\b", h):
+        return True
+    # Number of any length with a unit / measure word («74 км», «3 %», «12 лет»)
+    if re.search(
+        r"(?i)\b\d+(?:[.,]\d+)?\s*(?:"
+        r"км|м|см|мм|кг|г|т|%|процент\w*|год\w*|лет|сутк\w*|час\w*|мин\w*|"
+        r"сек\w*|чел\.?|тыс\.?|млн\.?|млрд\.?|руб\.?|usd|eur"
+        r")\b",
+        h,
+    ):
+        return True
+    # Longer prose head with a citation marker left in original
+    if len(h) >= 20 and re.search(r"\[\d+\]", head or ""):
+        return True
+    return False
 
 
 def post_filter_answer(answer: str) -> str:
@@ -453,40 +483,60 @@ def _entity_in_source(ent: str, src_blob: str) -> bool:
     return False
 
 
+def _literal_digit_in_sources(num: str, sources: list[str]) -> list[int]:
+    """1-based source indices where ``num`` appears as its own number token."""
+
+    hits: list[int] = []
+    for i, src in enumerate(sources, start=1):
+        if digit_in_text(num, _source_body(src)):
+            hits.append(i)
+    return hits
+
+
 def sentence_is_grounded(sent: str, sources: list[str], *, token_min: float) -> tuple[bool, float, list[int]]:
     """Return (grounded?, best_overlap, supporting_source_indices 1-based).
 
     RU stem overlap accepts paraphrase; numbers/proper names must match strictly.
     Exact 4-gram remains a strong positive signal but is not the only path.
-    Brief digit/year answers («1905 год») are accepted when the year is attested.
+    Brief numeric answers («1905 год», «74 км») pass when the number is literal in sources.
     """
 
     body = re.sub(r"\s*\[\d+\]", "", sent).strip()
     body = re.sub(r"(?i)\bссылка\.?\b", "", body).strip(" ;")
-    if len(body) < 4:
+    if len(body) < 2:
         return False, 0.0, []
     src_blob = _norm(" ".join(_source_body(s) for s in sources))
     nums = re.findall(r"\b(?:\d{1,3}(?:[.,]\d+)?|\d{4,}|1[5-9]\d{2}|20\d{2})\b", body)
+    # Any-length number that literally appears in sources counts as a digit anchor.
+    literal_digit_hits = [n for n in nums if _literal_digit_in_sources(n, sources)]
     strong_digit_hits = [
         n for n in nums if len(re.sub(r"\D", "", n)) >= 4 and _entity_in_source(n, src_blob)
     ]
-    # Short factual answers: year/date + optional light noun («1905 год», «9 мая 1945»)
-    if len(body) < 12:
-        if not strong_digit_hits:
-            return False, 0.0, []
+    digit_anchor_hits = list(dict.fromkeys(literal_digit_hits + strong_digit_hits))
+    # Short factual answers: number (+ optional unit/noun) attested in sources
+    if len(body) < 16 and digit_anchor_hits:
         scored_short: list[tuple[float, int]] = []
-        for i, src in enumerate(sources, start=1):
-            sb = _source_body(src)
-            if any(_entity_in_source(n, _norm(sb)) for n in strong_digit_hits):
-                scored_short.append((1.0, i))
+        seen: set[int] = set()
+        for n in digit_anchor_hits:
+            for i in _literal_digit_in_sources(n, sources):
+                if i not in seen:
+                    seen.add(i)
+                    scored_short.append((1.0, i))
+            if not scored_short:
+                for i, src in enumerate(sources, start=1):
+                    if _entity_in_source(n, _norm(_source_body(src))) and i not in seen:
+                        seen.add(i)
+                        scored_short.append((1.0, i))
         if scored_short:
             return True, 1.0, [i for _ov, i in scored_short]
+        return False, 0.0, []
+    if len(body) < 12:
         return False, 0.0, []
     for ent in _strict_entities(body):
         if not _entity_in_source(ent, src_blob):
             return False, 0.0, []
     for num in nums:
-        if not _entity_in_source(num, src_blob):
+        if not _entity_in_source(num, src_blob) and not _literal_digit_in_sources(num, sources):
             return False, 0.0, []
 
     stems = _content_stems(body)
@@ -502,7 +552,7 @@ def sentence_is_grounded(sent: str, sources: list[str], *, token_min: float) -> 
                 break
     elif len(words) >= 2:
         has_4gram = " ".join(words) in src_blob
-    strong_digits = strong_digit_hits
+    strong_digits = digit_anchor_hits
     digit_grounded = len(strong_digits) >= 1 and (
         _token_overlap(body, src_blob) >= max(0.08, token_min * 0.5) or len(body) < 40
     )
@@ -517,12 +567,88 @@ def sentence_is_grounded(sent: str, sources: list[str], *, token_min: float) -> 
         score = max(ov, st_ov)
         if score >= token_min * 0.7 or (digit_grounded and ov >= token_min * 0.35) or st_ov >= 0.28:
             scored.append((score, i))
-        elif digit_grounded and any(_entity_in_source(n, _norm(sb)) for n in strong_digits):
+        elif digit_grounded and (
+            any(digit_in_text(n, sb) for n in strong_digits)
+            or any(_entity_in_source(n, _norm(sb)) for n in strong_digits)
+        ):
             scored.append((max(score, 0.5), i))
     scored.sort(key=lambda t: (-t[0], t[1]))
     if not scored or not (has_4gram or digit_grounded or stem_grounded):
         return False, (scored[0][0] if scored else stem_hit), []
     return True, scored[0][0], [i for _ov, i in scored]
+
+
+_AGENT_NAME_QUESTION_RE = re.compile(
+    r"(?is)(?:^|\b)(?:"
+    r"кто|кем|кого|кому|"
+    r"чь[еёяюих]|чей|чья|чьё|"
+    r"как\s+зовут|как\s+звали|как\s+называ(?:ет|л|ют)\w*\s+(?:его|её|ее|их)|"
+    r"изобр[её]л\w*|открыл\w*|основал\w*|написала?\w*|сочинил\w*|"
+    r"создал\w*|придумал\w*|руководил\w*|возглавил\w*|автор\w*"
+    r")\b"
+)
+
+_NAME_STOP = {
+    "это", "также", "таким", "образом", "согласно", "документам", "источнику",
+    "выдержке", "ссылка", "ответ", "полный", "вопрос", "однако", "поэтому",
+}
+
+
+def question_asks_agent_or_name(question: str) -> bool:
+    """True when the question asks for an agent / proper name (кто, изобрёл, …)."""
+
+    q = (question or "").strip()
+    if not q:
+        return False
+    return bool(_AGENT_NAME_QUESTION_RE.search(q))
+
+
+def _answer_name_candidates(answer: str) -> list[str]:
+    """Strict name/entity tokens from the answer (Capitals, multiword, ALLCAPS)."""
+
+    body = re.sub(r"\s*\[\d+\]", "", answer or "")
+    body = re.sub(r"(?i)\bссылка\.?\b", "", body)
+    out: list[str] = []
+    seen: set[str] = set()
+    # Multi-word Capitalized spans: «Александр Белл», «Пётр Северный»
+    for m in re.finditer(
+        r"\b([A-ZА-ЯЁ][\wа-яёA-ZА-ЯЁ\-]{1,}(?:\s+[A-ZА-ЯЁ][\wа-яёA-ZА-ЯЁ\-]{1,}){0,3})\b",
+        body,
+    ):
+        tok = m.group(1).strip()
+        low = _norm(tok)
+        if low in _NAME_STOP or len(tok) < 2:
+            continue
+        if low not in seen:
+            seen.add(low)
+            out.append(tok)
+    for m in re.finditer(r"\b([А-ЯЁ]{2,})\b", body):
+        tok = m.group(1)
+        low = _norm(tok)
+        if low not in seen:
+            seen.add(low)
+            out.append(tok)
+    return out
+
+
+def answer_has_grounded_agent_entity(answer: str, sources: list[str]) -> bool:
+    """At least one strict name/entity in the answer is attested in sources."""
+
+    if not (answer or "").strip() or not sources:
+        return False
+    src_blob = _norm(" ".join(_source_body(s) for s in sources))
+    for ent in _answer_name_candidates(answer):
+        if _entity_in_source(ent, src_blob):
+            return True
+    return False
+
+
+def agent_focus_gate_ok(question: str | None, answer: str, sources: list[str]) -> bool:
+    """If question asks who/name, require a source-grounded name in the answer."""
+
+    if not question or not question_asks_agent_or_name(question):
+        return True
+    return answer_has_grounded_agent_entity(answer, sources)
 
 
 _GENERAL_KNOWLEDGE_MARK = " (из общих знаний, без источника)"
@@ -572,7 +698,9 @@ def polish_answer_citations(
         # Trim trailing separators but keep sentence-final .!? so later
         # citation_support_ratio can still split (was: strip(" .;") → amalgam).
         body_only = body_only.rstrip(" ;,")
-        if not body_only or len(body_only) < 8:
+        # Allow brief numeric answers («74 км», «1612 год»); keep 8+ for prose.
+        min_body = 4 if re.search(r"\d", body_only) else 8
+        if not body_only or len(body_only) < min_body:
             continue
         grounded, _best, support_ids = sentence_is_grounded(body_only, bodies, token_min=tok_min)
         if not grounded:
@@ -663,6 +791,11 @@ def polish_answer_citations(
         elif attr_miss:
             refuse = True
             refuse_reason = f"missing_attribute:{attr_miss[0]}"
+            polished = "не найдено в документах"
+        elif not agent_focus_gate_ok(question, polished, sources):
+            # Who/name questions must ship at least one source-grounded proper entity.
+            refuse = True
+            refuse_reason = "agent_focus_no_name"
             polished = "не найдено в документах"
 
     cites_per = []

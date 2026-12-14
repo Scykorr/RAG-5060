@@ -1,4 +1,10 @@
-﻿## 2026-12-14 — 0.4.2-part7 (answer_guard false refusals)
+﻿## 2026-12-14 — 0.4.2-part7-fix (focus-gate + short measures)
+
+- Focus-gate после polish: вопросы кто/кем/изобрёл/… требуют grounded-имя в ответе. Короткие числа любой длины + unit; peel без якоря → «Полный ответ».
+- Pytest **341**. test2 тег `pre042p7fix`; health 14B/8192/emb; 117/1635/zeros0.
+- Eval `artifacts/part7/eval_testkit_14b_p7fix_off/`: refusal_acc **0.944**, false_refusal **0.298**, answerable ok **0.595**, source_hit **0.917**. SUMMARY обновлён. Push нет.
+
+## 2026-12-14 — 0.4.2-part7 (answer_guard false refusals)
 
 - Диагностика: `artifacts/part7/GUARD_DIAG.md` — 36×`support_after=0` ≈ один баг **double-gate** (polish exception ≠ validate).
 - Фикс общий: validate mirrors polish grounded+cites; short year answers; peel «Полный ответ»; restore `.`; year-in-range `digit_in_text`. Pytest **334**.

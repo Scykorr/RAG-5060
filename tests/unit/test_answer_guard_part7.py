@@ -9,6 +9,7 @@ from apps.api.services.answer_guard import (
     digit_in_text,
     peel_final_answer,
     polish_answer_citations,
+    question_asks_agent_or_name,
     sentence_is_grounded,
     validate_answer,
 )
@@ -18,7 +19,15 @@ SRC = [
     "[1] Справочник вымышленного края\n"
     "Город Северск основан в 1612 году на реке Северной. "
     "Столицей края с 1801 года является город Северск. "
-    "В 1982—1988 годах краем руководил Пётр Северный."
+    "В 1982—1988 годах краем руководил Пётр Северный. "
+    "Длина реки Северной составляет 74 км от истока до устья."
+]
+
+SRC_INVENTOR = [
+    "[1] Хроника техники\n"
+    "В 1876 году в вымышленной стране появилась первая телефонная линия. "
+    "В 1882 году частным лицам разрешили пользоваться телефоном. "
+    "Аппарат сконструировал инженер Игорь Звонарёв в 1875 году."
 ]
 
 
@@ -124,7 +133,107 @@ def test_peel_keeps_short_head_before_full_answer():
     assert "климат" not in peeled.lower()
 
 
+def test_peel_takes_full_when_head_lacks_anchor():
+    raw = (
+        "да.\n\n"
+        "Полный ответ: Длина реки Северной составляет 74 км от истока до устья. "
+        "Это измерено по руслу."
+    )
+    peeled = peel_final_answer(raw)
+    assert "74" in peeled
+    assert "руслу" in peeled.lower() or "северной" in peeled.lower()
+
+
 def test_year_inside_explicit_range_counts():
     assert digit_in_text("1985", "в 1982—1988 годах краем руководил Пётр") is True
     assert digit_in_text("1981", "в 1982—1988 годах") is False
     assert digit_in_text("8", "в 2018 году") is False
+
+
+def test_short_measure_number_passes():
+    ans = "74 км [1]."
+    ok, _, ids = sentence_is_grounded("74 км", SRC, token_min=0.15)
+    assert ok is True and ids
+    gate = validate_answer(
+        ans,
+        prompt="q",
+        sources=SRC,
+        min_support=0.2,
+        min_grounded_ratio=0.4,
+        question="Какова длина реки Северной?",
+    )
+    assert not gate.get("refuse"), gate
+    assert "74" in (gate.get("answer") or "")
+
+
+def test_number_absent_from_context_refused():
+    ans = "Длина реки составляет 99 км. [1]"
+    gate = validate_answer(
+        ans, prompt="q", sources=SRC, min_support=0.2, min_grounded_ratio=0.4
+    )
+    assert gate.get("refuse") is True
+
+
+def test_focus_gate_who_without_name_refused():
+    ans = (
+        "В 1876 году появилась первая телефонная линия. "
+        "В 1882 году частным лицам разрешили пользоваться телефоном. [1]"
+    )
+    assert question_asks_agent_or_name("Кто изобрёл телефон в вымышленной стране?")
+    gate = validate_answer(
+        ans,
+        prompt="q",
+        sources=SRC_INVENTOR,
+        min_support=0.2,
+        min_grounded_ratio=0.4,
+        question="Кто изобрёл телефон в вымышленной стране?",
+    )
+    assert gate.get("refuse") is True
+    assert (gate.get("polish") or {}).get("refuse_reason") == "agent_focus_no_name" or gate.get(
+        "refuse"
+    )
+
+
+def test_focus_gate_who_with_grounded_name_passes():
+    ans = "Телефонный аппарат сконструировал инженер Игорь Звонарёв в 1875 году. [1]"
+    gate = validate_answer(
+        ans,
+        prompt="q",
+        sources=SRC_INVENTOR,
+        min_support=0.2,
+        min_grounded_ratio=0.4,
+        question="Кто изобрёл телефон в вымышленной стране?",
+    )
+    assert not gate.get("refuse"), gate
+    assert "Звонарёв" in (gate.get("answer") or "") or "Звонарев" in _norm_ans(gate.get("answer"))
+
+
+def _norm_ans(s: str | None) -> str:
+    return (s or "").replace("ё", "е").replace("Ё", "Е")
+
+
+def test_focus_gate_who_with_ungrounded_name_refused():
+    ans = "Телефон изобрёл Александр Белл в 1876 году. [1]"
+    gate = validate_answer(
+        ans,
+        prompt="q",
+        sources=SRC_INVENTOR,
+        min_support=0.2,
+        min_grounded_ratio=0.4,
+        question="Кто изобрёл телефон в вымышленной стране?",
+    )
+    assert gate.get("refuse") is True
+
+
+def test_focus_gate_skips_non_agent_question():
+    assert not question_asks_agent_or_name("В каком году основан Северск?")
+    ans = "Северск основан в 1612 году. [1]"
+    gate = validate_answer(
+        ans,
+        prompt="q",
+        sources=SRC,
+        min_support=0.2,
+        min_grounded_ratio=0.4,
+        question="В каком году основан Северск?",
+    )
+    assert not gate.get("refuse"), gate
