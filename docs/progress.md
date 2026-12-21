@@ -1,4 +1,9 @@
-﻿## 2026-12-14 — 0.4.2-part8 STOP (критерии не выполнены)
+﻿## 2026-03-21 — 0.4.2-part9 (false-refusal / answer_guard)
+
+- Диагностика p8@mixed FR: grounded_ratio после peel, short copies/continuation, spaced claim-numbers (parametric leak). Правки только в `answer_guard.py` (без ID/корпус-хардкода). Pytest **368**.
+- test2: образ `pre042p9` (откат `pre042p8` сохранён); health 30B/4096/`chunks_v1`. Eval `artifacts/part9/eval_*_p9_mixed_off/`: testkit ok **0.310→0.381**, FR **0.679→0.440**, refusal 0.944→0.889; normative ok **0.212→0.312**, FR **0.713→0.512**, refusal 1.0→0.9. Отчёт `artifacts/part9/PART9_REPORT.md`. Push нет.
+
+## 2026-12-14 — 0.4.2-part8 STOP (критерии не выполнены)
 
 - Код `cdd9275`: upsert=`active_collection(db)`; Qdrant prefix filter + payload backfill; intent pins/markers; focus stem/refuse_reason; citation/gold_docs aliases. Pytest **360**. Образ `pre042p8`.
 - Eval: testkit prefix `""` как part7-fix — ok **0.488**, source **0.869**, refusal **0.889** (хуже 0.595/0.917/0.944). normative_ — ok **0.300**, source **0.675**, refusal **0.950** (цели роста/1.0 не достигнуты). SUMMARY: `artifacts/part8/SUMMARY_PART8.md`. **STOP** без дальнейших правок. Push нет.

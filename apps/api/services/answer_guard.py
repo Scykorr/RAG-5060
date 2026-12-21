@@ -298,8 +298,11 @@ def continues_source(answer: str, sources: list[str]) -> bool:
     if starts_like_fragment(a):
         return True
     # Opening overlaps the tail of a source excerpt
-    head = _norm(a)[:80]
+    head = _norm(re.sub(r"\s*\[\d+\]", "", a))[:80]
     if len(head) < 25:
+        return False
+    # Short self-contained factual spans quoted from a source are answers, not mid-paragraph continuations.
+    if _is_short_factual_span(head) and len(head) <= 96:
         return False
     for src in sources[:4]:
         body = _norm(re.sub(r"^\[\d+\].*?\n", "", src, count=1))
@@ -315,19 +318,40 @@ def continues_source(answer: str, sources: list[str]) -> bool:
     return False
 
 
+def _is_short_factual_span(text: str) -> bool:
+    """Brief extractive answers (date / measure / name) — not a prompt dump."""
+
+    t = (text or "").strip()
+    if not t or len(t) > 96:
+        return False
+    if re.search(r"\d", t):
+        return True
+    # Capitalized / proper-name heavy short span (RU/EN)
+    caps = re.findall(r"\b[A-ZА-ЯЁ][\wа-яёA-ZА-ЯЁ\-]{2,}\b", t)
+    return len(caps) >= 1 and len(t.split()) <= 12
+
+
 def copies_prompt_or_sources(answer: str, prompt: str, sources: list[str], *, ngram: int = 8, ratio: float = 0.35) -> bool:
     an = _norm(re.sub(r"\s*\[\d+\]", "", answer or ""))
     if not an or len(an) < 20:
         return False
     if "вопрос:" in an and "источники:" in an:
         return True
-    if ngram_overlap_ratio(an, sources, n=min(ngram, 6)) >= ratio:
+    # Short fact copied from a source (date/name/measure) is grounded extractive,
+    # not a prompt/source dump — do not refuse solely for containment.
+    short_fact = _is_short_factual_span(an)
+    if not short_fact and ngram_overlap_ratio(an, sources, n=min(ngram, 6)) >= ratio:
         return True
     for src in sources[:3]:
         # Strip leading [n] cite whether or not a newline follows (UI sources are often one line).
-        body = _norm(re.sub(r"^\[\d+\]\s*", "", src, count=1)).rstrip(" .")
-        body = body[:180]
-        if len(body) >= 40 and (body in an or an.rstrip(" .") in body or an.rstrip(" .") == body):
+        body_full = _norm(re.sub(r"^\[\d+\]\s*", "", src, count=1)).rstrip(" .")
+        body_head = body_full[:180]
+        an_bare = an.rstrip(" .")
+        if len(body_full) >= 40 and (
+            body_head in an or an_bare in body_full or an_bare == body_full
+        ):
+            if short_fact and (an_bare in body_full or an_bare == body_full):
+                continue
             return True
     for line in (prompt or "").splitlines():
         ln = _norm(line)
@@ -504,8 +528,19 @@ def _entity_in_source(ent: str, src_blob: str) -> bool:
     if e in src_blob:
         return True
     digits = re.sub(r"\D", "", e)
-    if digits and len(digits) >= 2 and digits in re.sub(r"\D", "", src_blob):
-        return True
+    # Pure / mostly-numeric tokens: whole-number match only (no digit-soup substring).
+    # «299» must not pass because «12995» appears somewhere in the blob.
+    if digits and len(digits) >= 2 and not re.search(r"[a-zа-яё]", e):
+        if digit_in_text(digits, src_blob):
+            return True
+        # Spaced thousands («49 990», «299 792») — compare compact digit runs.
+        if len(digits) >= 4:
+            src_compact = re.sub(r"\D", "", src_blob)
+            if re.search(rf"(?<!\d){re.escape(digits)}(?!\d)", src_compact):
+                return True
+            if digit_in_text(digits, re.sub(r"\s+", "", src_blob)):
+                return True
+        return False
     # Multi-word / initialed names: match on surname-like tokens (stemmed).
     parts = [p for p in re.findall(r"[a-zа-яё]{2,}", e, flags=re.UNICODE) if p]
     # Drop single-letter initials noise already removed by {2,}; keep longer stems.
@@ -540,6 +575,59 @@ def _literal_digit_in_sources(num: str, sources: list[str]) -> list[int]:
         if digit_in_text(num, _source_body(src)):
             hits.append(i)
     return hits
+
+
+_CLAIM_NUMBER_RE = re.compile(
+    r"(?<!\d)"
+    r"("
+    r"\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?"  # 299 792,458 / 49 990
+    r"|\d{4,}(?:[.,]\d+)?"  # 1671 / 215000 / 1935
+    r"|\d{3}(?:[.,]\d+)"  # 2.54-style measures with decimals (3+ int digits)
+    r")"
+    r"(?!\d)"
+)
+
+
+def extract_claim_numbers(text: str) -> list[str]:
+    """Distinctive numbers from an answer, including spaced thousands.
+
+    Returns compact digit strings (fractional part dropped) for grounding checks.
+    Short 1–2 digit codes are ignored here — they are too ambiguous alone.
+    """
+
+    out: list[str] = []
+    seen: set[str] = set()
+    for m in _CLAIM_NUMBER_RE.finditer(text or ""):
+        raw = m.group(1)
+        if "," in raw or "." in raw:
+            head, frac_part = re.split(r"[.,]", raw, maxsplit=1)
+            compact = re.sub(r"\D", "", head)
+            frac = re.sub(r"\D", "", frac_part)
+            # Long significands (e.g. 299792458) keep fractional digits.
+            if len(compact) + len(frac) >= 6:
+                compact = compact + frac
+        else:
+            compact = re.sub(r"\D", "", raw)
+        if len(compact) < 3:
+            continue
+        if compact not in seen:
+            seen.add(compact)
+            out.append(compact)
+    return out
+
+
+def claim_number_in_sources(num: str, sources: list[str]) -> bool:
+    """True when compact claim digits appear as a whole number in some source."""
+
+    if not num or not sources:
+        return False
+    for src in sources:
+        body = _source_body(src)
+        if _entity_in_source(num, _norm(body)):
+            return True
+        if digit_in_text(num, body):
+            return True
+    return False
 
 
 def sentence_is_grounded(sent: str, sources: list[str], *, token_min: float) -> tuple[bool, float, list[int]]:
@@ -579,6 +667,24 @@ def sentence_is_grounded(sent: str, sources: list[str], *, token_min: float) -> 
         if scored_short:
             return True, 1.0, [i for _ov, i in scored_short]
         return False, 0.0, []
+    # Ultra-short name answers («Рейкьявик», «Игорь Звонарёв») without digits.
+    # Do not use this path for multi-entity claim sentences (one grounded name
+    # must not green-light an ungrounded title/claim beside it).
+    if len(body) < 40 and not nums and len(body.split()) <= 4:
+        name_hits: list[int] = []
+        candidates = _answer_name_candidates(body) or _strict_entities(body)
+        if candidates and all(
+            _entity_in_source(ent, src_blob) or _name_entity_in_source(ent, src_blob)
+            for ent in candidates
+        ):
+            for ent in candidates:
+                for i, src in enumerate(sources, start=1):
+                    sb = _norm(_source_body(src))
+                    if _name_entity_in_source(ent, sb) or _entity_in_source(ent, sb):
+                        if i not in name_hits:
+                            name_hits.append(i)
+        if name_hits:
+            return True, 1.0, name_hits
     if len(body) < 12:
         return False, 0.0, []
     for ent in _strict_entities(body):
@@ -835,11 +941,23 @@ def polish_answer_citations(
     support = citation_support_ratio(polished, sources) if sources and polished else 0.0
     # Load-bearing numbers in the raw answer that never appear in sources → hard refuse
     # (partial keep of other sentences would still ship a hallucinated date/amount).
-    src_blob_nums = _norm(" ".join(_source_body(s) for s in sources))
-    raw_nums = re.findall(r"\b\d{3,}\b", cleaned)
-    halluc_nums = [n for n in raw_nums if not _entity_in_source(n, src_blob_nums)]
+    # Use claim extractor so «299 792,458» is one claim, not three weak 3-digit tokens.
+    claim_nums = extract_claim_numbers(cleaned)
+    halluc_nums = [n for n in claim_nums if not claim_number_in_sources(n, sources)]
     refuse = False
     refuse_reason = None
+    # Surviving polished text is already ungrounded-peeled; a low ratio only means
+    # the model added fluff that we dropped — keep the grounded remainder when it
+    # still has cites (or a short digit/name fact).
+    peeled_ok = bool(
+        polished
+        and grounded_only > 0
+        and (
+            used_labels
+            or bool(extract_claim_numbers(polished))
+            or answer_has_grounded_agent_entity(polished, sources)
+        )
+    )
     if not polished:
         refuse = True
         refuse_reason = "no_grounded_sentences"
@@ -850,7 +968,11 @@ def polish_answer_citations(
         polished = "не найдено в документах"
     elif allow_general_knowledge and (grounded_only > 0 or general_marked > 0):
         refuse = False
-    elif min_grounded_ratio is not None and grounded_ratio < float(min_grounded_ratio):
+    elif (
+        min_grounded_ratio is not None
+        and grounded_ratio < float(min_grounded_ratio)
+        and not peeled_ok
+    ):
         refuse = True
         refuse_reason = f"grounded_ratio:{grounded_ratio:.2f}"
         polished = "не найдено в документах"
@@ -860,7 +982,10 @@ def polish_answer_citations(
         # Paraphrased literary answers often keep grounded sentences + cites while
         # citation_support_ratio under-scores; do not refuse solely on support_after
         # when grounded_ratio already cleared the bar and at least one cite remains.
-        and not (grounded_ratio >= float(min_grounded_ratio or 0.5) and used_labels)
+        and not (
+            (grounded_ratio >= float(min_grounded_ratio or 0.5) or peeled_ok)
+            and used_labels
+        )
     ):
         refuse = True
         refuse_reason = f"support_after:{support:.2f}"
@@ -1031,11 +1156,17 @@ def validate_answer(
     # grounded_ratio+cites exception. Otherwise paraphrase that already passed
     # polish is double-refused when citation_support_ratio under-scores joined text.
     polish_gr = float(polish_meta.get("grounded_ratio") or 0.0)
+    polish_peeled_ok = int(polish_meta.get("dropped_ungrounded") or 0) > 0 and bool(
+        citation_labels
+    )
     polish_ok_exception = (
         polish
-        and polish_gr >= float(min_grounded_ratio or 0.5)
         and bool(citation_labels)
         and not polish_meta.get("refuse_reason")
+        and (
+            polish_gr >= float(min_grounded_ratio or 0.5)
+            or polish_peeled_ok
+        )
     )
     if (
         min_support is not None
