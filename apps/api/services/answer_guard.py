@@ -1472,7 +1472,14 @@ _ATTR_ASK_RE = re.compile(
     r"(?P<weight>каков\w*\s+вес|какая\s+масса|скольк\w*\s+весит|\bвес\b\s+"
     r"(?:устройств|прибор|издели))|"
     r"(?P<relative>как\s+звали\s+жен|имя\s+жен[ыи]|как\s+звали\s+муж|"
-    r"как\s+звали\s+(?:отц|мат|сын|доч|брат|сестр)|супруг[аи]?)",
+    r"как\s+звали\s+(?:отц|мат|сын|доч|брат|сестр)|супруг[аи]?)|"
+    # Temperature scale pin: Celsius prose must not answer a Fahrenheit ask.
+    r"(?P<temp_scale>по\s+шкал\w*\s+фаренгейт|по\s+фаренгейт|шкал\w*\s+фаренгейт|"
+    r"по\s+шкал\w*\s+цельси|по\s+цельси|шкал\w*\s+цельси|"
+    r"по\s+шкал\w*\s+кельвин|по\s+кельвин)|"
+    # Count/quantity asks need an explicit number in evidence (not a bare topic match).
+    r"(?P<count>скольк\w*\s+видов|скольк\w*\s+(?:птиц|животн|растен|остров|озёр|озер|"
+    r"реки|рек|город|стран|человек|жителен|сотрудник|глав))",
     re.I,
 )
 
@@ -1494,6 +1501,9 @@ _ATTR_EVIDENCE_STEMS: dict[str, tuple[str, ...]] = {
     "depth": ("глубин",),
     "weight": ("вес", "масс", "килограмм", "грамм", "кг"),
     "relative": ("жен", "муж", "супруг", "супруга", "отец", "мать", "сын", "дочь", "брат", "сестр"),
+    "temp_scale": ("фаренгейт", "цельси", "кельвин", "°f", "°c", "°k"),
+    # Count: numeric token required separately in attribute_evidence_missing.
+    "count": ("вид", "количеств", "число", "всего"),
 }
 
 
@@ -1529,6 +1539,24 @@ def attribute_evidence_missing(question: str, blob: str) -> list[str]:
                     continue
                 ok = True
                 break
+        # Count / quantity asks: lexical cue alone is not enough — need a number.
+        if cue == "count" and ok and not re.search(r"(?<!\d)\d{1,4}(?!\d)", bn):
+            ok = False
+        # Temperature scale: require the *asked* scale token, not a sibling unit.
+        if cue == "temp_scale" and ok:
+            qn = _norm(question or "")
+            want = None
+            for scale in ("фаренгейт", "цельси", "кельвин"):
+                if scale in qn:
+                    want = scale
+                    break
+            if want and want not in bn and not any(
+                bs.startswith(want[:4]) for bs in blob_stems if len(bs) >= 4
+            ):
+                # °F / °C / °K aliases
+                alias = {"фаренгейт": "°f", "цельси": "°c", "кельвин": "°k"}.get(want)
+                if not (alias and alias in bn.replace(" ", "")):
+                    ok = False
         if not ok:
             missing.append(cue)
     return missing
@@ -1661,6 +1689,7 @@ def excerpt_relevant_to_question(
             "mode": "empty",
         }
     digit_missing = [d for d in digits if not digit_in_text(d, excerpt or "")]
+    attr_missing = attribute_evidence_missing(question, excerpt or "")
     hits, missing = _stem_hits_in_text(keys or anchors, excerpt)
     cover = len(hits) / max(1, len(keys or anchors)) if (keys or anchors) else 1.0
     need_hits = min(hits_thr, len(keys or anchors)) if (keys or anchors) else 0
@@ -1674,10 +1703,13 @@ def excerpt_relevant_to_question(
         need_anch = max(1, (len(anchors) + 1) // 2)
         # Anchors alone are not enough when the question names a year/code that the
         # excerpt does not carry (parametric traps with a shared proper-name stem).
-        ok = len(a_hits) >= need_anch and not digit_missing
+        # Attribute families (price/relative/scale/count) must also appear in the excerpt —
+        # a brand/name hit must not green-light an unanswered property.
+        ok = len(a_hits) >= need_anch and not digit_missing and not attr_missing
         # Cyrillic entity/title alone is not enough if asked attribute stems are
         # absent (e.g. «глубина Байкала» vs elevation-only prose). Latin product
-        # anchors / satisfied digit codes already pin the claim.
+        # anchors / satisfied digit codes already pin the claim — but only when
+        # attribute families from the question are also attested in the excerpt.
         non_anchor = [k for k in (keys or []) if k not in set(anchors)]
         na_hits: list[str] = []
         has_latin_anchor = any(re.search(r"[a-z]", a or "") for a in anchors)
@@ -1693,7 +1725,7 @@ def excerpt_relevant_to_question(
             "cover": cover,
             "hits": len(hits),
             "hit_stems": hits,
-            "missing": missing + digit_missing,
+            "missing": missing + digit_missing + [f"attr:{a}" for a in attr_missing],
             "keys": keys,
             "anchors": anchors,
             "anchor_hits": a_hits,
@@ -1701,21 +1733,28 @@ def excerpt_relevant_to_question(
             "non_anchor_hits": na_hits,
             "digits": digits,
             "digit_missing": digit_missing,
+            "attr_missing": attr_missing,
             "min_stem_cover": cover_thr,
             "min_stem_hits": need_anch,
             "mode": mode,
         }
-    ok = cover >= cover_thr and len(hits) >= need_hits and not digit_missing
+    ok = (
+        cover >= cover_thr
+        and len(hits) >= need_hits
+        and not digit_missing
+        and not attr_missing
+    )
     return {
         "ok": ok,
         "cover": cover,
         "hits": len(hits),
         "hit_stems": hits,
-        "missing": missing + digit_missing,
+        "missing": missing + digit_missing + [f"attr:{a}" for a in attr_missing],
         "keys": keys,
         "anchors": anchors,
         "digits": digits,
         "digit_missing": digit_missing,
+        "attr_missing": attr_missing,
         "min_stem_cover": cover_thr,
         "min_stem_hits": need_hits,
         "mode": mode,

@@ -1475,6 +1475,10 @@ def chat(
                 "retrieval": retrieval_trace,
                 "answer_mode": answer_mode,
                 "evidence": None,
+                "retrieval_rounds": 1,
+                "original_query": (body.question or "").strip(),
+                "rewritten_query": None,
+                "retry_trigger_reason": None,
             }
 
             # Unified evidence gate (strict): insufficient → not_found, never extractive, no LLM.
@@ -1778,6 +1782,129 @@ def chat(
                     mode = "general"
                 prompt = _prompt_for_mode(mode, body.question, numbered, candidates=None)
                 answer = _gen_checked(prompt)
+
+            # 0.4.2-part10: one optional agentic retrieval round (hard cap = 1).
+            # Short path: successful llm/catalog/honest_extractive → no second search.
+            # Retry only on evidence_gate / not_found_unspecified / no_grounded_sentences.
+            from apps.api.services.agentic_retrieve import should_run_agentic_round
+
+            _run_agentic, _trigger = should_run_agentic_round(
+                generation_path=quality_meta.get("generation_path"),
+                refuse_reason=quality_meta.get("refuse_reason"),
+                answer=answer,
+                retrieval_rounds=int(quality_meta.get("retrieval_rounds") or 1),
+            )
+            if _run_agentic and _trigger:
+                from apps.api.services.query_rewrite import reformulate_for_retrieval
+
+                _miss = []
+                if isinstance(quality_meta.get("evidence"), dict):
+                    _miss = list(quality_meta["evidence"].get("missing") or [])
+                _ref = reformulate_for_retrieval(body.question, missing_stems=_miss)
+                _rw = str(_ref.get("rewritten") or "").strip() or body.question
+                quality_meta["rewritten_query"] = _rw
+                quality_meta["retry_trigger_reason"] = _trigger
+                quality_meta["retrieval_rounds"] = 2
+                retrieval_trace["agentic"] = {
+                    "trigger": _trigger,
+                    "original_query": body.question,
+                    "rewritten_query": _rw,
+                    "method": _ref.get("method"),
+                }
+                try:
+                    round2 = _run_retrieve(_rw, require_terms=False)
+                except Exception as _exc:  # noqa: BLE001
+                    round2 = []
+                    retrieval_trace["agentic"]["retrieve_error"] = str(_exc)[:160]
+                if round2:
+                    try:
+                        from apps.api.services.chunk_expand import expand_with_neighbors
+
+                        round2 = expand_with_neighbors(db, round2, budget_chars=6000, window=1)
+                    except Exception:  # noqa: BLE001
+                        pass
+                    merged = _merge_chunks([list(chunks or []), list(round2)], cap=max(limit * 2, 8))
+                    new_ids = {c.id for c in round2}
+                    old_ids = {c.id for c in (chunks or [])}
+                    retrieval_trace["agentic"]["new_chunks"] = len(new_ids - old_ids)
+                    if new_ids - old_ids:
+                        chunks = merged
+                        ver_ids2 = {c.version_id for c in chunks} | set(name_by_ver.keys())
+                        name_by_ver = {
+                            v.id: v.original_name
+                            for v in db.query(DocumentVersion).filter(DocumentVersion.id.in_(ver_ids2)).all()
+                        }
+                        numbered2, packed2 = pack_sources_for_budget(
+                            chunks,
+                            budget_tokens=budget,
+                            chars_per_token=cpt,
+                            filenames=name_by_ver,
+                            return_chunks=True,
+                        )
+                        _ev2 = evidence_sufficient(
+                            body.question,
+                            numbered2,
+                            chunks=packed2,
+                            min_key_cover=0.4,
+                        )
+                        quality_meta["evidence"] = {
+                            "ok": _ev2.get("ok"),
+                            "cover": _ev2.get("cover"),
+                            "missing": (_ev2.get("missing") or [])[:12],
+                            "round": 2,
+                        }
+                        retrieval_trace["agentic"]["evidence_ok"] = bool(_ev2.get("ok"))
+                        if bool(_ev2.get("ok")) or _allow_gk:
+                            numbered = numbered2
+                            packed_chunks = packed2
+                            evidence_ok = True
+                            citations = []
+                            for i, ch in enumerate(packed_chunks, start=1):
+                                pref = None
+                                if isinstance(ch.metadata_json, dict):
+                                    pref = ch.metadata_json.get("preferred_author_key")
+                                label = source_label_from_filename(
+                                    name_by_ver.get(ch.version_id, ""), preferred_author=pref
+                                )
+                                citations.append(
+                                    {
+                                        "document_id": str(ch.document_id),
+                                        "version_id": str(ch.version_id),
+                                        "chunk_id": str(ch.id),
+                                        "page": ch.page_start,
+                                        "section": label or None,
+                                        "label": i,
+                                    }
+                                )
+                            mode2 = "extractive" if effective_mode == "extractive" else cfg["mode"]
+                            if mode2 not in {"extractive", "cloze", "general"}:
+                                mode2 = "general"
+                            if effective_mode in {"author_overview", "summarize"}:
+                                prompt2 = qi.prompt_for_intent(intent, body.question, numbered)
+                            else:
+                                prompt2 = _prompt_for_mode(
+                                    mode2, body.question, numbered, candidates=None
+                                )
+                            answer = _gen_checked(prompt2, sources=numbered, question=body.question)
+                            if "не найдено" in (answer or "").lower():
+                                quality_meta["generation_path"] = "not_found"
+                                if not quality_meta.get("refuse_reason"):
+                                    quality_meta["refuse_reason"] = _trigger
+                            retrieval_trace["agentic"]["rescued"] = "не найдено" not in (
+                                answer or ""
+                            ).lower()
+                        else:
+                            answer = "не найдено в документах"
+                            quality_meta["generation_path"] = "not_found"
+                            quality_meta["refuse_reason"] = "evidence_gate"
+                            retrieval_trace["agentic"]["rescued"] = False
+                    else:
+                        retrieval_trace["agentic"]["new_chunks"] = 0
+                        retrieval_trace["agentic"]["rescued"] = False
+                else:
+                    retrieval_trace["agentic"]["new_chunks"] = 0
+                    retrieval_trace["agentic"]["rescued"] = False
+                quality_meta["retrieval"] = retrieval_trace
 
             # Q9: lexical self-check → second retrieval round or honest insufficient.
             try:

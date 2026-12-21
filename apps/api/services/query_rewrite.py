@@ -126,6 +126,77 @@ def _llm_rewrite(
         return None
 
 
+_FLUFF_RE = re.compile(
+    r"(?i)\b("
+    r"пожалуйста|скажи|расскажи|подскажи|кратко|пожалуйста|"
+    r"можешь|можете|хочу\s+знать|интересно|"
+    r"according\s+to|please|tell\s+me"
+    r")\b"
+)
+_WH_MAP = (
+    (re.compile(r"(?i)\bкто\b"), "имя"),
+    (re.compile(r"(?i)\bкем\b"), "имя роль"),
+    (re.compile(r"(?i)\bкогда\b"), "дата год"),
+    (re.compile(r"(?i)\bгде\b"), "место"),
+    (re.compile(r"(?i)\bскольк\w*\b"), "число количество"),
+    (re.compile(r"(?i)\bкакова?\b|\bкакой\b|\bкакая\b|\bкакие\b"), ""),
+)
+
+
+def _norm_q(s: str) -> str:
+    t = re.sub(r"\s+", " ", (s or "").strip().lower().replace("ё", "е"))
+    return t.strip(" ?!.")
+
+
+def reformulate_for_retrieval(
+    question: str,
+    *,
+    missing_stems: list[str] | None = None,
+) -> dict[str, Any]:
+    """Heuristic search-query rewrite for a second retrieval round (no extra LLM).
+
+    Strips conversational fluff, keeps entities/digits/attribute words, and if the
+    cleaned form equals the original — builds an alternate lexico-semantic query
+    (wh-word → attribute cue + missing stems) so the second search can diversify.
+    """
+
+    raw = (question or "").strip()
+    cleaned = _FLUFF_RE.sub(" ", raw)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" ?!.") or raw
+    alt = cleaned
+    for pat, repl in _WH_MAP:
+        alt = pat.sub(repl, alt)
+    alt = re.sub(r"\s+", " ", alt).strip(" ?!.")
+    miss = [m for m in (missing_stems or []) if m and len(m) >= 3]
+    if miss:
+        # Prefer missing content stems as explicit search terms (expand recall).
+        extra = " ".join(dict.fromkeys(miss[:6]))
+        if extra and extra.lower() not in alt.lower():
+            alt = f"{alt} {extra}".strip()
+    # If cleaning did nothing useful, force alternate phrasing.
+    if _norm_q(alt) == _norm_q(raw) or _norm_q(alt) == _norm_q(cleaned):
+        # Entity-first alternate: quoted/capitalized spans + digits + miss stems.
+        ents = re.findall(
+            r"[A-Za-z][A-Za-z0-9\-]{2,}|[А-ЯЁ][а-яё]{3,}|\d{3,}",
+            raw,
+        )
+        core = " ".join(dict.fromkeys(ents))
+        if miss:
+            core = f"{core} {' '.join(dict.fromkeys(miss[:5]))}".strip()
+        if core and _norm_q(core) != _norm_q(raw):
+            alt = core
+        elif not alt.endswith(" факты"):
+            alt = f"{cleaned} ключевые факты".strip()
+    if _norm_q(alt) == _norm_q(raw):
+        alt = f"{cleaned} уточнение поиск".strip()
+    return {
+        "rewritten": alt[:500],
+        "original": raw,
+        "method": "retrieval_reformulate",
+        "changed": _norm_q(alt) != _norm_q(raw),
+    }
+
+
 def rewrite_and_decompose(
     question: str,
     *,
