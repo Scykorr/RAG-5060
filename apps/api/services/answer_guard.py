@@ -73,6 +73,8 @@ def peel_final_answer(answer: str) -> str:
     ).strip()
     # Lone leading digits / list markers (model prefill junk): "1\n\n\nСтолица…"
     a = re.sub(r"(?m)^\s*\d{1,3}\s*(?:[.)])?\s*\n+", "", a, count=1).strip()
+    a = _strip_prompt_echo_keep_answer(a)
+    a = _drop_outline_meta_sentences(a)
     a = strip_trailing_not_found(a)
     # Short cited/factual head before an explicit «полный ответ» dump — prefer the head
     # only when it has a reliable anchor (year / measure / long enough). Else take full answer.
@@ -154,6 +156,91 @@ def peel_final_answer(answer: str) -> str:
         if re.search(r"(?is)(смотрю на выдерж|давай подумаем|мне нужно ответить)", a):
             return ""
     return a
+
+
+def _echo_head_is_junk(head: str) -> bool:
+    """True when the pre-echo span is only a list marker / cites / empty."""
+
+    bare = re.sub(r"\s*\[\d+\]", "", head or "")
+    bare = re.sub(r"(?m)^\s*\d{1,3}\s*(?:[.)])?\s*$", "", bare)
+    bare = re.sub(r"\s+", " ", bare).strip(" .;:-")
+    if not bare:
+        return True
+    if re.fullmatch(r"\d{1,3}", bare):
+        return True
+    return not re.search(r"[A-Za-zА-Яа-яЁё]", bare)
+
+
+def _strip_prompt_echo_keep_answer(answer: str) -> str:
+    """If the model echoed the prompt, keep a usable pre-echo head.
+
+    The assistant tail after an echoed turn is untrusted: the echoed «Вопрос»
+    may have drifted, and a hallucinated head must not be replaced by later fluff.
+    A factual tail is kept only when the pre-echo head is junk (lone digit / cites).
+    """
+
+    a = (answer or "").strip()
+    if not a:
+        return a
+    echo = re.search(
+        r"(?is)(?:^|\s)(?:user\s*:|вопрос\s*:)",
+        a,
+    )
+    instr = re.search(r"(?is)ответь своими словами|укажи номер выдержки|не копируй", a)
+    if echo and instr:
+        head = a[: echo.start()].strip()
+        if not _echo_head_is_junk(head):
+            return head
+        m = re.search(r"(?is)(?:^|\n)\s*assistant\s*:?\s*(.*)$", a)
+        if m:
+            tail = (m.group(1) or "").strip()
+            if len(tail) >= 8 and re.search(r"[А-Яа-яЁё]", tail):
+                return tail
+        return head
+    m = re.search(r"(?is)(?:^|\n)\s*assistant\s*:?\s*(.*)$", a)
+    if m:
+        tail = (m.group(1) or "").strip()
+        head = a[: m.start()].strip()
+        if _echo_head_is_junk(head) and len(tail) >= 8 and re.search(r"[А-Яа-яЁё]", tail):
+            return tail
+    return a
+
+
+def _drop_outline_meta_sentences(answer: str) -> str:
+    """Drop LLM outline tails like «Сравнение: не найдено» / «Список: …»."""
+
+    a = (answer or "").strip()
+    if not a:
+        return a
+    parts = split_sentences(a)
+    if len(parts) <= 1:
+        return a
+    kept = [
+        p
+        for p in parts
+        if not re.match(r"(?is)^(сравнение|список|итог|примечание)\s*:", p.strip())
+    ]
+    if kept and len(kept) < len(parts):
+        return " ".join(kept).strip()
+    return a
+
+
+def is_degenerate_generation(answer: str) -> bool:
+    """True when the model produced no usable factual answer (digit/cite/prompt echo)."""
+
+    a = post_filter_answer(answer or "")
+    bare = re.sub(r"\s*\[\d+\]", "", a)
+    bare = re.sub(r"\s+", " ", bare).strip(" .;:-")
+    if not bare:
+        return True
+    if re.fullmatch(r"\d{1,3}", bare):
+        return True
+    if not re.search(r"[A-Za-zА-Яа-яЁё]", bare):
+        return True
+    # Instruction echo leftover with no independent claim.
+    if re.search(r"(?is)ответь своими словами|укажи номер выдержки", bare) and len(bare) < 220:
+        return True
+    return False
 
 
 def _peel_head_has_reliable_anchor(head: str) -> bool:
@@ -390,7 +477,18 @@ def mostly_non_russian(answer: str) -> bool:
 
 def split_sentences(text: str) -> list[str]:
     parts = re.split(r"(?<=[.!?…])\s+", (text or "").strip())
-    return [p.strip() for p in parts if p and p.strip()]
+    raw = [p.strip() for p in parts if p and p.strip()]
+    # «1. Факт…» must stay one sentence: a lone «1.» is not a grounded claim.
+    merged: list[str] = []
+    i = 0
+    while i < len(raw):
+        if re.fullmatch(r"\d{1,2}[.)]", raw[i]) and i + 1 < len(raw):
+            merged.append(f"{raw[i]} {raw[i + 1]}")
+            i += 2
+            continue
+        merged.append(raw[i])
+        i += 1
+    return merged
 
 
 def _token_set(s: str) -> set[str]:
@@ -435,9 +533,14 @@ def dedupe_near_duplicate_sentences(
 
 
 def _source_body(src: str) -> str:
-    # Numbered pack lines are "[k] label\\nbody" or "[k] body" on one line.
+    """Body used for grounding/evidence: keep the title/label line, drop only [n].
+
+    Packed excerpts are ``[k] label\\nbody``. The label often carries the work title
+    or statute number that article text omits; stripping the whole first line
+    made evidence_gate miss those identifiers.
+    """
+
     s = src or ""
-    s = re.sub(r"^\[\d+\][^\n]*\n", "", s, count=1)
     s = re.sub(r"^\[\d+\]\s*", "", s, count=1)
     return s.strip()
 
@@ -583,6 +686,7 @@ _CLAIM_NUMBER_RE = re.compile(
     r"\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?"  # 299 792,458 / 49 990
     r"|\d{4,}(?:[.,]\d+)?"  # 1671 / 215000 / 1935
     r"|\d{3}(?:[.,]\d+)"  # 2.54-style measures with decimals (3+ int digits)
+    r"|\d{2,3}(?=\s*(?:миллион|млн|миллиард|млрд|тысяч|тыс\.?|руб))"  # 100 миллионов
     r")"
     r"(?!\d)"
 )
@@ -608,7 +712,13 @@ def extract_claim_numbers(text: str) -> list[str]:
                 compact = compact + frac
         else:
             compact = re.sub(r"\D", "", raw)
-        if len(compact) < 3:
+        if len(compact) < 2:
+            continue
+        if len(compact) < 3 and not re.search(
+            rf"{re.escape(compact)}\s*(?:миллион|млн|миллиард|млрд|тысяч|тыс\.?|руб)",
+            text or "",
+            flags=re.I,
+        ):
             continue
         if compact not in seen:
             seen.add(compact)
@@ -630,6 +740,42 @@ def claim_number_in_sources(num: str, sources: list[str]) -> bool:
     return False
 
 
+_MONEY_CLAIM_RE = re.compile(
+    r"(?<!\d)(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d{2,})"
+    r"\s*(миллион\w*|млн\.?|миллиард\w*|млрд\.?|тысяч\w*|тыс\.?)?"
+    r"\s*(руб\w*|₽|usd|eur)?",
+    re.I,
+)
+
+
+def unsupported_money_claims(answer: str, sources: list[str]) -> list[str]:
+    """Money amounts in the answer must appear with the same scale in sources."""
+
+    blob = " ".join(_source_body(s) for s in sources)
+    bn = _norm(blob)
+    missing: list[str] = []
+    for m in _MONEY_CLAIM_RE.finditer(answer or ""):
+        num, scale, cur = m.group(1), m.group(2), m.group(3)
+        if not scale and not cur:
+            continue
+        compact = re.sub(r"\D", "", num)
+        if not compact:
+            continue
+        scale_ok = True
+        if scale:
+            st = _norm(scale)[:4]
+            scale_ok = st in bn or any(
+                tok.startswith(st) for tok in re.findall(r"[а-яё]{3,}", bn)
+            )
+        num_ok = digit_in_text(compact, blob) or claim_number_in_sources(compact, sources)
+        if not num_ok:
+            compact_blob = re.sub(r"\D", "", blob)
+            num_ok = bool(re.search(rf"(?<!\d){re.escape(compact)}(?!\d)", compact_blob))
+        if not (num_ok and scale_ok):
+            missing.append(compact)
+    return missing
+
+
 def sentence_is_grounded(sent: str, sources: list[str], *, token_min: float) -> tuple[bool, float, list[int]]:
     """Return (grounded?, best_overlap, supporting_source_indices 1-based).
 
@@ -640,6 +786,8 @@ def sentence_is_grounded(sent: str, sources: list[str], *, token_min: float) -> 
 
     body = re.sub(r"\s*\[\d+\]", "", sent).strip()
     body = re.sub(r"(?i)\bссылка\.?\b", "", body).strip(" ;")
+    # Numbered / dashed list markers are not claim numbers.
+    body = re.sub(r"^\s*(?:\d{1,2}[.)]|[-–—*•])\s+", "", body).strip()
     if len(body) < 2:
         return False, 0.0, []
     src_blob = _norm(" ".join(_source_body(s) for s in sources))
@@ -897,6 +1045,7 @@ def polish_answer_citations(
         marked = [m for m in marked if 1 <= m <= max_label]
         body_only = re.sub(r"\s*\[\d+\]", "", sent).strip()
         body_only = re.sub(r"(?i)\bссылка\.?\b", "", body_only).strip()
+        body_only = re.sub(r"^\s*(?:\d{1,2}[.)]|[-–—*•])\s+", "", body_only).strip()
         # Trim trailing separators but keep sentence-final .!? so later
         # citation_support_ratio can still split (was: strip(" .;") → amalgam).
         body_only = body_only.rstrip(" ;,")
@@ -944,6 +1093,7 @@ def polish_answer_citations(
     # Use claim extractor so «299 792,458» is one claim, not three weak 3-digit tokens.
     claim_nums = extract_claim_numbers(cleaned)
     halluc_nums = [n for n in claim_nums if not claim_number_in_sources(n, sources)]
+    halluc_nums.extend(n for n in unsupported_money_claims(cleaned, sources) if n not in halluc_nums)
     refuse = False
     refuse_reason = None
     # Surviving polished text is already ungrounded-peeled; a low ratio only means
@@ -1138,7 +1288,20 @@ def validate_answer(
     ):
         reasons.append("meta_banner")
     low = (answer or "").lower()
-    if any(x in low for x in ("не найдено", "not found", "нет в источниках")):
+    if any(
+        x in low
+        for x in (
+            "не найдено",
+            "not found",
+            "нет в источниках",
+            "не упомина",
+            "не приводится информация",
+            "не приведены конкрет",
+        )
+    ) or re.search(
+        r"в\s+(?:предоставленных|найденных)\s+(?:выдержках|фрагментах|документах).{0,48}не\s+",
+        low,
+    ):
         polish_meta = dict(polish_meta or {})
         polish_meta["refuse_reason"] = polish_meta.get("refuse_reason") or "model_not_found"
         return {
@@ -1298,6 +1461,28 @@ _QUESTION_META_RAW = {
     "пришёл",
     "появившийся",
     "тайно",
+    # Speech-act / definition frames: require the *topic*, not the interrogative verb.
+    "слово",
+    "слова",
+    "расшифровывается",
+    "расшифровка",
+    "определена",
+    "определено",
+    "определяет",
+    "определяется",
+    "определяют",
+    "понимается",
+    "понимают",
+    "называется",
+    "называют",
+    "перескажите",
+    "перескажи",
+    "различаются",
+    "различается",
+    "начинается",
+    "начинаются",
+    "базы",
+    "база",
 }
 
 
@@ -1390,12 +1575,110 @@ def _stem_hits_in_text(keys: list[str], text: str) -> tuple[list[str], list[str]
     return hits, missing
 
 
+_RU_NUM_WORDS: dict[str, int] = {
+    "ноль": 0,
+    "один": 1, "одна": 1, "одно": 1, "одного": 1, "одной": 1, "одним": 1, "одну": 1,
+    "два": 2, "две": 2, "двух": 2, "двум": 2, "двумя": 2,
+    "три": 3, "трех": 3, "трёх": 3, "трем": 3, "тремя": 3,
+    "четыре": 4, "четырех": 4, "четырёх": 4, "четырем": 4, "четырьмя": 4,
+    "пять": 5, "пяти": 5, "пятью": 5,
+    "шесть": 6, "шести": 6, "шестью": 6,
+    "семь": 7, "семи": 7, "семью": 7,
+    "восемь": 8, "восьми": 8, "восемью": 8, "восьмью": 8,
+    "девять": 9, "девяти": 9, "девятью": 9,
+    "десять": 10, "десяти": 10, "десятью": 10,
+    "одиннадцать": 11, "одиннадцати": 11,
+    "двенадцать": 12, "двенадцати": 12,
+    "тринадцать": 13, "тринадцати": 13,
+    "четырнадцать": 14, "четырнадцати": 14,
+    "пятнадцать": 15, "пятнадцати": 15,
+    "шестнадцать": 16, "шестнадцати": 16,
+    "семнадцать": 17, "семнадцати": 17,
+    "восемнадцать": 18, "восемнадцати": 18,
+    "девятнадцать": 19, "девятнадцати": 19,
+    "двадцать": 20, "двадцати": 20,
+    "тридцать": 30, "тридцати": 30,
+    "сорок": 40, "сорока": 40,
+    "пятьдесят": 50, "пятидесяти": 50,
+    "шестьдесят": 60, "шестидесяти": 60,
+    "семьдесят": 70, "семидесяти": 70,
+    "восемьдесят": 80, "восьмидесяти": 80,
+    "девяносто": 90, "девяноста": 90,
+    "сто": 100, "ста": 100,
+    "двести": 200, "двухсот": 200, "двумстам": 200, "двумястами": 200, "двухстах": 200,
+    "триста": 300, "трехсот": 300, "трёхсот": 300, "тремстам": 300, "тремястами": 300,
+    "четыреста": 400, "четырехсот": 400, "четырёхсот": 400, "четырьмястами": 400,
+    "пятьсот": 500, "пятисот": 500, "пятистам": 500, "пятьюстами": 500, "пятистах": 500,
+    "шестьсот": 600, "шестисот": 600, "шестистам": 600, "шестьюстами": 600,
+    "семьсот": 700, "семисот": 700, "семистам": 700, "семьюстами": 700,
+    "восемьсот": 800, "восьмисот": 800, "восьмистам": 800, "восемьюстами": 800,
+    "девятьсот": 900, "девятисот": 900, "девятистам": 900, "девятьюстами": 900,
+    "тысяча": 1000, "тысячи": 1000, "тысяче": 1000, "тысячу": 1000,
+    "тысячей": 1000, "тысяч": 1000, "тысячам": 1000, "тысячами": 1000, "тысячах": 1000,
+}
+
+
+def ru_numbers_in_text(text: str) -> set[int]:
+    """Parse Russian spelled numerals (incl. cases) into integers."""
+
+    blob = _norm(text or "").replace("ё", "е")
+    toks = re.findall(r"[а-я]+", blob, flags=re.UNICODE)
+    found: set[int] = set()
+    i = 0
+    while i < len(toks):
+        total = 0
+        current = 0
+        consumed = 0
+        j = i
+        while j < len(toks):
+            key = toks[j].replace("ё", "е")
+            val = _RU_NUM_WORDS.get(toks[j]) or _RU_NUM_WORDS.get(key)
+            if val is None:
+                break
+            if val == 1000:
+                current = (current or 1) * 1000
+                total += current
+                current = 0
+            else:
+                current += val
+            consumed += 1
+            j += 1
+        if consumed:
+            found.add(total + current)
+            i = j
+        else:
+            i += 1
+    return found
+
+
+def text_has_numeric_amount(text: str) -> bool:
+    """True when text contains a digit amount or a spelled Russian numeral."""
+
+    raw = text or ""
+    if re.search(r"(?<!\d)\d+(?!\d)", raw):
+        return True
+    return bool(ru_numbers_in_text(raw))
+
+
+def text_has_money_amount(text: str) -> bool:
+    """True when a money/fine amount is explicit (digit or spelled + currency/fine cue)."""
+
+    raw = text or ""
+    bn = _norm(raw)
+    if re.search(r"(?<!\d)\d[\d\s]*\s*(?:руб|₽|usd|eur|\$)", bn):
+        return True
+    if re.search(r"(?:руб|штраф|пошлин|госпошлин|неустойк)", bn) and ru_numbers_in_text(raw):
+        return True
+    return False
+
+
 def digit_in_text(digit: str, text: str) -> bool:
     """True if ``digit`` appears as its own number (not a substring of a longer id).
 
     «8» must not match inside «2018»; «12» must not match inside «2012».
     A 4-digit year also matches when the text has an explicit inclusive range
     ``YYYY—YYYY`` / ``YYYY-YYYY`` that contains the year (site-agnostic).
+    Spelled Russian numerals («пятисот» → 500, «шести» → 6) count as the same number.
     """
 
     d = (digit or "").strip()
@@ -1404,6 +1687,12 @@ def digit_in_text(digit: str, text: str) -> bool:
     raw = text or ""
     blob = _norm(raw)
     if re.search(rf"(?<!\d){re.escape(d)}(?!\d)", blob):
+        return True
+    try:
+        as_int = int(d)
+    except ValueError:
+        as_int = None
+    if as_int is not None and as_int in ru_numbers_in_text(raw):
         return True
     if len(d) == 4:
         try:
@@ -1465,7 +1754,11 @@ _ATTR_ASK_RE = re.compile(
     r"(?P<birth>дата\s+рожден|год\s+рожден|когда\s+родил)|"
     r"(?P<addr>домашн\w*\s+адрес|по\s+какому\s+адрес)|"
     r"(?P<price>скольк\w*\s+стоил|какова\s+цена|какая\s+цена|стоимост\w*|"
-    r"цена\s+(?:на|у|устройства|прибор)|retail\s+price)|"
+    r"цена\s+(?:на|у|устройства|прибор)|retail\s+price|"
+    r"скольк\w*\s+(?:составляет\s+)?(?:госпошлин|пошлин|штраф|неустойк)|"
+    r"како[йв]\s+(?:размер\s+)?(?:штраф|госпошлин|пошлин)|"
+    r"размер\w*\s+(?:штраф|госпошлин|пошлин|неустойк)|"
+    r"уставн\w*\s+капитал|минимальн\w*\s+размер\w*\s+уставн)|"
     r"(?P<ram>оперативн\w*\s+памят|\bозу\b|\bram\b|оперативн\w*\s+память)|"
     r"(?P<depth>макс\w*\s+глубин|какова\s+глубин|какая\s+глубин|глубин\w*\s+"
     r"(?:озер|мор|карьер|скважин|водоём|водоем)|глубин[аыуе]\b)|"
@@ -1494,7 +1787,10 @@ _ATTR_EVIDENCE_STEMS: dict[str, tuple[str, ...]] = {
     "birth": ("рожден", "родил", "родила", "родился"),
     "addr": ("адрес", "улиц", "переул"),
     # Price: dates/features alone must not count as answering «сколько стоил».
-    "price": ("цен", "стоил", "стоимост", "руб", "usd", "dollar", "$"),
+    "price": (
+        "цен", "стоил", "стоимост", "руб", "usd", "dollar", "$",
+        "штраф", "пошлин", "госпошлин", "плат", "неустойк",
+    ),
     # RAM: storage/flash «Гб памяти» / накопитель must not count as ОЗУ.
     "ram": ("оперативн", "озу", "ram"),
     # Depth: elevation / «ниже уровня» without «глубин*» must not count.
@@ -1540,7 +1836,10 @@ def attribute_evidence_missing(question: str, blob: str) -> list[str]:
                 ok = True
                 break
         # Count / quantity asks: lexical cue alone is not enough — need a number.
-        if cue == "count" and ok and not re.search(r"(?<!\d)\d{1,4}(?!\d)", bn):
+        if cue == "count" and ok and not text_has_numeric_amount(blob or ""):
+            ok = False
+        # Price / fine / fee: a topic word or article number is not an amount.
+        if cue == "price" and ok and not text_has_money_amount(blob or ""):
             ok = False
         # Temperature scale: require the *asked* scale token, not a sibling unit.
         if cue == "temp_scale" and ok:
@@ -1585,6 +1884,16 @@ def evidence_sufficient(
     if chunks:
         for ch in chunks:
             bodies.append(getattr(ch, "text", None) or "")
+            md = getattr(ch, "metadata_json", None)
+            if isinstance(md, dict):
+                for key in ("section", "title", "work_title", "display_title", "heading"):
+                    val = md.get(key)
+                    if val:
+                        bodies.append(str(val))
+            for attr in ("section", "title"):
+                val = getattr(ch, attr, None)
+                if val:
+                    bodies.append(str(val))
     blob = " ".join(bodies)
     keys = question_content_stems(question)
     digits = question_digit_anchors(question)

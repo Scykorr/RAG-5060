@@ -17,6 +17,7 @@ from apps.api.services import query_intent as qi
 from apps.api.services.answer_guard import (
     evidence_sufficient,
     honest_extractive,
+    is_degenerate_generation,
     source_label_from_filename,
     validate_answer,
 )
@@ -1576,6 +1577,11 @@ def chat(
                     quality_meta["retries"] = gen.get("retries")
                     if (gen.get("truncated") or {}).get("truncated") and not (raw or "").strip():
                         return _extractive_fallback()
+                    # 30B/4096 often emits a lone list marker / prompt echo instead of a fact.
+                    # If evidence already covers the question, fall back to extractive
+                    # (still gated by excerpt relevance + attributes).
+                    if is_degenerate_generation(raw):
+                        return _extractive_fallback()
                 except Exception as exc:  # noqa: BLE001
                     from apps.api.services.token_budget import LLMCallError
 
@@ -1632,6 +1638,8 @@ def chat(
                     quality_meta["raw_preview"] = (gen2.get("raw") or "")[:600]
                     quality_meta["budget"] = gen2.get("budget")
                     quality_meta["retries"] = gen2.get("retries")
+                    if is_degenerate_generation(raw2):
+                        return _extractive_fallback()
                 except Exception as exc:  # noqa: BLE001
                     from apps.api.services.token_budget import LLMCallError
 

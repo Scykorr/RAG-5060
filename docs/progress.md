@@ -1,4 +1,9 @@
-﻿## 2026-12-21 — 0.4.2-part10 (extractive gate + agentic retrieval)
+﻿## 2026-12-21 — 0.4.2-part11 (grounding / evidence / prompt-echo)
+
+- Общие правки `answer_guard`: заголовок pack, speech-act meta, списки, словесные числительные, echo-head, money-claim, degenerate→extractive. Pytest **402**.
+- test2: `pre042p11` (откаты `pre042p8`/`p9`/`p10` сохранены); health 30B/4096/`chunks_v1`. Eval `artifacts/part11/eval_*_p11_mixed_off/`: testkit refusal **1.0**, extractive_on_neg **0**, citation **0.714**, ok **0.500**; normative refusal **1.0**, extractive_on_neg **0**, ok **0.388**. NGS 37→9 / 28→17. Отчёт `artifacts/part11/PART11_REPORT.md`. Push нет.
+
+## 2026-12-21 — 0.4.2-part10 (extractive gate + agentic retrieval)
 
 - `honest_extractive`/evidence: attribute families (`price`/`relative`/`temp_scale`/`count`); excerpt не проходит по одному якорю без атрибута. Двухскоростной цикл: 1 доп. retrieve при `evidence_gate` / `not_found_unspecified` / `no_grounded_sentences`; телеметрия rounds. Pytest **378**.
 - test2: `pre042p10` (откаты `pre042p8`/`pre042p9` сохранены); health 30B/4096/`chunks_v1`. Eval `artifacts/part10/eval_*_p10_mixed_off/`: testkit refusal **1.0**, extractive_on_neg **0**, citation **0.488**, ok **0.333**; normative refusal **1.0**, extractive_on_neg **0**, ok **0.225**. Отчёт `artifacts/part10/PART10_REPORT.md`. Push нет.
