@@ -41,6 +41,27 @@ log = structlog.get_logger()
 # MVP: one LLM generation at a time across chat/judge/map-reduce/self-check.
 _GEN_SEM = threading.Semaphore(1)
 
+# Stop role-echo and prompt tails before the model fills n_predict with junk.
+ROLE_ECHO_STOP_SEQUENCES: tuple[str, ...] = (
+    "\nuser:",
+    "\nassistant:",
+    "\nsystem:",
+    "\nВопрос:",
+    "/no_think",
+    "<|im_end|>",
+)
+_MAX_STOP_SEQUENCES = 16
+
+
+def merge_generation_stops(existing: list[str] | None) -> list[str]:
+    """Keep role-echo stops even when probe/policy already filled the stop list."""
+
+    out: list[str] = []
+    for s in list(ROLE_ECHO_STOP_SEQUENCES) + list(existing or []):
+        if s and s not in out:
+            out.append(s)
+    return out[:_MAX_STOP_SEQUENCES]
+
 
 def _probe_llm() -> dict[str, Any]:
     snap = get_capabilities_snapshot(refresh_if_stale_sec=60.0)
@@ -331,6 +352,7 @@ def generate_rag(
     for s in pol.get("generation_stop_sequences") or []:
         if s and s not in stops:
             stops.append(s)
+    stops = merge_generation_stops(stops)
 
     ctx, ctx_src = resolve_context_length(
         probe_ctx=int(probe.get("effective_ctx") or 0) or None,
@@ -414,7 +436,7 @@ def generate_rag(
                     if "num_ctx" in supported_opts:
                         opts["num_ctx"] = ctx
                     if "stop" in supported_opts and stops:
-                        opts["stop"] = stops[:8]
+                        opts["stop"] = stops[:_MAX_STOP_SEQUENCES]
                     if "num_predict" in supported_opts:
                         opts["num_predict"] = max_predict
                     if "repeat_penalty" in supported_opts and pol.get("repeat_penalty") is not None:
@@ -464,7 +486,7 @@ def generate_rag(
                         if "frequency_penalty" in supported_opts and pol.get("frequency_penalty") is not None:
                             payload_v1["frequency_penalty"] = float(pol["frequency_penalty"])
                         if "stop" in supported_opts and stops:
-                            payload_v1["stop"] = stops[:8]
+                            payload_v1["stop"] = stops[:_MAX_STOP_SEQUENCES]
                         r = client.post(f"{base}/v1/chat/completions", json=payload_v1)
                         if r.status_code == 200:
                             endpoint = f"{base}/v1/chat/completions"

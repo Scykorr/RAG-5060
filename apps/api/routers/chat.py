@@ -996,6 +996,7 @@ def chat(
     # --- Catalog: count + titles from index metadata (no LLM required) ---
     # Empty catalog (catalog_n=0) → fall through to hybrid retrieval, not hard not_found.
     catalog_done = False
+    pin_fallback = {"name": False, "work": False, "title": False}
     if effective_mode == "catalog":
         genre_stem = None
         for n in intent.notes or []:
@@ -1193,6 +1194,7 @@ def chat(
         chunks = chunks[: max(limit, min(len(chunks), limit + 4))]
         # Soft work-pin: empty retrieve with stems → retry without work binding.
         if not chunks and (intent.work_stem or intent.work_stems):
+            pin_fallback["work"] = True
             chunks = _run_retrieve(
                 search_question,
                 require_terms=False,
@@ -1204,6 +1206,8 @@ def chat(
             soft = re.sub(r"\s+", " ", title_contains).strip()
             soft = re.split(r"\s+", soft)[0] if soft else soft
             if soft and soft.lower() != title_contains.strip().lower():
+                pin_fallback["title"] = True
+                pin_fallback["work"] = True
                 chunks = _run_retrieve(
                     search_question,
                     require_terms=False,
@@ -1214,6 +1218,8 @@ def chat(
         # Soft author pin: overview/summarize must not die on a bad filename token
         # (e.g. pack prefix mistaken for author → `%_token_%` matches nothing).
         if not chunks and name_contains and overviewish:
+            pin_fallback["name"] = True
+            pin_fallback["work"] = True
             chunks = _run_retrieve(
                 search_question,
                 require_terms=False,
@@ -1223,6 +1229,8 @@ def chat(
                 collect_diag=True,
             )
         if not chunks and name_contains:
+            pin_fallback["name"] = True
+            pin_fallback["work"] = True
             chunks = _run_retrieve(
                 search_question,
                 require_terms=False,
@@ -1232,6 +1240,12 @@ def chat(
             )
         # Last resort: drop all pins/title filters so aggressive filters never yield empty.
         if not chunks and (name_contains or title_contains or intent.work_stem or intent.work_stems):
+            if name_contains:
+                pin_fallback["name"] = True
+            if title_contains:
+                pin_fallback["title"] = True
+            if intent.work_stem or intent.work_stems:
+                pin_fallback["work"] = True
             chunks = _run_retrieve(
                 raw_q or search_question,
                 require_terms=False,
@@ -1820,7 +1834,28 @@ def chat(
                     "method": _ref.get("method"),
                 }
                 try:
-                    round2 = _run_retrieve(_rw, require_terms=False)
+                    from apps.api.services.agentic_retrieve import retry_pins_after_fallback
+
+                    _retry = retry_pins_after_fallback(
+                        dropped_name=bool(pin_fallback.get("name")),
+                        dropped_work=bool(pin_fallback.get("work")),
+                        dropped_title=bool(pin_fallback.get("title")),
+                        name_contains=name_contains,
+                        title_contains=title_contains,
+                    )
+                    retrieval_trace["agentic"]["retry_pins"] = {
+                        "name_pin": _retry["name_pin"],
+                        "title_pin": _retry["title_pin"],
+                        "use_work_pin": _retry["use_work_pin"],
+                        "dropped": dict(pin_fallback),
+                    }
+                    round2 = _run_retrieve(
+                        _rw,
+                        require_terms=False,
+                        name_pin=_retry["name_pin"],  # type: ignore[arg-type]
+                        title_pin=_retry["title_pin"],  # type: ignore[arg-type]
+                        use_work_pin=bool(_retry["use_work_pin"]),
+                    )
                 except Exception as _exc:  # noqa: BLE001
                     round2 = []
                     retrieval_trace["agentic"]["retrieve_error"] = str(_exc)[:160]
@@ -1963,7 +1998,22 @@ def chat(
                         alt_q = subqueries[-1]
                     else:
                         alt_q = f"{search_question} ключевые факты"
-                    round2 = _run_retrieve(alt_q, require_terms=False)
+                    from apps.api.services.agentic_retrieve import retry_pins_after_fallback
+
+                    _retry_sc = retry_pins_after_fallback(
+                        dropped_name=bool(pin_fallback.get("name")),
+                        dropped_work=bool(pin_fallback.get("work")),
+                        dropped_title=bool(pin_fallback.get("title")),
+                        name_contains=name_contains,
+                        title_contains=title_contains,
+                    )
+                    round2 = _run_retrieve(
+                        alt_q,
+                        require_terms=False,
+                        name_pin=_retry_sc["name_pin"],  # type: ignore[arg-type]
+                        title_pin=_retry_sc["title_pin"],  # type: ignore[arg-type]
+                        use_work_pin=bool(_retry_sc["use_work_pin"]),
+                    )
                     improved = False
                     if round2:
                         try:

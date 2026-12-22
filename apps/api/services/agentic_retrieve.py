@@ -75,6 +75,23 @@ def should_run_agentic_round(
     return (trigger is not None), trigger
 
 
+def retry_pins_after_fallback(
+    *,
+    dropped_name: bool,
+    dropped_work: bool,
+    dropped_title: bool,
+    name_contains: str | None,
+    title_contains: str | None,
+) -> dict[str, object]:
+    """Round-2 pins: do not restore a pin that already produced an empty first pass."""
+
+    return {
+        "name_pin": None if dropped_name else name_contains,
+        "title_pin": None if dropped_title else title_contains,
+        "use_work_pin": not dropped_work,
+    }
+
+
 def agentic_telemetry(
     *,
     original_query: str,

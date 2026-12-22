@@ -2108,9 +2108,10 @@ def honest_extractive(
             return False
         return True
 
-    candidates: list[str] = []
+    # (1-based packed fragment index or None, candidate text)
+    candidates: list[tuple[int | None, str]] = []
     if chunks:
-        for ch in chunks:
+        for i, ch in enumerate(chunks, start=1):
             raw = (getattr(ch, "text", None) or "").strip()
             if is_boilerplate_text(raw):
                 continue
@@ -2122,19 +2123,41 @@ def honest_extractive(
                 lines.pop(0)
             cand = "\n".join(lines).strip()
             if _keep_cand(cand):
-                candidates.append(cand)
+                candidates.append((i, cand))
     if not candidates and sources:
-        for src in sources:
+        for i, src in enumerate(sources, start=1):
+            header = re.match(r"^\[(\d+)\]", (src or "").strip())
+            cite_idx = int(header.group(1)) if header else i
             body = re.sub(r"^\[\d+\].*?\n", "", src, count=1).strip()
             if _keep_cand(body):
-                candidates.append(body)
+                candidates.append((cite_idx, body))
     if not candidates:
         return "не найдено в документах"
 
+    def _citation_suffix(snippet: str, preferred: int | None) -> str:
+        """Cite the packed fragment that uniquely contains the sentence."""
+        needle = _norm(snippet)
+        if len(needle) < 20:
+            return ""
+        hits: list[int] = []
+        for idx, cand in candidates:
+            if idx is None:
+                continue
+            hay = _norm(cand)
+            if needle in hay or (len(needle) >= 40 and needle[:80] in hay):
+                hits.append(idx)
+        uniq = sorted(set(hits))
+        if len(uniq) == 1:
+            return f" [{uniq[0]}]"
+        if preferred is not None and preferred in uniq and len(uniq) == 1:
+            return f" [{preferred}]"
+        return ""
+
     # Pick paragraph/sentence with best lexical overlap to the question
-    best = candidates[0]
+    best = candidates[0][1]
+    best_cite: int | None = candidates[0][0]
     best_score = -1.0
-    for cand in candidates:
+    for cite_idx, cand in candidates:
         sents = split_sentences(cand) or [cand]
         for s in sents:
             if len(s) < 30 or _BOILERPLATE_LINE.search(s):
@@ -2154,13 +2177,16 @@ def honest_extractive(
             if sc > best_score:
                 best_score = sc
                 best = s
+                best_cite = cite_idx
     # Multi-name compares («Онегин и Печорин»): stitch one grounded sentence per name
     if len(q_tokens) >= 2:
         parts: list[str] = []
+        part_cites: list[int | None] = []
         for t in q_tokens:
             picked = None
+            picked_cite: int | None = None
             picked_sc = -1.0
-            for cand in candidates:
+            for cite_idx, cand in candidates:
                 for s in split_sentences(cand) or [cand]:
                     if len(s) < 24 or t not in _norm(s):
                         continue
@@ -2168,16 +2194,25 @@ def honest_extractive(
                     if sc > picked_sc:
                         picked_sc = sc
                         picked = s
+                        picked_cite = cite_idx
             if picked:
                 frag = clean_answer_text(picked[:240].rstrip())
                 if frag and frag not in parts:
                     parts.append(frag)
+                    part_cites.append(picked_cite)
         if len(parts) >= 2:
             joined = " ".join(parts)[:520].rstrip()
             # Joined multi-name excerpt must still cover the question stems.
             if not excerpt_relevant_to_question(q, joined).get("ok"):
                 return "не найдено в документах"
-            return f"не удалось сформулировать; фрагмент источника: {joined} [1]"
+            known = {c for c in part_cites if c is not None}
+            suffix = f" [{next(iter(known))}]" if len(known) == 1 and None not in part_cites else ""
+            if suffix:
+                # Unique packed fragment only; mixed fragments stay uncited.
+                suffix = _citation_suffix(parts[0], next(iter(known))) if len(known) == 1 else ""
+                if suffix and any(_citation_suffix(p, next(iter(known))) != suffix for p in parts):
+                    suffix = ""
+            return f"не удалось сформулировать; фрагмент источника: {joined}{suffix}"
 
     snippet = clean_answer_text(best[:420].rstrip())
     if len(snippet) < 30:
@@ -2185,7 +2220,7 @@ def honest_extractive(
     # Final relevance gate: refuse weak one-token traps (e.g. «свет» in unrelated prose).
     if q and not excerpt_relevant_to_question(q, snippet).get("ok"):
         return "не найдено в документах"
-    return f"не удалось сформулировать; фрагмент источника: {snippet} [1]"
+    return f"не удалось сформулировать; фрагмент источника: {snippet}{_citation_suffix(snippet, best_cite)}"
 
 
 def source_label_from_filename(

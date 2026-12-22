@@ -537,6 +537,17 @@ def lexical_rank_ids(
     return [cid for _, cid in scored[: max(10, limit * 4)]]
 
 
+def dense_scores_degenerate(scores: list[float] | tuple[float, ...] | None) -> bool:
+    """True when every dense hit is non-positive — typical of a zero-vector index."""
+
+    if not scores:
+        return False
+    try:
+        return all(float(s) <= 0.0 for s in scores)
+    except (TypeError, ValueError):
+        return False
+
+
 def dense_rank_ids(
     db: Session,
     tenant_id,
@@ -545,6 +556,7 @@ def dense_rank_ids(
     limit: int = 50,
     filename_prefix: str = "",
     name_contains: str | None = None,
+    scores_out: list[float] | None = None,
 ) -> list[uuid.UUID]:
     """Qdrant ANN when real embeddings exist; empty if unavailable/stub."""
 
@@ -632,6 +644,11 @@ def dense_rank_ids(
                 if not any((oname or "").startswith(p) for p in prefs):
                     continue
         out.append(ch.id)
+        if scores_out is not None:
+            try:
+                scores_out.append(float(h.score))
+            except (TypeError, ValueError):
+                scores_out.append(0.0)
     return out
 
 
@@ -701,6 +718,9 @@ def hybrid_retrieve(
         title_contains=title_contains,
     )
     dense_ids: list[uuid.UUID] = []
+    dense_scores: list[float] = []
+    dense_ids_seen: list[uuid.UUID] = []
+    dense_dropped_nonpositive = False
     if vec_w > 0:
         dense_ids = dense_rank_ids(
             db,
@@ -709,7 +729,15 @@ def hybrid_retrieve(
             limit=channel_limit,
             filename_prefix=filename_prefix,
             name_contains=nc,
+            scores_out=dense_scores,
         )
+        dense_ids_seen = list(dense_ids)
+        if dense_ids and dense_scores_degenerate(dense_scores):
+            # Zero / non-positive ANN scores are query-independent. Keep the
+            # lexical channel and do not let the dense list dominate RRF.
+            dense_dropped_nonpositive = True
+            dense_ids = []
+            vec_w = 0.0
 
     fused = rrf_fuse([lex_ids, dense_ids], weights=[lex_w, vec_w])
     if not fused and lex_ids:
@@ -737,14 +765,18 @@ def hybrid_retrieve(
     top_ids = [cid for cid, _ in fused[: max(limit * pool_mult, limit)]]
     if diag is not None:
         diag["bm25_top5_docs"] = _unique_doc_names(db, lex_ids, limit=5)
-        diag["dense_top5_docs"] = _unique_doc_names(db, dense_ids, limit=5)
+        diag["dense_top5_docs"] = _unique_doc_names(db, dense_ids_seen or dense_ids, limit=5)
         diag["fused_top10_docs"] = _unique_doc_names(db, [i for i, _ in fused], limit=10)
+        diag["dense_degenerate_zero_scores"] = dense_dropped_nonpositive
+        if dense_dropped_nonpositive:
+            diag["dense_channel"] = "dropped_nonpositive_scores"
         diag["filters_applied"] = {
             "work_pin": bool(stems),
             "author_pin": bool(nc),
             "title_pin": bool(title_contains),
             "score_cutoff": False,
             "filename_prefix": bool(filename_prefix),
+            "dense_degenerate_zero_scores": dense_dropped_nonpositive,
         }
     if not top_ids:
         if diag is not None:
