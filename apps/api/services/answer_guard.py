@@ -479,15 +479,26 @@ def split_sentences(text: str) -> list[str]:
     parts = re.split(r"(?<=[.!?…])\s+", (text or "").strip())
     raw = [p.strip() for p in parts if p and p.strip()]
     # «1. Факт…» must stay one sentence: a lone «1.» is not a grounded claim.
-    merged: list[str] = []
+    numbered: list[str] = []
     i = 0
     while i < len(raw):
         if re.fullmatch(r"\d{1,2}[.)]", raw[i]) and i + 1 < len(raw):
-            merged.append(f"{raw[i]} {raw[i + 1]}")
+            numbered.append(f"{raw[i]} {raw[i + 1]}")
             i += 2
             continue
-        merged.append(raw[i])
+        numbered.append(raw[i])
         i += 1
+    # «А. П. Фамилия» — a single capital + period is an initial, not a sentence end.
+    merged: list[str] = []
+    for part in numbered:
+        if (
+            merged
+            and re.search(r"(?:^|[\s«\"(])[A-ZА-ЯЁ]\.$", merged[-1])
+            and re.match(r"[A-ZА-ЯЁ]", part)
+        ):
+            merged[-1] = f"{merged[-1]} {part}"
+            continue
+        merged.append(part)
     return merged
 
 
@@ -604,12 +615,36 @@ def _content_stems(text: str) -> list[str]:
     return out
 
 
+_THOUSANDS_NUM_RE = re.compile(
+    r"(?<!\d)\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?(?!\d)"
+)
+
+
+def extract_sentence_numbers(text: str) -> list[str]:
+    """Numbers in a sentence; spaced thousands stay one token («4 400» → «4400»)."""
+
+    body = text or ""
+    spans: list[tuple[int, int]] = []
+    out: list[str] = []
+    for m in _THOUSANDS_NUM_RE.finditer(body):
+        raw = m.group(0)
+        compact = re.sub(r"\D", "", raw.split(",")[0].split(".")[0])
+        if compact:
+            out.append(compact)
+            spans.append(m.span())
+    for m in re.finditer(r"\b\d+(?:[.,]\d+)?\b", body):
+        if any(start <= m.start() < end for start, end in spans):
+            continue
+        out.append(m.group(0).replace(",", "."))
+    return out
+
+
 def _strict_entities(sent: str) -> list[str]:
     """Numbers and mid-sentence Capitalized tokens that must appear in sources."""
     body = sent or ""
     ents: list[str] = []
-    for m in re.finditer(r"\b\d+(?:[.,]\d+)?\b", body):
-        ents.append(m.group(0).replace(",", "."))
+    for num in extract_sentence_numbers(body):
+        ents.append(num)
     for m in re.finditer(r"(?<![.!?…]\s)(?<!^)\b([A-ZА-ЯЁ][\wа-яёA-ZА-ЯЁ\-]{2,})\b", body):
         tok = m.group(1)
         # Skip pure Latin ALLCAPS units (VAT/RUB) — digits carry the claim cross-lang.
@@ -776,7 +811,74 @@ def unsupported_money_claims(answer: str, sources: list[str]) -> list[str]:
     return missing
 
 
-def sentence_is_grounded(sent: str, sources: list[str], *, token_min: float) -> tuple[bool, float, list[int]]:
+def _spaced_digit_in_sources(num: str, sources: list[str]) -> bool:
+    compact = re.sub(r"\D", "", num or "")
+    if len(compact) < 2:
+        return False
+    for src in sources:
+        blob = _source_body(src)
+        compact_blob = re.sub(r"\D", "", blob)
+        if re.search(rf"(?<!\d){re.escape(compact)}(?!\d)", compact_blob):
+            return True
+    return False
+
+
+def _short_numeric_support(body: str, src_blob: str) -> bool:
+    stems = _content_stems(body)
+    src_stems = set(_content_stems(src_blob))
+    if any(s in src_stems for s in stems):
+        return True
+    for ent in _strict_entities(body):
+        if _entity_in_source(ent, src_blob) or _stem_or_abbrev_in_source(ent, src_blob):
+            return True
+    units = re.findall(
+        r"\b(?:км|мм|см|кг|мг|руб|год|года|лет|метр|метра|метров|процент|%)\b",
+        _norm(body),
+    )
+    return any(u in src_blob for u in units)
+
+
+def _stem_or_abbrev_in_source(ent: str, src_blob: str) -> bool:
+    from apps.api.services.text_entities import stem_ru
+
+    e = _norm(ent)
+    if not e:
+        return False
+    st = stem_ru(e)
+    if len(st) >= 3 and (st in src_blob or st in {_norm(t) for t in src_blob.split()}):
+        return True
+    src_stems = {stem_ru(t) for t in re.findall(r"[\wа-яё]{3,}", src_blob, flags=re.UNICODE)}
+    if st and st in src_stems:
+        return True
+    compact = re.sub(r"[^a-zа-яё0-9]", "", e)
+    if len(compact) >= 2 and compact in re.sub(r"[^a-zа-яё0-9]", "", src_blob):
+        return True
+    return False
+
+
+def _entity_mentioned_in_question(ent: str, question: str | None) -> bool:
+    from apps.api.services.text_entities import stem_ru
+
+    if not question or not ent:
+        return False
+    q = _norm(question)
+    e = _norm(ent)
+    if e and e in q:
+        return True
+    st = stem_ru(e)
+    if len(st) >= 4 and st in q:
+        return True
+    q_stems = {stem_ru(t) for t in re.findall(r"[\wа-яё]{3,}", q, flags=re.UNICODE)}
+    return bool(st) and st in q_stems
+
+
+def sentence_is_grounded(
+    sent: str,
+    sources: list[str],
+    *,
+    token_min: float,
+    question: str | None = None,
+) -> tuple[bool, float, list[int]]:
     """Return (grounded?, best_overlap, supporting_source_indices 1-based).
 
     RU stem overlap accepts paraphrase; numbers/proper names must match strictly.
@@ -791,25 +893,54 @@ def sentence_is_grounded(sent: str, sources: list[str], *, token_min: float) -> 
     if len(body) < 2:
         return False, 0.0, []
     src_blob = _norm(" ".join(_source_body(s) for s in sources))
-    nums = re.findall(r"\b(?:\d{1,3}(?:[.,]\d+)?|\d{4,}|1[5-9]\d{2}|20\d{2})\b", body)
+    nums = extract_sentence_numbers(body)
     # Any-length number that literally appears in sources counts as a digit anchor.
-    literal_digit_hits = [n for n in nums if _literal_digit_in_sources(n, sources)]
+    literal_digit_hits = [
+        n
+        for n in nums
+        if _literal_digit_in_sources(n, sources)
+        or _literal_digit_in_sources(re.sub(r"\D", "", n), sources)
+        or _spaced_digit_in_sources(n, sources)
+    ]
     strong_digit_hits = [
         n for n in nums if len(re.sub(r"\D", "", n)) >= 4 and _entity_in_source(n, src_blob)
     ]
     digit_anchor_hits = list(dict.fromkeys(literal_digit_hits + strong_digit_hits))
-    # Short factual answers: number (+ optional unit/noun) attested in sources
-    if len(body) < 16 and digit_anchor_hits:
+    unconfirmed_nums = [
+        n
+        for n in nums
+        if n not in digit_anchor_hits
+        and not _entity_in_source(n, src_blob)
+        and not _literal_digit_in_sources(n, sources)
+        and not _spaced_digit_in_sources(n, sources)
+    ]
+    # Short factual answers: number (+ optional unit/noun) attested in sources.
+    # Brief claims up to 56 chars / 7 words pass when every number is attested and
+    # a content stem, entity, or unit also matches the sources.
+    short_numeric = bool(digit_anchor_hits) and not unconfirmed_nums and (
+        len(body) < 16
+        or (
+            len(body) <= 56
+            and len(body.split()) <= 7
+            and _short_numeric_support(body, src_blob)
+        )
+    )
+    if short_numeric:
         scored_short: list[tuple[float, int]] = []
         seen: set[int] = set()
         for n in digit_anchor_hits:
-            for i in _literal_digit_in_sources(n, sources):
+            for i in _literal_digit_in_sources(n, sources) or _literal_digit_in_sources(
+                re.sub(r"\D", "", n), sources
+            ):
                 if i not in seen:
                     seen.add(i)
                     scored_short.append((1.0, i))
             if not scored_short:
                 for i, src in enumerate(sources, start=1):
-                    if _entity_in_source(n, _norm(_source_body(src))) and i not in seen:
+                    sb = _source_body(src)
+                    if (
+                        _entity_in_source(n, _norm(sb)) or _spaced_digit_in_sources(n, [sb])
+                    ) and i not in seen:
                         seen.add(i)
                         scored_short.append((1.0, i))
         if scored_short:
@@ -835,11 +966,21 @@ def sentence_is_grounded(sent: str, sources: list[str], *, token_min: float) -> 
             return True, 1.0, name_hits
     if len(body) < 12:
         return False, 0.0, []
+    confirmed_fact = bool(digit_anchor_hits) or _short_numeric_support(body, src_blob)
     for ent in _strict_entities(body):
-        if not _entity_in_source(ent, src_blob):
-            return False, 0.0, []
+        if _entity_in_source(ent, src_blob) or _stem_or_abbrev_in_source(ent, src_blob):
+            continue
+        # A capitalized word copied from the question must not drop a sentence
+        # that already carries a source-attested fact.
+        if confirmed_fact and _entity_mentioned_in_question(ent, question):
+            continue
+        return False, 0.0, []
     for num in nums:
-        if not _entity_in_source(num, src_blob) and not _literal_digit_in_sources(num, sources):
+        if (
+            not _entity_in_source(num, src_blob)
+            and not _literal_digit_in_sources(num, sources)
+            and not _spaced_digit_in_sources(num, sources)
+        ):
             return False, 0.0, []
 
     stems = _content_stems(body)
@@ -981,13 +1122,55 @@ def _name_entity_in_source(ent: str, src_blob: str) -> bool:
     return False
 
 
+_LOCATIVE_PREP_RE = re.compile(
+    r"(?i)\b(?:в|во|из|между|по|на|к|от|под|над|через|около|внутри)\s+"
+    r"([A-ZА-ЯЁ][\wа-яёA-ZА-ЯЁ\-]{1,})\b"
+)
+
+
+def _locative_singleton_names(answer: str) -> set[str]:
+    body = re.sub(r"\s*\[\d+\]", "", answer or "")
+    return {_norm(m.group(1)) for m in _LOCATIVE_PREP_RE.finditer(body)}
+
+
+def _source_has_capitalized_stem(ent: str, sources: list[str]) -> bool:
+    from apps.api.services.text_entities import stem_ru
+
+    st = stem_ru(_norm(ent))
+    if len(st) < 3:
+        return False
+    for src in sources:
+        for tok in re.findall(r"\b[A-ZА-ЯЁ][\wа-яёA-ZА-ЯЁ\-]{2,}\b", _source_body(src)):
+            if stem_ru(_norm(tok)) == st or _norm(tok).startswith(st):
+                return True
+    return False
+
+
+def _is_person_or_org_candidate(ent: str, locative: set[str], sources: list[str]) -> bool:
+    raw = (ent or "").strip()
+    if not raw:
+        return False
+    if re.search(r"(?:[A-ZА-ЯЁ]\.\s*)+[A-ZА-ЯЁ]", raw):
+        return True
+    parts = raw.split()
+    if len(parts) >= 2:
+        return True
+    if _norm(raw) in locative:
+        return False
+    # Single token counts only when sources attest it as a capitalized name.
+    return _source_has_capitalized_stem(raw, sources)
+
+
 def answer_has_grounded_agent_entity(answer: str, sources: list[str]) -> bool:
     """At least one strict name/entity in the answer is attested in sources."""
 
     if not (answer or "").strip() or not sources:
         return False
     src_blob = _norm(" ".join(_source_body(s) for s in sources))
+    locative = _locative_singleton_names(answer)
     for ent in _answer_name_candidates(answer):
+        if not _is_person_or_org_candidate(ent, locative, sources):
+            continue
         if _name_entity_in_source(ent, src_blob):
             return True
     return False
@@ -1037,6 +1220,7 @@ def polish_answer_citations(
     bodies = sources
     out_sents: list[str] = []
     dropped_ungrounded = 0
+    drop_reasons: dict[str, int] = {}
     general_marked = 0
     used_labels: set[int] = set()
     pile_blocked = 0
@@ -1053,8 +1237,13 @@ def polish_answer_citations(
         min_body = 4 if re.search(r"\d", body_only) else 8
         if not body_only or len(body_only) < min_body:
             continue
-        grounded, _best, support_ids = sentence_is_grounded(body_only, bodies, token_min=tok_min)
+        grounded, _best, support_ids = sentence_is_grounded(
+            body_only, bodies, token_min=tok_min, question=question
+        )
         if not grounded:
+            drop_reasons[_drop_reason(body_only, bodies)] = (
+                drop_reasons.get(_drop_reason(body_only, bodies), 0) + 1
+            )
             if allow_general_knowledge:
                 if _GENERAL_KNOWLEDGE_MARK not in body_only:
                     body_only = body_only.rstrip(". ") + _GENERAL_KNOWLEDGE_MARK
@@ -1182,6 +1371,7 @@ def polish_answer_citations(
         "support_after": 0.0 if refuse else support,
         "grounded_ratio": grounded_ratio,
         "dropped_ungrounded": dropped_ungrounded,
+        "drop_reasons": dict(drop_reasons),
         "general_knowledge_marked": general_marked,
         "dup_sentence_ratio": (dedup_meta["dropped"] / max(1, dedup_meta["sentences_in"])),
         "refuse_reason": refuse_reason,
@@ -1191,6 +1381,19 @@ def polish_answer_citations(
         ),
     }
     return {"answer": polished, "labels": used_labels, "refuse": refuse, "metrics": metrics}
+
+
+def _drop_reason(body: str, sources: list[str]) -> str:
+    src_blob = _norm(" ".join(_source_body(s) for s in sources))
+    for ent in _strict_entities(body):
+        if not _entity_in_source(ent, src_blob) and not _stem_or_abbrev_in_source(ent, src_blob):
+            return "strict_entity"
+    for num in extract_sentence_numbers(body):
+        if not _entity_in_source(num, src_blob) and not _spaced_digit_in_sources(num, sources):
+            return "unconfirmed_number"
+    if len(body) < 12:
+        return "too_short"
+    return "low_overlap"
 
 
 def citation_support_ratio(answer: str, sources: list[str], *, token_min: float = 0.12) -> float:
@@ -1216,6 +1419,42 @@ def citation_support_ratio(answer: str, sources: list[str], *, token_min: float 
         if hit:
             ok += 1
     return ok / max(1, len(sents))
+
+
+_SOFT_SOURCE_RE = re.compile(r"выдержк|фрагмент|документ|источник|текст", re.I)
+_SOFT_NEG_RE = re.compile(
+    r"не\s+упомян|не\s+указан|не\s+назван|не\s+сообщ|не\s+содерж|не\s+привед|"
+    r"отсутств|нет\s+данн|нет\s+сведени|нет\s+информац",
+    re.I,
+)
+
+
+def _soft_not_found_answer(answer: str, sources: list[str]) -> bool:
+    """Source mention + missing-info negation, in any order, without an affirmative fact."""
+
+    text = answer or ""
+    if not text.strip():
+        return False
+    if not (_SOFT_SOURCE_RE.search(text) and _SOFT_NEG_RE.search(text)):
+        return False
+    # Keep answers that also state an attested fact beside the disclaimer.
+    nums = extract_sentence_numbers(text)
+    if nums and any(
+        _spaced_digit_in_sources(n, sources) or _literal_digit_in_sources(n, sources) for n in nums
+    ):
+        # A disclaimer plus a grounded number is not a pure refusal.
+        if not all(_SOFT_NEG_RE.search(s) or _SOFT_SOURCE_RE.search(s) for s in split_sentences(text)):
+            return False
+    sents = split_sentences(text)
+    affirmative = False
+    for sent in sents:
+        if _SOFT_NEG_RE.search(sent):
+            continue
+        body = re.sub(r"\s*\[\d+\]", "", sent).strip()
+        if len(body) >= 24 and not _SOFT_SOURCE_RE.search(body):
+            affirmative = True
+            break
+    return not affirmative
 
 
 def validate_answer(
@@ -1288,7 +1527,7 @@ def validate_answer(
     ):
         reasons.append("meta_banner")
     low = (answer or "").lower()
-    if any(
+    if _soft_not_found_answer(answer or "", sources) or any(
         x in low
         for x in (
             "не найдено",
@@ -1297,6 +1536,15 @@ def validate_answer(
             "не упомина",
             "не приводится информация",
             "не приведены конкрет",
+            "не упомянут",
+            "не указан",
+            "не назван",
+            "не сообщается",
+            "нет информации",
+            "не содержится",
+            "отсутствует в выдержк",
+            "отсутствует в документ",
+            "отсутствует в источник",
         )
     ) or re.search(
         r"в\s+(?:предоставленных|найденных)\s+(?:выдержках|фрагментах|документах).{0,48}не\s+",

@@ -86,6 +86,7 @@
 | S61 | Доводка тем 2d (homoglyph / inter / unthemed / labels) | OCR `cсказал` в словаре; max_inter «0.009» vs матрица 0.3; «Без темы» внутри религии; склейки «Хирин и пекарь» | 1) `normalize_homoglyphs` в `clean_chunk_for_graph` + tokenize; INDEX_VERSION=17; 2) affinity = cut/min(vol) одна функция для сводки и матрицы; grid theme_resolution {1.0…3.0} с purity-in-band; 3) play-speaker mid-cap + patronymic/cross-work proper; 4) top-level theme `service=unthemed` / API `kind=unthemed`; low-conf → unthemed + secondary (не цель голосования); 5) LLM: 15 terms/5 works/3 snippets, stem-ground, reject «A и B», theme≠topic, fallback 3 terms без «— work»; α/same_author не трогать | `pytest …text_clean/topics`; report `artifacts/20261112-075149-topics/` PASS; A26; E-topics-inter-metric / homoglyph |
 | S62 | Graph Obsidian polish 3b (sigma 3) | Вкладка «Граф» после 2d; drag двигает камеру; белая hover-плашка; рёбра на light; клубок edges | 1) Vendor **sigma 3.0.2** + slim d3-force (не sigma 4); 2) hover/arrows через reducers + custom `defaultDrawNodeHover`; 3) размеры √degree, palette, top-k edges, crumb=реальные имена; 4) forceX/Y + topic→theme; **drag**: downNode+moveBody `preventSigmaDefault`, fx/fy, alphaTarget 0.3; 5) settings toggles/↺; 6) `preserveDrawingBuffer` для скринов; hideEdgesOnMove ≥1200; 7) **pinned selection**: click→sel + panel, leave keeps dim, hover overlay, Esc/stage clear, Shift multi, `#…?sel=`, accent ring | Report `artifacts/20261112-graph-s3b/`; A27; E-graph-drag-pan / webgl-screenshot |
 | S63 | Grounding после генерации (списки / эхо / суммы) | Массовый `no_grounded_sentences` при верном retrieve; LLM пишет `1`, эхо промпта, «500» vs «пятисот», код закона только в label | 1) `_source_body` хранит label; 2) speech-act не ключ evidence; fee/fine без суммы → отказ; 3) списки/`[n]`/числительные в `sentence_is_grounded`; 4) при prompt-echo брать голову до `user:`/`Вопрос:`, хвост assistant только если голова — мусор; 5) degenerate gen при evidence_ok → `honest_extractive` | `pytest tests/unit/test_answer_guard_part11.py`; `artifacts/part11/PART11_REPORT.md` |
+| S64 | Модельный rerank и grounding без утечек | `rerank_mode=model` или ложный `no_grounded_sentences` / мягкий отказ на негативе | 1) `RERANK_URL` или `FASTAGG_URL` + `/v1/rerank` без дубля суффикса; логит выше = лучше; пул ≤32, документ ≤1800 символов; сбой → `heuristic_fallback`; 2) после model/heuristic всегда `diversify_chunks`; 3) инициалы и «4 400» не рвать; короткий числовой факт ≤56 символов при подтверждённом числе; 4) мягкий отказ: источник + отрицание в любом порядке; who-вопрос не засчитывает одиночный топоним после локативного предлога | `pytest tests/unit/test_part13_rerank_and_guard.py`; smoke `artifacts/part13/precheck/rerank_smoke.json` |
 
 ---
 
@@ -97,7 +98,7 @@
 | Cloze / RuCoS | S04, S09–S19, S26 |
 | Корпус / prefix / reset | S06, S11, S21, S27, S28, S30–S32, S54 |
 | Intent / catalog | S33, S34 |
-| Grounding / answer_guard | S63 |
+| Grounding / answer_guard | S63, S64 |
 | Login / WSL / UI port | S37–S45, S47, S49, S52 |
 | Graph Explorer | S50, S53, S54, S55, S56, S57, S58, S59, S60, S62 |
 | Offline / deps | S29, S46, S54 |

@@ -1263,6 +1263,9 @@ def chat(
         ):
             if k in stage_diag:
                 retrieval_trace[k] = stage_diag.get(k) or []
+        for k in ("rerank_backend", "rerank_error", "rerank_scores_top"):
+            if k in stage_diag:
+                retrieval_trace[k] = stage_diag.get(k)
         fa = dict(stage_diag.get("filters_applied") or {})
         fa["work_pin"] = bool(intent.work_stem or intent.work_stems) and bool(fa.get("work_pin", True))
         fa["author_pin"] = bool(name_contains)

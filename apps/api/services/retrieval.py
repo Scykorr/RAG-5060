@@ -140,6 +140,50 @@ def specifier_score_delta(question: str, name: str, *, text: str = "") -> float:
     return delta
 
 
+def apply_candidate_rerank(
+    question: str,
+    chunks: list[Chunk],
+    *,
+    rerank_mode: str,
+    filenames: dict[uuid.UUID, str] | None = None,
+    want_ending: bool = False,
+    work_stem: str | None = None,
+    model_ref: str | None = None,
+) -> tuple[list[Chunk], dict[str, Any]]:
+    """Model rerank with heuristic fallback. ``none``/``heuristic`` keep heuristic."""
+
+    mode = (rerank_mode or "heuristic").strip().lower()
+    diag: dict[str, Any] = {}
+    if mode == "model":
+        from apps.api.services.rerank import model_rerank
+
+        ordered, model_diag = model_rerank(question, chunks, model_ref=model_ref)
+        if model_diag.get("rerank_error"):
+            ordered = heuristic_rerank(
+                question,
+                chunks,
+                filenames=filenames,
+                want_ending=want_ending,
+                work_stem=work_stem,
+            )
+            diag["rerank_backend"] = "heuristic_fallback"
+            diag["rerank_error"] = model_diag.get("rerank_error")
+            return ordered, diag
+        diag["rerank_backend"] = "model"
+        if model_diag.get("rerank_scores_top") is not None:
+            diag["rerank_scores_top"] = model_diag.get("rerank_scores_top")
+        return ordered, diag
+    ordered = heuristic_rerank(
+        question,
+        chunks,
+        filenames=filenames,
+        want_ending=want_ending,
+        work_stem=work_stem,
+    )
+    diag["rerank_backend"] = "heuristic"
+    return ordered, diag
+
+
 def heuristic_rerank(
     question: str,
     chunks: list[Chunk],
@@ -937,20 +981,31 @@ def hybrid_retrieve(
                 max_per_document=max_per_doc,
                 max_per_section=2,
             )
-    elif rerank_mode in {"heuristic", "none"} or rerank_mode != "model":
+    else:
+        # model: /v1/rerank with heuristic fallback. heuristic/none: heuristic only.
+        # Both paths must diversify; the old ``!= "model"`` guard skipped all three.
         ver_ids = {c.version_id for c in ordered}
         names = {
             v.id: v.original_name
             for v in db.query(DocumentVersion).filter(DocumentVersion.id.in_(ver_ids)).all()
         }
-        ordered = heuristic_rerank(
+        profile = snap.get("profile") or {}
+        model_ref = (
+            policy.get("reranker_model_ref")
+            or profile.get("reranker_model_ref")
+            or "reranker"
+        )
+        ordered, rerank_diag = apply_candidate_rerank(
             question,
             ordered,
+            rerank_mode=str(rerank_mode),
             filenames=names,
             want_ending=want_ending,
             work_stem=work_stem,
+            model_ref=str(model_ref),
         )
         if diag is not None:
+            diag.update(rerank_diag)
             diag["reranked_top5_docs"] = _unique_doc_names(db, [c.id for c in ordered], limit=5)
         if want_ending and ordered:
             # Force true tail of the bound work (not only high-ordinal among FTS hits).
@@ -977,6 +1032,4 @@ def hybrid_retrieve(
             max_per_document=max_per_doc,
             max_per_section=2,
         )
-    elif diag is not None:
-        diag["reranked_top5_docs"] = _unique_doc_names(db, [c.id for c in ordered], limit=5)
     return ordered[:limit]

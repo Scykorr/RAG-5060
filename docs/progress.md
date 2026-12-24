@@ -1,4 +1,10 @@
-﻿## 2026-12-21 — 0.4.2-part11 (grounding / evidence / prompt-echo)
+﻿## 2026-12-22 — 0.4.2-part13 (model rerank + guard)
+
+- Подключён fastagg `/v1/rerank`; ветка `rerank_mode=model` больше не пропускает rerank и `diversify_chunks`. Общие правки `answer_guard`. Pytest **419**. Образ test2 `3e404780740c`.
+- Precheck: `n_ctx=16384`, `total_slots=1`. Pointer после рестарта fastagg съехал на `chunks_bge_m3_Q8_0_1024` и возвращён на `chunks_v1` без reprocess.
+- Eval graph_off: testkit ok **0.560**, source **0.917**, refusal **0.889**, FR **0.226**, NGS **10**; 4 вопроса оборвались при кратком отказе LLM. Normative ok **0.675**, source **0.950**, refusal **0.950**, FR **0.138**, NGS **9**. Отчёт `artifacts/part13/PART13_REPORT.md`. Коммит 0.4.2-part13.
+
+## 2026-12-21 — 0.4.2-part11 (grounding / evidence / prompt-echo)
 
 - Общие правки `answer_guard`: заголовок pack, speech-act meta, списки, словесные числительные, echo-head, money-claim, degenerate→extractive. Pytest **402**.
 - test2: `pre042p11` (откаты `pre042p8`/`p9`/`p10` сохранены); health 30B/4096/`chunks_v1`. Eval `artifacts/part11/eval_*_p11_mixed_off/`: testkit refusal **1.0**, extractive_on_neg **0**, citation **0.714**, ok **0.500**; normative refusal **1.0**, extractive_on_neg **0**, ok **0.388**. NGS 37→9 / 28→17. Отчёт `artifacts/part11/PART11_REPORT.md`. Push нет.

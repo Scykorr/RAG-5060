@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     # Explicit overrides only — empty means discover from fastagg roles.
     embedding_url: str | None = Field(default=None, validation_alias="EMBEDDING_URL")
     embedding_device: str | None = Field(default=None, validation_alias="EMBEDDING_DEVICE")
+    rerank_url: str | None = Field(default=None, validation_alias="RERANK_URL")
     ollama_context_length: int = Field(default=4096, validation_alias="OLLAMA_CONTEXT_LENGTH")
     compose_profile: str = Field(default="core", validation_alias="COMPOSE_PROFILE")
     # Host-published UI port (nginx); used in launcher_hints, not for bind inside container.
