@@ -1976,6 +1976,38 @@ def digit_in_text(digit: str, text: str) -> bool:
     return False
 
 
+_CAL_DATE_RE = re.compile(r"\b\d{1,2}\.\d{1,2}(?:\.\d{2,4})?\b")
+_CAL_TIME_RE = re.compile(r"\b\d{1,2}:\d{2}\b")
+_CAL_YEAR_RANGE_RE = re.compile(r"(?<!\d)\d{4}\s*[—–−\-]\s*\d{4}(?!\d)")
+
+
+def calendar_digit_anchors(question: str) -> set[str]:
+    """Digit tokens that belong to a calendar date or clock time in the question."""
+
+    found: set[str] = set()
+    q = question or ""
+    for rx in (_CAL_DATE_RE, _CAL_TIME_RE):
+        for m in rx.finditer(q):
+            found.update(re.findall(r"\d+", m.group(0)))
+            # Years are also stored without a leading-zero variant.
+            for tok in re.findall(r"\d+", m.group(0)):
+                found.add(str(int(tok)))
+    return found
+
+
+def blob_has_calendar_context(blob: str, question: str = "") -> bool:
+    """True when evidence already contains a calendar date, clock time, period, or the date's year."""
+
+    raw = blob or ""
+    if _CAL_DATE_RE.search(raw) or _CAL_TIME_RE.search(raw) or _CAL_YEAR_RANGE_RE.search(raw):
+        return True
+    for m in _CAL_DATE_RE.finditer(question or ""):
+        for tok in re.findall(r"\d{4}", m.group(0)):
+            if re.search(rf"(?<!\d){tok}(?!\d)", raw):
+                return True
+    return False
+
+
 def question_digit_anchors(question: str) -> list[str]:
     """Distinctive numbers/years from the question that must appear in evidence/excerpts.
 
@@ -2266,7 +2298,17 @@ def evidence_sufficient(
         return {"ok": True, "cover": 1.0, "missing": [], "keys": [], "digits": []}
     hits, still_missing = _stem_hits_in_text(keys, blob) if keys else ([], [])
     cover = len(hits) / max(1, len(keys)) if keys else 1.0
-    digit_missing = [d for d in digits if not digit_in_text(d, blob)]
+    calendar_anchors = calendar_digit_anchors(question)
+    blob_has_calendar = blob_has_calendar_context(blob, question)
+    digit_missing = []
+    for d in digits:
+        if digit_in_text(d, blob):
+            continue
+        # A state date/time need not be copied verbatim when sources already
+        # carry calendar dates or periods; the model can check the interval.
+        if d in calendar_anchors and blob_has_calendar:
+            continue
+        digit_missing.append(d)
     ok = cover >= float(min_key_cover) and not digit_missing and not attr_missing
     return {
         "ok": ok,

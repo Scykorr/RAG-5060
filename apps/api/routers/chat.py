@@ -904,6 +904,19 @@ def chat(
     except Exception:  # noqa: BLE001
         pass
     cfg = _eval_cfg(db)
+    core_q, user_fmt_instr = qi.split_question_and_instructions(body.question or "")
+    q_work = core_q or (body.question or "")
+    gen_question = q_work
+    if user_fmt_instr:
+        gen_question = (
+            q_work
+            + "\n\nДополнительные требования пользователя к формату ответа: "
+            + user_fmt_instr
+        )
+    fmt_diag = {
+        "format_instructions_stripped": bool(user_fmt_instr),
+        "format_instructions_chars": len(user_fmt_instr or ""),
+    }
     session = _session_for_user(db, user, body.session_id)
     if session.title in ("Новый чат", "New chat") or not session.title:
         session.title = _title_from_question(body.question)
@@ -937,27 +950,27 @@ def chat(
     # query_rewrite_mode: heuristic (default) | llm (extra generation; falls back to heuristic)
     rewrite_mode = (_setting(db, "query_rewrite_mode", "heuristic") or "heuristic").strip().lower()
     allow_llm_rewrite = rewrite_mode == "llm" or bool(
-        re.search(r"сравни|чем отличается", body.question or "", flags=re.I)
+        re.search(r"сравни|чем отличается", q_work or "", flags=re.I)
     )
     rewrite_meta = rewrite_and_decompose(
-        body.question,
+        q_work,
         history=hist_compact,
         model=model_hint,
         allow_llm=allow_llm_rewrite,
         mode=rewrite_mode,
     )
-    search_question = (rewrite_meta.get("rewritten") or body.question).strip() or body.question
+    search_question = (rewrite_meta.get("rewritten") or q_work).strip() or q_work
     subqueries = [s for s in (rewrite_meta.get("subqueries") or [search_question]) if str(s).strip()][:3]
     retrieval_trace: dict[str, Any] = {
         "rewrite": {
             "used_llm": bool(rewrite_meta.get("used_llm")),
             "method": rewrite_meta.get("method"),
-            "rewritten": search_question if search_question != body.question else None,
+            "rewritten": search_question if search_question != q_work else None,
             "subqueries": subqueries if len(subqueries) > 1 else None,
             "history_compressed": len(hist_prior) > len(hist_compact),
             "history_turns": len(hist_prior),
         },
-        "query_rewritten": search_question if search_question != (body.question or "").strip() else None,
+        "query_rewritten": search_question if search_question != (q_work or "").strip() else None,
         "dense_top5_docs": [],
         "bm25_top5_docs": [],
         "fused_top10_docs": [],
@@ -1034,6 +1047,7 @@ def chat(
             quality_meta = {
                 "generation_path": "catalog",
                 "support_ratio": 1.0,
+                **fmt_diag,
                 "retrieval": {
                     **retrieval_trace,
                     "filters_applied": {
@@ -1175,7 +1189,7 @@ def chat(
             s = (sq or "").strip()
             if s and s not in query_variants:
                 query_variants.append(s)
-        raw_q = (body.question or "").strip()
+        raw_q = (q_work or "").strip()
         if raw_q and raw_q not in query_variants and (
             retrieval_trace.get("query_rewritten") or len(query_variants) > 1
         ):
@@ -1302,9 +1316,9 @@ def chat(
         type_policy = load_type_policy(_setting(db, "graph_guard_type_policy", ""))
         guard_meta = decide_graph_use(
             intent_mode=effective_mode,
-            question=body.question,
+            question=q_work,
             type_policy=type_policy,
-            graph_assist_enabled=graph_on and is_graph_intent(effective_mode, body.question),
+            graph_assist_enabled=graph_on and is_graph_intent(effective_mode, q_work),
             related_count=0,
         )
         if chunks and guard_meta.get("graph_guard") not in {
@@ -1318,9 +1332,9 @@ def chat(
             weak = bool(edges) and all(float((e or {}).get("score") or 0) < 0.15 for e in edges if isinstance(e, dict))
             guard_meta = decide_graph_use(
                 intent_mode=effective_mode,
-                question=body.question,
+                question=q_work,
                 type_policy=type_policy,
-                graph_assist_enabled=graph_on and is_graph_intent(effective_mode, body.question),
+                graph_assist_enabled=graph_on and is_graph_intent(effective_mode, q_work),
                 related_count=len(related),
                 weak_edge=weak,
             )
@@ -1403,7 +1417,7 @@ def chat(
                 and budget >= 5000
             ):
                 strategy = "map_reduce"
-            if effective_mode == "general" and intent.intent == "general" and "сравни" in body.question.lower():
+            if effective_mode == "general" and intent.intent == "general" and "сравни" in q_work.lower():
                 strategy = "compare"
 
             try:
@@ -1482,6 +1496,7 @@ def chat(
                 "evidence": None,
                 "retrieval_rounds": 1,
                 "original_query": (body.question or "").strip(),
+                **fmt_diag,
                 "rewritten_query": None,
                 "retry_trigger_reason": None,
             }
@@ -1490,7 +1505,7 @@ def chat(
             # 0.4 cover: literary paraphrase often shares ~half of content stems;
             # digit/year anchors remain hard via evidence_sufficient.
             _ev = evidence_sufficient(
-                body.question,
+                q_work,
                 numbered,
                 chunks=packed_chunks,
                 min_key_cover=0.4,
@@ -1507,7 +1522,7 @@ def chat(
                 if not evidence_ok:
                     quality_meta["generation_path"] = "not_found"
                     return "не найдено в документах"
-                fb = honest_extractive(numbered, chunks=packed_chunks, question=body.question)
+                fb = honest_extractive(numbered, chunks=packed_chunks, question=q_work)
                 # honest_extractive may still refuse when the best excerpt is a weak
                 # one-token match; treat that as clean not_found, not extractive.
                 if not fb or "не найдено" in (fb or "").lower():
@@ -1519,7 +1534,20 @@ def chat(
             def _gen_checked(prompt: str, sources: list[str] | None = None, question: str | None = None) -> str:
                 nonlocal model
                 src = sources if sources is not None else numbered
-                qtext = question or body.question
+                qtext = question or q_work
+                gen_q = qtext
+                if user_fmt_instr and user_fmt_instr not in gen_q:
+                    gen_q = (
+                        gen_q
+                        + "\n\nДополнительные требования пользователя к формату ответа: "
+                        + user_fmt_instr
+                    )
+                if user_fmt_instr and user_fmt_instr not in (prompt or ""):
+                    prompt = (
+                        (prompt or "")
+                        + "\n\nДополнительные требования пользователя к формату ответа: "
+                        + user_fmt_instr
+                    )
                 try:
                     from apps.api.services.capabilities.runtime import get_capabilities_snapshot
 
@@ -1560,7 +1588,7 @@ def chat(
                 )
                 try:
                     gen = generate_rag(
-                        question=qtext,
+                        question=gen_q,
                         numbered_sources=src,
                         model=model_hint,
                         think=False,
@@ -1603,7 +1631,7 @@ def chat(
                     min_support=min_sup_f,
                     copy_ngram=copy_n,
                     copy_overlap=copy_r,
-                    question=qtext,
+                    question=q_work,
                     **polish_kw,
                 )
                 quality_meta["support_ratio"] = gate.get("support")
@@ -1630,7 +1658,7 @@ def chat(
                 short_sources = src[: max(2, len(src) // 2)]
                 try:
                     gen2 = generate_rag(
-                        question=qtext,
+                        question=gen_q,
                         numbered_sources=short_sources,
                         model=model_hint,
                         think=False,
@@ -1661,7 +1689,7 @@ def chat(
                     min_support=min_sup_f,
                     copy_ngram=copy_n,
                     copy_overlap=copy_r,
-                    question=qtext,
+                    question=q_work,
                     **polish_kw,
                 )
                 quality_meta["support_ratio"] = gate2.get("support")
@@ -1690,13 +1718,13 @@ def chat(
                 quality_meta["polish"] = polish_blob
                 answer = "не найдено в документах"
                 outcome = "not_found"
-            elif effective_mode == "cloze" or (cfg["mode"] == "cloze" and "_____" in body.question):
+            elif effective_mode == "cloze" or (cfg["mode"] == "cloze" and "_____" in q_work):
                 candidates = _extract_entity_candidates([c.text for c in chunks])
-                fb = _cloze_fallback(body.question, chunks)
+                fb = _cloze_fallback(q_work, chunks)
                 if fb and _norm_ru(fb) not in _ENTITY_DENY:
                     answer = fb
                 else:
-                    prompt = _prompt_for_mode("cloze", body.question, numbered, candidates=candidates or None)
+                    prompt = _prompt_for_mode("cloze", q_work, numbered, candidates=candidates or None)
                     answer = _gen_checked(prompt)
                     answer = _postprocess_cloze_answer(answer or "", candidates)
                     if (
@@ -1706,9 +1734,9 @@ def chat(
                         or len(answer) > 120
                     ):
                         answer = fb or answer
-            elif strategy == "compare" or re.search(r"сравни|чем отличается|у кого из", body.question, flags=re.I):
+            elif strategy == "compare" or re.search(r"сравни|чем отличается|у кого из", q_work, flags=re.I):
                 found: list[tuple[str, str]] = []
-                qlow = body.question.lower()
+                qlow = q_work.lower()
                 for ru, key in sorted(qi.AUTHOR_ALIASES.items(), key=lambda x: -len(x[0])):
                     if ru in qlow and key not in [k for _, k in found]:
                         found.append((ru, key))
@@ -1721,7 +1749,7 @@ def chat(
                     sub = hybrid_retrieve(
                         db,
                         user.tenant_id,
-                        body.question,
+                        q_work,
                         limit=min(4, limit),
                         scan=scan,
                         filename_prefix=cfg["prefix"],
@@ -1734,7 +1762,7 @@ def chat(
                     who = key or "объект"
                     try:
                         part = generate_rag(
-                            question=f"Кратко (2 предложения) только про {who}. {body.question}",
+                            question=f"Кратко (2 предложения) только про {who}. {q_work}",
                             numbered_sources=block,
                             model=model_hint,
                             think=False,
@@ -1755,7 +1783,7 @@ def chat(
                 prompt = (
                     "Сравни объекты только по этим сводкам. 3–5 предложений. "
                     "Если сводок мало — так и скажи.\n"
-                    f"Вопрос: {body.question}\nСводки:\n" + "\n".join(partials)
+                    f"Вопрос: {q_work}\nСводки:\n" + "\n".join(partials)
                 )
                 answer = _gen_checked(prompt)
             elif strategy == "map_reduce" and effective_mode in {"author_overview", "summarize"}:
@@ -1768,7 +1796,7 @@ def chat(
                     )
                     try:
                         part_ans = generate_rag(
-                            question=body.question,
+                            question=q_work,
                             numbered_sources=part_num,
                             model=model_hint,
                             think=False,
@@ -1780,17 +1808,17 @@ def chat(
                 prompt = (
                     "Собери связный краткий ответ только из промежуточных сводок. "
                     "Если мало данных — «не найдено в документах».\n"
-                    f"Вопрос: {body.question}\nСводки:\n" + "\n".join(synth_sources)
+                    f"Вопрос: {q_work}\nСводки:\n" + "\n".join(synth_sources)
                 )
                 answer = _gen_checked(prompt, sources=synth_sources)
             elif effective_mode in {"author_overview", "summarize"}:
-                prompt = qi.prompt_for_intent(intent, body.question, numbered)
+                prompt = qi.prompt_for_intent(intent, q_work, numbered)
                 answer = _gen_checked(prompt)
             else:
                 mode = "extractive" if effective_mode == "extractive" else cfg["mode"]
                 if mode not in {"extractive", "cloze", "general"}:
                     mode = "general"
-                prompt = _prompt_for_mode(mode, body.question, numbered, candidates=None)
+                prompt = _prompt_for_mode(mode, q_work, numbered, candidates=None)
                 answer = _gen_checked(prompt)
 
             # 0.4.2-part10: one optional agentic retrieval round (hard cap = 1).
@@ -1810,14 +1838,14 @@ def chat(
                 _miss = []
                 if isinstance(quality_meta.get("evidence"), dict):
                     _miss = list(quality_meta["evidence"].get("missing") or [])
-                _ref = reformulate_for_retrieval(body.question, missing_stems=_miss)
-                _rw = str(_ref.get("rewritten") or "").strip() or body.question
+                _ref = reformulate_for_retrieval(q_work, missing_stems=_miss)
+                _rw = str(_ref.get("rewritten") or "").strip() or q_work
                 quality_meta["rewritten_query"] = _rw
                 quality_meta["retry_trigger_reason"] = _trigger
                 quality_meta["retrieval_rounds"] = 2
                 retrieval_trace["agentic"] = {
                     "trigger": _trigger,
-                    "original_query": body.question,
+                    "original_query": q_work,
                     "rewritten_query": _rw,
                     "method": _ref.get("method"),
                 }
@@ -1873,7 +1901,7 @@ def chat(
                             return_chunks=True,
                         )
                         _ev2 = evidence_sufficient(
-                            body.question,
+                            q_work,
                             numbered2,
                             chunks=packed2,
                             min_key_cover=0.4,
@@ -1898,12 +1926,12 @@ def chat(
                             if mode2 not in {"extractive", "cloze", "general"}:
                                 mode2 = "general"
                             if effective_mode in {"author_overview", "summarize"}:
-                                prompt2 = qi.prompt_for_intent(intent, body.question, numbered)
+                                prompt2 = qi.prompt_for_intent(intent, q_work, numbered)
                             else:
                                 prompt2 = _prompt_for_mode(
-                                    mode2, body.question, numbered, candidates=None
+                                    mode2, q_work, numbered, candidates=None
                                 )
-                            answer = _gen_checked(prompt2, sources=numbered, question=body.question)
+                            answer = _gen_checked(prompt2, sources=numbered, question=q_work)
                             if "не найдено" in (answer or "").lower():
                                 quality_meta["generation_path"] = "not_found"
                                 if not quality_meta.get("refuse_reason"):
@@ -1937,13 +1965,13 @@ def chat(
                     (retrieval_trace.get("graph") or {}).get("question_type") == "overview"
                 )
                 cover = sources_cover_question(
-                    search_question or body.question,
+                    search_question or q_work,
                     numbered,
                     overview=_overview_intent,
                 )
                 sc = answer_supported(answer or "", numbered)
                 retrieval_trace["selfcheck"] = {"cover": cover, "round1": sc}
-                q_terms = len(re.findall(r"[а-яa-zё]{4,}", (body.question or "").lower(), flags=re.I))
+                q_terms = len(re.findall(r"[а-яa-zё]{4,}", (q_work or "").lower(), flags=re.I))
                 _ans_low = (answer or "").lower()
                 _already_refused = sc.get("reason") == "honest_refusal" or any(
                     x in _ans_low
@@ -2021,13 +2049,13 @@ def chat(
                                 "general"
                                 if effective_mode not in {"extractive", "cloze", "general"}
                                 else effective_mode,
-                                body.question,
+                                q_work,
                                 numbered,
                                 candidates=None,
                             )
                             if effective_mode in {"author_overview", "summarize"}:
-                                prompt2 = qi.prompt_for_intent(intent, body.question, numbered)
-                            answer2 = _gen_checked(prompt2, sources=numbered, question=body.question)
+                                prompt2 = qi.prompt_for_intent(intent, q_work, numbered)
+                            answer2 = _gen_checked(prompt2, sources=numbered, question=q_work)
                             sc2 = answer_supported(answer2 or "", numbered)
                             retrieval_trace["selfcheck"]["round2"] = sc2
                             if sc2.get("ok") or sc2.get("reason") == "honest_refusal":

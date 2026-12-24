@@ -458,6 +458,81 @@ def _soft_author_from_catalog(
     return None, None
 
 
+_FORMAT_INSTR_RE = re.compile(
+    r"(?is)(?:"
+    r"\b(?:отвечай|ответь|answer|reply)\b|"
+    r"\b(?:дай|дайте|укажи|укажите|приведи|приведите|добавь|добавьте|включи|включите|"
+    r"include|cite|list)\b.{0,120}"
+    r"(?:документ|источник|ссылк|раздел|пункт|редакц|цитат|кратко|подробно|"
+    r"списк|таблиц|по\s+пункт|русск|document|source|section|quote)|"
+    r"\b(?:используй|используйте|use)\s+(?:только|only)\b.{0,60}"
+    r"(?:документ|коллекц|баз|контекст|document|collection|context)|"
+    r"если\s+(?:данных|информации|сведений)\s+(?:недостаточно|не\s+хватает|нет)\b|"
+    r"if\s+(?:data|information|evidence)\s+(?:is\s+)?(?:insufficient|missing|unavailable)\b|"
+    r"не\s+выдумывай|не\s+додумывай|не\s+подменяй|без\s+воды|строго\s+по\b|"
+    r"do\s+not\s+(?:invent|fabricate|substitute)|don'?t\s+(?:invent|fabricate)"
+    r")"
+)
+
+
+def _looks_like_format_instruction(text: str) -> bool:
+    chunk = (text or "").strip()
+    if not chunk or "?" in chunk:
+        return False
+    return bool(_FORMAT_INSTR_RE.search(chunk))
+
+
+def _split_tail_sentences(text: str) -> list[str]:
+    parts = re.split(r"(?<=[.!])\s+", (text or "").strip())
+    return [p.strip() for p in parts if p.strip()]
+
+
+def split_question_and_instructions(text: str) -> tuple[str, str]:
+    """Separate the content question from trailing answer-format instructions."""
+
+    raw = (text or "").strip()
+    if not raw:
+        return "", ""
+
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n|\n", raw) if p.strip()]
+    kept: list[str] = []
+    instr: list[str] = []
+    if len(paragraphs) >= 2:
+        cut = len(paragraphs)
+        while cut > 1 and _looks_like_format_instruction(paragraphs[cut - 1]):
+            cut -= 1
+        kept = paragraphs[:cut]
+        instr = paragraphs[cut:]
+    else:
+        kept = paragraphs or [raw]
+
+    core = "\n".join(kept).strip()
+    # Trailing sentences after the content question, typically after «?».
+    qpos = core.rfind("?")
+    if qpos >= 0 and qpos < len(core) - 1:
+        head = core[: qpos + 1].strip()
+        tail = core[qpos + 1 :].strip()
+        tail_parts = _split_tail_sentences(tail)
+        if tail_parts and all(_looks_like_format_instruction(p) for p in tail_parts):
+            instr = tail_parts + instr
+            core = head
+    elif "?" not in core:
+        sentences = _split_tail_sentences(core)
+        if len(sentences) >= 2:
+            cut = len(sentences)
+            while cut > 1 and _looks_like_format_instruction(sentences[cut - 1]):
+                cut -= 1
+            if cut < len(sentences):
+                instr = sentences[cut:] + instr
+                core = " ".join(sentences[:cut]).strip()
+
+    core = core.strip()
+    fmt = "\n".join(instr).strip()
+    if not fmt or len(core) < 8:
+        return raw, ""
+    return core, fmt
+
+
 def analyze_query(
     question: str,
     *,

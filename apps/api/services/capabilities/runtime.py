@@ -22,6 +22,49 @@ _LOCK = threading.RLock()
 _SNAPSHOT: dict[str, Any] | None = None
 _WATCHER_STARTED = False
 _IMPROVE_QUEUE: list[dict[str, Any]] = []
+_MIN_CTX_SYNCED = False
+
+
+def rag_min_ctx() -> int:
+    """Context floor requested from fastagg. Never below 8192; default 16384."""
+
+    try:
+        from apps.api.settings import get_settings
+
+        raw = int(getattr(get_settings(), "rag_min_ctx", 16384) or 16384)
+    except Exception:  # noqa: BLE001
+        raw = 16384
+    return max(8192, raw)
+
+
+def sync_fastagg_min_ctx(*, force: bool = False) -> dict[str, Any]:
+    """POST /fastagg/requirements so the aggregator does not drop the window to 4096."""
+
+    global _MIN_CTX_SYNCED
+    if _MIN_CTX_SYNCED and not force:
+        return {"ok": True, "skipped": True}
+    min_ctx = rag_min_ctx()
+    try:
+        import httpx
+
+        from apps.api.services.capabilities.discover import fastagg_base_url
+
+        base = (fastagg_base_url() or "").rstrip("/")
+        if not base:
+            return {"ok": False, "error": "no_fastagg_url", "min_ctx": min_ctx}
+        with httpx.Client(timeout=8.0) as client:
+            resp = client.post(
+                f"{base}/fastagg/requirements",
+                json={"min_ctx": min_ctx, "source": "rag5060"},
+            )
+        ok = 200 <= int(resp.status_code) < 300
+        if ok:
+            _MIN_CTX_SYNCED = True
+        log.info("fastagg_min_ctx_sync", min_ctx=min_ctx, status=resp.status_code, ok=ok)
+        return {"ok": ok, "min_ctx": min_ctx, "status": resp.status_code}
+    except Exception as exc:  # noqa: BLE001
+        log.warning("fastagg_min_ctx_sync_failed", error=type(exc).__name__, min_ctx=min_ctx)
+        return {"ok": False, "error": type(exc).__name__, "min_ctx": min_ctx}
 
 
 def _empty_snapshot(reason: str) -> dict[str, Any]:
@@ -42,6 +85,7 @@ def refresh_capabilities(*, force_probe: bool = False) -> dict[str, Any]:
     """Refresh discovery + probes + policy."""
 
     global _SNAPSHOT
+    sync_fastagg_min_ctx()
     disc = discover_fastagg()
     profile = resource_profile_from_discovery(disc)
     # Optional: accept injected nodes for tests / future cluster API

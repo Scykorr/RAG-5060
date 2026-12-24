@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     embedding_device: str | None = Field(default=None, validation_alias="EMBEDDING_DEVICE")
     rerank_url: str | None = Field(default=None, validation_alias="RERANK_URL")
     ollama_context_length: int = Field(default=4096, validation_alias="OLLAMA_CONTEXT_LENGTH")
+    # RAG asks the aggregator to keep at least this window. Floor is applied at sync time.
+    rag_min_ctx: int = Field(default=16384, validation_alias="RAG_MIN_CTX")
     compose_profile: str = Field(default="core", validation_alias="COMPOSE_PROFILE")
     # Host-published UI port (nginx); used in launcher_hints, not for bind inside container.
     rag_ui_port: int = Field(default=18080, validation_alias="RAG_UI_PORT")
