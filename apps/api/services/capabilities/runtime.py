@@ -145,10 +145,49 @@ def _on_profile_changed(prev: dict[str, Any] | None, snap: dict[str, Any]) -> No
         snap["improve_queue"] = list(_IMPROVE_QUEUE)
         log.info("capabilities_improve_queued", kind=item["kind"])
         try:
-            from apps.api.services.reprocess import start_reprocess
+            from apps.api.db import SessionLocal
+            from apps.api.services.reprocess import (
+                decide_embedding_recovery,
+                inspect_active_embedding_index,
+                start_reprocess,
+            )
 
-            start_reprocess(scope="embeddings", where="all")
-            item["status"] = "started"
+            db = SessionLocal()
+            try:
+                health = inspect_active_embedding_index(db)
+            finally:
+                db.close()
+            if health.get("inspect_error"):
+                # A failed inspect must not be treated as an empty index.
+                action = "skip"
+                item["inspect_error"] = health.get("inspect_error")
+            else:
+                action = decide_embedding_recovery(
+                    collection_exists=bool(health.get("collection_exists")),
+                    points=int(health.get("points") or 0),
+                    collection_model=health.get("collection_model"),
+                    collection_dim=health.get("collection_dim"),
+                    current_model=health.get("current_model"),
+                    current_dim=health.get("current_dim"),
+                    pending_chunks=int(health.get("pending_chunks") or 0),
+                )
+            item["recovery_action"] = action
+            item["active_collection"] = health.get("collection")
+            if action == "skip":
+                item["status"] = (
+                    "skipped_inspect_error" if health.get("inspect_error") else "skipped_healthy_index"
+                )
+                log.info(
+                    "embedding_recovery_skipped",
+                    collection=health.get("collection"),
+                    points=health.get("points"),
+                )
+            elif action == "pending":
+                start_reprocess(scope="embeddings", where="pending")
+                item["status"] = "started_pending"
+            else:
+                start_reprocess(scope="embeddings", where="all")
+                item["status"] = "started"
         except Exception as exc:  # noqa: BLE001
             item["status"] = f"start_failed:{type(exc).__name__}"
             log.warning("auto_reprocess_failed", error=type(exc).__name__)

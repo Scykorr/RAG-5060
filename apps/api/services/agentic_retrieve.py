@@ -10,6 +10,7 @@ RETRY_TRIGGERS = frozenset(
         "evidence_gate",
         "not_found_unspecified",
         "no_grounded_sentences",
+        "measure_subject_mismatch",
     }
 )
 

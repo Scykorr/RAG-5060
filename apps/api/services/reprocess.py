@@ -132,6 +132,91 @@ def decide_embedding_reprocess_outcome(
     }
 
 
+def _norm_model_ref(value: str | None) -> str:
+    raw = (value or "").strip().lower().replace("\\", "/")
+    raw = raw.rsplit("/", 1)[-1]
+    if raw.endswith(".gguf"):
+        raw = raw[: -len(".gguf")]
+    return raw
+
+
+def decide_embedding_recovery(
+    *,
+    collection_exists: bool,
+    points: int,
+    collection_model: str | None,
+    collection_dim: int | None,
+    current_model: str | None,
+    current_dim: int | None,
+    pending_chunks: int,
+) -> str:
+    """skip | pending | all. Healthy same-model index must not be fully rebuilt."""
+
+    model_ok = True
+    if collection_model and current_model:
+        model_ok = _norm_model_ref(collection_model) == _norm_model_ref(current_model)
+    dim_ok = True
+    if collection_dim and current_dim:
+        dim_ok = int(collection_dim) == int(current_dim)
+    healthy = bool(collection_exists) and int(points or 0) > 0 and model_ok and dim_ok
+    if healthy and int(pending_chunks or 0) <= 0:
+        return "skip"
+    if healthy and int(pending_chunks or 0) > 0:
+        return "pending"
+    return "all"
+
+
+def inspect_active_embedding_index(db: Session) -> dict[str, Any]:
+    """Active collection health for embedding recovery. Does not write Qdrant."""
+
+    from apps.api.services.qdrant_active import active_collection
+
+    st = embedding_status()
+    coll = active_collection(db)
+    out: dict[str, Any] = {
+        "collection": coll,
+        "collection_exists": False,
+        "points": 0,
+        "collection_model": None,
+        "collection_dim": None,
+        "current_model": st.get("model_ref"),
+        "current_dim": st.get("dim"),
+        "pending_chunks": 0,
+    }
+    pending = 0
+    for ch in db.query(Chunk).yield_per(500):
+        meta = ch.metadata_json or {}
+        status = str(meta.get("embedding_status") or "")
+        if status in {"pending", "empty"} or meta.get("embedding_pending"):
+            pending += 1
+    out["pending_chunks"] = pending
+    try:
+        from qdrant_client import QdrantClient
+
+        from apps.api.settings import get_settings
+
+        client = QdrantClient(url=get_settings().qdrant_url, timeout=30)
+        names = {c.name for c in client.get_collections().collections}
+        if coll not in names:
+            return out
+        info = client.get_collection(coll)
+        out["collection_exists"] = True
+        out["points"] = int(getattr(info, "points_count", 0) or 0)
+        vectors = getattr(getattr(getattr(info, "config", None), "params", None), "vectors", None)
+        size = getattr(vectors, "size", None)
+        if size:
+            out["collection_dim"] = int(size)
+        points, _offset = client.scroll(
+            collection_name=coll, limit=1, with_payload=True, with_vectors=False
+        )
+        if points:
+            payload = points[0].payload or {}
+            out["collection_model"] = payload.get("embedding_model_id")
+    except Exception as exc:  # noqa: BLE001
+        out["inspect_error"] = type(exc).__name__
+    return out
+
+
 def start_reprocess(*, scope: str, where: str = "all", tenant_id: uuid.UUID | None = None) -> dict[str, Any]:
     scope = (scope or "").strip().lower()
     if scope not in {"embeddings", "normalize", "analysis", "rechunk"}:
@@ -188,15 +273,17 @@ def _run_job(*, job_id: str, scope: str, where: str, tenant_id: uuid.UUID | None
     try:
         _set(detail=f"scanning {scope}")
         versions = _versions_query(db, where, tenant_id).all()
-        if scope == "embeddings" and where in {"all", "stub", "empty"}:
+        if scope == "embeddings" and where in {"all", "stub", "empty", "pending", "embedding_pending"}:
             extra = []
             for v in list(versions):
-                if where == "empty":
+                if where in {"empty", "pending", "embedding_pending"}:
                     has_empty = False
                     for ch in db.query(Chunk).filter(Chunk.version_id == v.id).limit(200).all():
                         if (ch.metadata_json or {}).get("embedding_status") in {"empty", "pending"}:
                             has_empty = True
                             break
+                    if v.status in {"embedding_pending", "embedding", "pending"}:
+                        has_empty = True
                     if has_empty:
                         extra.append(v)
                     continue
@@ -211,7 +298,7 @@ def _run_job(*, job_id: str, scope: str, where: str, tenant_id: uuid.UUID | None
                 if where == "stub" and st == "ok":
                     continue
                 extra.append(v)
-            if where in {"stub", "empty"}:
+            if where in {"stub", "empty", "pending", "embedding_pending"}:
                 versions = extra
         total = len(versions)
         _set(total=total, done=0, progress=0, detail=f"total={total}")
@@ -220,7 +307,7 @@ def _run_job(*, job_id: str, scope: str, where: str, tenant_id: uuid.UUID | None
             return
 
         if scope == "embeddings":
-            _reprocess_embeddings(db, versions, job_id)
+            _reprocess_embeddings(db, versions, job_id, where=where)
         elif scope == "normalize":
             _reprocess_normalize(db, versions, job_id)
         elif scope == "rechunk":
@@ -327,6 +414,19 @@ def _upsert_clean(
         collection=new_coll,
         db=None,
     )
+    # Filename payload + keyword index are mandatory on every embedding upsert.
+    try:
+        from qdrant_client import QdrantClient
+
+        from apps.api.services.qdrant_payload import ensure_filename_payload_index
+        from apps.api.settings import get_settings
+
+        ensure_filename_payload_index(
+            QdrantClient(url=get_settings().qdrant_url, timeout=30),
+            new_coll,
+        )
+    except Exception:  # noqa: BLE001
+        log.warning("filename_payload_index_skipped", collection=new_coll)
     for c in clean_chunks:
         meta = dict(c.metadata_json or {})
         meta["embedding_model_id"] = emb.get("model_ref") or model_ref
@@ -341,7 +441,13 @@ def _upsert_clean(
     return n, empty_chunks
 
 
-def _reprocess_embeddings(db: Session, versions: list[DocumentVersion], job_id: str) -> None:
+def _reprocess_embeddings(
+    db: Session,
+    versions: list[DocumentVersion],
+    job_id: str,
+    *,
+    where: str = "all",
+) -> None:
     st = embedding_status()
     if not st.get("available"):
         done = 0
@@ -370,8 +476,13 @@ def _reprocess_embeddings(db: Session, versions: list[DocumentVersion], job_id: 
     settings_dim = int(st.get("dim") or 0) or None
     model_ref = str(st.get("model_ref") or "embedder")
     slug = "".join(ch if ch.isalnum() else "_" for ch in model_ref)[:40]
-    new_coll = f"chunks_{slug}_{settings_dim or 'd'}"[:60]
     previous = active_collection(db)
+    pending_only = (where or "all").lower() in {"pending", "embedding_pending", "empty"}
+    # Catch-up of a few pending chunks stays in the active collection and keeps the pointer.
+    if pending_only and previous:
+        new_coll = previous
+    else:
+        new_coll = f"chunks_{slug}_{settings_dim or 'd'}"[:60]
     _set(detail=f"target_collection={new_coll} previous={previous} (old kept)")
     t_embed = time.perf_counter()
     chunks_done = 0
@@ -588,8 +699,11 @@ def _reprocess_embeddings(db: Session, versions: list[DocumentVersion], job_id: 
         and not request_errors
         and coverage_ok
     ):
-        set_active_collection(db, new_coll)
-        switched = True
+        if new_coll != previous:
+            set_active_collection(db, new_coll)
+            switched = True
+        else:
+            switched = False
     elif chunks_done > 0 and not coverage_ok and not request_errors:
         # Surface under-count as empty/incomplete so status is not a false "completed".
         empty_n = max(empty_n, max(0, chunks_done - points_n))

@@ -1441,26 +1441,13 @@ def chat(
                 section_from_chunk,
             )
 
-            citations = []
-            for i, ch in enumerate(packed_chunks, start=1):
-                pref = None
-                if isinstance(ch.metadata_json, dict):
-                    pref = ch.metadata_json.get("preferred_author_key")
-                doc_name = source_label_from_filename(
-                    name_by_ver.get(ch.version_id, "") or "", preferred_author=pref
-                ) or (name_by_ver.get(ch.version_id) or str(ch.document_id))
-                entry = build_citation_entry(
-                    document=doc_name,
-                    section=section_from_chunk(ch),
-                    quote=(ch.text or "")[:180],
-                    source_text=ch.text or "",
-                    chunk_id=str(ch.id),
-                    document_id=str(ch.document_id),
-                    page=ch.page_start,
-                    version_id=str(ch.version_id),
-                )
-                entry["label_index"] = i
-                citations.append(entry)
+            from apps.api.services.citation_format import citations_from_packed_chunks
+
+            citations = citations_from_packed_chunks(
+                packed_chunks,
+                name_by_ver=name_by_ver,
+                label_fn=source_label_from_filename,
+            )
             retrieved_payload = retrieved_top5(
                 packed_chunks, name_by_ver=name_by_ver, stage="packed_for_generation"
             )
@@ -1757,16 +1744,14 @@ def chat(
                         partials.append(f"{who}: " + (sub[0].text or "")[:240])
                     for ch in sub[:2]:
                         if all(c.get("chunk_id") != str(ch.id) for c in citations):
-                            citations.append(
-                                {
-                                    "document_id": str(ch.document_id),
-                                    "version_id": str(ch.version_id),
-                                    "chunk_id": str(ch.id),
-                                    "page": ch.page_start,
-                                    "section": source_label_from_filename(name_by_ver.get(ch.version_id, "")),
-                                    "label": len(citations) + 1,
-                                }
+                            built = citations_from_packed_chunks(
+                                [ch],
+                                name_by_ver=name_by_ver,
+                                label_fn=source_label_from_filename,
                             )
+                            if built:
+                                built[0]["label_index"] = len(citations) + 1
+                                citations.append(built[0])
                 prompt = (
                     "Сравни объекты только по этим сводкам. 3–5 предложений. "
                     "Если сводок мало — так и скажи.\n"
@@ -1904,24 +1889,11 @@ def chat(
                             numbered = numbered2
                             packed_chunks = packed2
                             evidence_ok = True
-                            citations = []
-                            for i, ch in enumerate(packed_chunks, start=1):
-                                pref = None
-                                if isinstance(ch.metadata_json, dict):
-                                    pref = ch.metadata_json.get("preferred_author_key")
-                                label = source_label_from_filename(
-                                    name_by_ver.get(ch.version_id, ""), preferred_author=pref
-                                )
-                                citations.append(
-                                    {
-                                        "document_id": str(ch.document_id),
-                                        "version_id": str(ch.version_id),
-                                        "chunk_id": str(ch.id),
-                                        "page": ch.page_start,
-                                        "section": label or None,
-                                        "label": i,
-                                    }
-                                )
+                            citations = citations_from_packed_chunks(
+                                packed_chunks,
+                                name_by_ver=name_by_ver,
+                                label_fn=source_label_from_filename,
+                            )
                             mode2 = "extractive" if effective_mode == "extractive" else cfg["mode"]
                             if mode2 not in {"extractive", "cloze", "general"}:
                                 mode2 = "general"
@@ -2040,24 +2012,11 @@ def chat(
                         if numbered2:
                             packed_chunks = packed2
                             numbered = numbered2
-                            citations = []
-                            for i, ch in enumerate(packed_chunks, start=1):
-                                pref = None
-                                if isinstance(ch.metadata_json, dict):
-                                    pref = ch.metadata_json.get("preferred_author_key")
-                                label = source_label_from_filename(
-                                    name_by_ver.get(ch.version_id, ""), preferred_author=pref
-                                )
-                                citations.append(
-                                    {
-                                        "document_id": str(ch.document_id),
-                                        "version_id": str(ch.version_id),
-                                        "chunk_id": str(ch.id),
-                                        "page": ch.page_start,
-                                        "section": label or None,
-                                        "label": i,
-                                    }
-                                )
+                            citations = citations_from_packed_chunks(
+                                packed_chunks,
+                                name_by_ver=name_by_ver,
+                                label_fn=source_label_from_filename,
+                            )
                             prompt2 = _prompt_for_mode(
                                 "general"
                                 if effective_mode not in {"extractive", "cloze", "general"}
@@ -2104,11 +2063,17 @@ def chat(
                     lab_i = None
                 in_text = lab_i is not None and f"[{lab_i}]" in (answer or "")
                 if in_text or (labels_from_meta and lab_i in labels_from_meta):
-                    used.append(c)
+                    from apps.api.services.citation_format import citation_is_resolved
+
+                    if citation_is_resolved(c):
+                        used.append(c)
             if not used and answer and "не найдено" not in (answer or "").lower():
                 # Keep at most top-2 packed sources when model omitted markers but answer is grounded.
+                from apps.api.services.citation_format import citation_is_resolved
+
                 for c in citations[:2]:
-                    used.append(c)
+                    if citation_is_resolved(c):
+                        used.append(c)
             low = (answer or "").lower()
             refuse = any(
                 x in low

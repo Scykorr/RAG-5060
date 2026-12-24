@@ -79,6 +79,61 @@ def format_citation_label(
     return "[" + " · ".join(parts) + "]"
 
 
+def citations_from_packed_chunks(
+    packed_chunks: list[Any],
+    *,
+    name_by_ver: dict[Any, str] | None = None,
+    label_fn: Any = None,
+) -> list[dict[str, Any]]:
+    """Build citation rows with document, quote and label_index for every packed chunk."""
+
+    name_by_ver = name_by_ver or {}
+    out: list[dict[str, Any]] = []
+    for i, ch in enumerate(packed_chunks or [], start=1):
+        pref = None
+        meta = getattr(ch, "metadata_json", None)
+        if isinstance(meta, dict):
+            pref = meta.get("preferred_author_key")
+        raw_name = name_by_ver.get(getattr(ch, "version_id", None), "") or ""
+        if label_fn is not None:
+            doc_name = label_fn(raw_name, preferred_author=pref) or raw_name
+        else:
+            doc_name = raw_name
+        if not doc_name:
+            doc_name = str(getattr(ch, "document_id", "") or "")
+        entry = build_citation_entry(
+            document=doc_name,
+            section=section_from_chunk(ch),
+            quote=(getattr(ch, "text", None) or "")[:180],
+            source_text=getattr(ch, "text", None) or "",
+            chunk_id=str(getattr(ch, "id", "") or ""),
+            document_id=str(getattr(ch, "document_id", "") or ""),
+            page=getattr(ch, "page_start", None),
+            version_id=str(getattr(ch, "version_id", "") or ""),
+        )
+        entry["label_index"] = i
+        out.append(entry)
+    return out
+
+
+def citation_is_resolved(entry: dict[str, Any] | None) -> bool:
+    """A shipped citation must name a real fragment, not a null stub."""
+
+    if not isinstance(entry, dict):
+        return False
+    doc = entry.get("document")
+    quote = entry.get("quote")
+    lab = entry.get("label_index")
+    if doc is None or str(doc).strip() == "":
+        return False
+    if quote is None or str(quote).strip() == "":
+        return False
+    try:
+        return int(lab) >= 1
+    except (TypeError, ValueError):
+        return False
+
+
 def build_citation_entry(
     *,
     document: str,

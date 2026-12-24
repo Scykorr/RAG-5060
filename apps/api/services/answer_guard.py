@@ -269,10 +269,22 @@ def _peel_head_has_reliable_anchor(head: str) -> bool:
     return False
 
 
+def strip_leading_step_marker(answer: str) -> str:
+    """Drop a leaked round/step index such as ``1\\n\\n`` or ``1 `` before prose."""
+
+    a = answer or ""
+    a = re.sub(r"^\s*\d{1,2}\s*(?:\r?\n\s*)+", "", a)
+    # After whitespace collapse the same leak is a lone leading index before a capital.
+    a = re.sub(r"^\s*\d{1,2}\s+(?=[A-ZА-ЯЁ«\"])", "", a)
+    return a
+
+
 def post_filter_answer(answer: str) -> str:
     """Strip role leaks, think tags leftovers, and English meta-reasoning blocks."""
 
-    a = clean_answer_text(answer)
+    a = strip_leading_step_marker(answer)
+    a = clean_answer_text(a)
+    a = strip_leading_step_marker(a)
     a = re.sub(r"<think>[\s\S]*?</think>", "", a, flags=re.I)
     a = peel_final_answer(a)
     # Drop role-play prefixes / leaked turns
@@ -1352,6 +1364,11 @@ def polish_answer_citations(
             refuse = True
             refuse_reason = f"missing_attribute:{attr_miss[0]}"
             polished = "не найдено в документах"
+        elif measure_subject_unsupported(question, polished, cited_blob):
+            # A number from the same document must still name the asked measure subject.
+            refuse = True
+            refuse_reason = "measure_subject_mismatch"
+            polished = "не найдено в документах"
         elif not agent_focus_gate_ok(question, polished, sources):
             # Who/name questions must ship at least one source-grounded proper entity.
             refuse = True
@@ -2060,6 +2077,104 @@ def question_attribute_cues(question: str) -> list[str]:
             if v and k not in found:
                 found.append(k)
     return found
+
+
+_MEASURE_ASK_RE = re.compile(
+    r"(?i)(?:"
+    r"скольк\w*\s+составляет|"
+    r"како[йв]\s+размер|"
+    r"каков\w*\s+размер|"
+    r"каков\w*\s+срок|"
+    r"како[йв]\s+срок|"
+    r"какова\s+сумм|"
+    r"какая\s+сумм|"
+    r"какова\s+величин|"
+    r"скольк\w*\s+(?:стоит|составляет)"
+    r")"
+)
+
+_MEASURE_STOP = {
+    "сколько", "составляет", "какой", "какая", "каков", "какова", "каково",
+    "размер", "размера", "срок", "срока", "сумма", "суммы", "величина",
+    "закон", "закона", "закону", "законе", "кодекс", "кодекса", "статья",
+    "статьи", "статье", "федеральный", "федерального", "документ", "документа",
+    "номер", "пункт", "пункта", "российской", "федерации", "году", "года",
+    "максимальный", "максимальная", "максимальное", "минимальный", "минимальная",
+    "минимальное", "средний", "средняя", "среднее", "общий", "общая", "общее",
+    "установленный", "установленная", "государственный", "государственная",
+}
+
+_MEASURE_SYNONYMS: tuple[frozenset[str], ...] = (
+    frozenset({"длин", "протяжен", "протяжён"}),
+    frozenset({"срок", "период", "продолжительн"}),
+    frozenset({"пошлин", "госпошлин", "сбор"}),
+    frozenset({"штраф", "взыскан", "неустойк"}),
+    frozenset({"цен", "стоимост", "стоим"}),
+    frozenset({"сумм", "размер", "величин"}),
+)
+
+
+def question_measure_subject_anchors(question: str) -> list[str]:
+    """Primary subject stems of a quantitative/money/time measure ask."""
+
+    from apps.api.services.text_entities import stem_ru
+
+    q = question or ""
+    m = _MEASURE_ASK_RE.search(q)
+    if not m:
+        return []
+    tail = q[m.end() :]
+    # Drop document titles and statute numbers; they are not the measured subject.
+    tail = re.sub(r"[«\"].*?[»\"]", " ", tail)
+    tail = re.sub(r"(?i)(?:№|n)\s*\d[\d\-]*", " ", tail)
+    tail = re.sub(r"\b\d{2,4}\s*[-–]?\s*(?:фз|fz)\b", " ", tail, flags=re.I)
+    anchors: list[str] = []
+    for tok in re.findall(r"[A-Za-zА-Яа-яЁё]{4,}", tail):
+        low = tok.lower().replace("ё", "е")
+        if low in _MEASURE_STOP:
+            continue
+        st = stem_ru(low)
+        if len(st) < 4 or st in anchors:
+            continue
+        anchors.append(st)
+        if len(anchors) >= 3:
+            break
+    return anchors
+
+
+def _stem_in_blob(stem: str, blob: str) -> bool:
+    from apps.api.services.text_entities import stem_ru
+
+    bn = _norm(blob or "")
+    if not stem or not bn:
+        return False
+    if stem in bn:
+        return True
+    blob_stems = {stem_ru(t) for t in re.findall(r"[\wа-яё]{4,}", bn, flags=re.UNICODE)}
+    if stem in blob_stems:
+        return True
+    for group in _MEASURE_SYNONYMS:
+        if any(stem.startswith(g) or g.startswith(stem) for g in group):
+            for g in group:
+                if g in bn or any(bs.startswith(g) or g.startswith(bs) for bs in blob_stems):
+                    return True
+    return any(
+        len(stem) >= 5 and len(bs) >= 5 and (bs.startswith(stem) or stem.startswith(bs))
+        for bs in blob_stems
+    )
+
+
+def measure_subject_unsupported(question: str, answer: str, cited_blob: str) -> bool:
+    """True when a numeric answer never names the asked measure subject in evidence."""
+
+    anchors = question_measure_subject_anchors(question)
+    if not anchors:
+        return False
+    if not re.search(r"\d", answer or ""):
+        return False
+    # Primary subject is the first content noun after the measure cue.
+    # A later noun may appear in the same document while the asked fee/term does not.
+    return not _stem_in_blob(anchors[0], cited_blob)
 
 
 def attribute_evidence_missing(question: str, blob: str) -> list[str]:

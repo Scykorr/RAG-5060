@@ -1,4 +1,9 @@
-﻿## 2026-12-22 — 0.4.2-part13 (model rerank + guard)
+﻿## 2026-12-24 — 0.4.2-part14 (reprocess / payload / measure / citations)
+
+- Здоровый индекс при моргании embedding больше не запускает полный reprocess и не меняет указатель; pending дописываются в активную коллекцию. Upsert всегда пишет filename payload. Общий `measure_subject_mismatch` и сборка resolved citations на round 2. Pytest **426**. Образ test2 `30e23206abbd`.
+- Eval graph_off, fastagg 1.1.11+74: testkit ok **0.667**, source **0.964**, refusal **0.778**, FR **0.262**, citation **0.857**; normative ok **0.688**, source **0.950**, refusal **1.000**, FR **0.200**, citation **0.838**. Указатель остался `chunks_v1`. Отчёт `artifacts/part14/PART14_REPORT.md`. Коммит 0.4.2-part14.
+
+## 2026-12-22 — 0.4.2-part13 (model rerank + guard)
 
 - Подключён fastagg `/v1/rerank`; ветка `rerank_mode=model` больше не пропускает rerank и `diversify_chunks`. Общие правки `answer_guard`. Pytest **419**. Образ test2 `3e404780740c`.
 - Precheck: `n_ctx=16384`, `total_slots=1`. Pointer после рестарта fastagg съехал на `chunks_bge_m3_Q8_0_1024` и возвращён на `chunks_v1` без reprocess.
