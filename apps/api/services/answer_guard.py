@@ -787,6 +787,52 @@ def claim_number_in_sources(num: str, sources: list[str]) -> bool:
     return False
 
 
+_ARITH_ASK_RE = re.compile(
+    r"(?i)разниц|разност|расхожден|на\s+сколько|итого|сумм|всего|остаток|долг|больше|меньше"
+)
+_SOURCE_VALUE_RE = re.compile(
+    r"(?<!\d)(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[.,]\d+)?(?!\d)"
+)
+
+
+def source_numeric_values(sources: list[str]) -> list[float]:
+    """Numeric values that literally occur in source texts."""
+
+    vals: list[float] = []
+    for src in sources or []:
+        body = _source_body(src)
+        for m in _SOURCE_VALUE_RE.finditer(body):
+            raw = (
+                m.group(0)
+                .replace("\u00a0", "")
+                .replace("\u202f", "")
+                .replace(" ", "")
+                .replace(",", ".")
+            )
+            try:
+                vals.append(float(raw))
+            except ValueError:
+                continue
+    return vals
+
+
+def arithmetic_claim_supported(num: str, question: str | None, sources: list[str]) -> bool:
+    """True when an asked difference or sum equals a pair of source numbers."""
+
+    if not num or not _ARITH_ASK_RE.search(question or ""):
+        return False
+    try:
+        target = float(str(num).replace(",", "."))
+    except ValueError:
+        return False
+    vals = source_numeric_values(sources)
+    for i, left in enumerate(vals):
+        for right in vals[i + 1 :]:
+            if abs(abs(left - right) - target) <= 1e-6 or abs((left + right) - target) <= 1e-6:
+                return True
+    return False
+
+
 _MONEY_CLAIM_RE = re.compile(
     r"(?<!\d)(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d{2,})"
     r"\s*(миллион\w*|млн\.?|миллиард\w*|млрд\.?|тысяч\w*|тыс\.?)?"
@@ -986,12 +1032,18 @@ def sentence_is_grounded(
         # that already carries a source-attested fact.
         if confirmed_fact and _entity_mentioned_in_question(ent, question):
             continue
+        if re.fullmatch(r"\d+(?:[.,]\d+)?", ent or "") and arithmetic_claim_supported(
+            re.sub(r"\D", "", ent), question, sources
+        ):
+            continue
         return False, 0.0, []
     for num in nums:
+        compact = re.sub(r"\D", "", num)
         if (
             not _entity_in_source(num, src_blob)
             and not _literal_digit_in_sources(num, sources)
             and not _spaced_digit_in_sources(num, sources)
+            and not arithmetic_claim_supported(compact or num, question, sources)
         ):
             return False, 0.0, []
 
@@ -1295,6 +1347,9 @@ def polish_answer_citations(
     claim_nums = extract_claim_numbers(cleaned)
     halluc_nums = [n for n in claim_nums if not claim_number_in_sources(n, sources)]
     halluc_nums.extend(n for n in unsupported_money_claims(cleaned, sources) if n not in halluc_nums)
+    halluc_nums = [
+        n for n in halluc_nums if not arithmetic_claim_supported(n, question, sources)
+    ]
     refuse = False
     refuse_reason = None
     # Surviving polished text is already ungrounded-peeled; a low ratio only means
@@ -1309,13 +1364,13 @@ def polish_answer_citations(
             or answer_has_grounded_agent_entity(polished, sources)
         )
     )
-    if not polished:
-        refuse = True
-        refuse_reason = "no_grounded_sentences"
-        polished = "не найдено в документах"
-    elif halluc_nums and not allow_general_knowledge:
+    if halluc_nums and not allow_general_knowledge:
         refuse = True
         refuse_reason = f"hallucinated_number:{halluc_nums[0]}"
+        polished = "не найдено в документах"
+    elif not polished:
+        refuse = True
+        refuse_reason = "no_grounded_sentences"
         polished = "не найдено в документах"
     elif allow_general_knowledge and (grounded_only > 0 or general_marked > 0):
         refuse = False
@@ -1352,9 +1407,7 @@ def polish_answer_citations(
         cited_blob = " ".join(cited_parts) if cited_parts else " ".join(
             _source_body(s) for s in sources
         )
-        digit_miss = [
-            d for d in question_digit_anchors(question) if not digit_in_text(d, cited_blob)
-        ]
+        digit_miss = missing_digit_anchors(question, cited_blob)
         attr_miss = attribute_evidence_missing(question, cited_blob)
         if digit_miss:
             refuse = True
@@ -1364,7 +1417,9 @@ def polish_answer_citations(
             refuse = True
             refuse_reason = f"missing_attribute:{attr_miss[0]}"
             polished = "не найдено в документах"
-        elif measure_subject_unsupported(question, polished, cited_blob):
+        elif measure_subject_unsupported(
+            question, polished, cited_blob, sources_blob=" ".join(_source_body(s) for s in sources)
+        ):
             # A number from the same document must still name the asked measure subject.
             refuse = True
             refuse_reason = "measure_subject_mismatch"
@@ -1474,6 +1529,140 @@ def _soft_not_found_answer(answer: str, sources: list[str]) -> bool:
     return not affirmative
 
 
+_NOT_FOUND_PHRASES = (
+    "не найдено",
+    "not found",
+    "нет в источниках",
+    "не упомина",
+    "не приводится информация",
+    "не приведены конкрет",
+    "не упомянут",
+    "не указан",
+    "не назван",
+    "не сообщается",
+    "нет информации",
+    "не содержится",
+    "отсутствует в выдержк",
+    "отсутствует в документ",
+    "отсутствует в источник",
+)
+_NOT_FOUND_SCOPE_RE = re.compile(
+    r"в\s+(?:предоставленных|найденных)\s+(?:выдержках|фрагментах|документах).{0,48}не\s+",
+    re.I,
+)
+
+
+def _sentence_has_not_found_phrase(sentence: str) -> bool:
+    low = (sentence or "").lower()
+    if any(phrase in low for phrase in _NOT_FOUND_PHRASES):
+        return True
+    return bool(_NOT_FOUND_SCOPE_RE.search(low))
+
+
+def _sentence_is_grounded_fact(
+    sentence: str,
+    sources: list[str],
+    citation_labels: set[int] | list[int] | None,
+    grounded_ratio: float,
+    *,
+    polish_ran: bool,
+) -> bool:
+    """True when a non-refusal sentence carries a cited or source-confirmed fact."""
+
+    if _sentence_has_not_found_phrase(sentence) or _SOFT_NEG_RE.search(sentence or ""):
+        return False
+    body = re.sub(r"\s*\[\d+\]", "", sentence or "").strip()
+    if len(body) < 8:
+        return False
+    labels = [int(x) for x in re.findall(r"\[(\d+)\]", sentence or "") if x.isdigit()]
+    known = {int(x) for x in (citation_labels or [])}
+    has_cite = any(n in known for n in labels) if known else bool(labels)
+    src_blob = " ".join(_source_body(s) for s in sources)
+    num_ok = False
+    for raw in extract_sentence_numbers(body):
+        compact = re.sub(r"\D", "", str(raw).split(".")[0].split(",")[0])
+        if compact and (claim_number_in_sources(compact, sources) or digit_in_text(compact, src_blob)):
+            num_ok = True
+            break
+    ent_ok = answer_has_grounded_agent_entity(body, sources)
+    grounded_sent = False
+    try:
+        grounded_sent, _score, _hits = sentence_is_grounded(body, sources, token_min=0.12)
+    except Exception:  # noqa: BLE001
+        grounded_sent = False
+    ratio_ok = (not polish_ran) or float(grounded_ratio or 0.0) >= 0.5 or grounded_sent
+    if not ratio_ok:
+        return False
+    if has_cite and (grounded_sent or num_ok or ent_ok or len(body) >= 24):
+        return True
+    return bool((num_ok or ent_ok) and grounded_sent)
+
+
+def answer_collapses_to_not_found(
+    answer: str,
+    sources: list[str],
+    *,
+    citation_labels: set[int] | list[int] | None = None,
+    polish_meta: dict[str, Any] | None = None,
+    polish_ran: bool = False,
+    question: str | None = None,
+) -> bool:
+    """Collapse only pure refusals. Keep a grounded cited remainder beside a gap note."""
+
+    text = answer or ""
+    phrase_hit = _soft_not_found_answer(text, sources) or _sentence_has_not_found_phrase(text)
+    if not phrase_hit:
+        return False
+    sentences = split_sentences(text) or [text]
+    grounded_ratio = float((polish_meta or {}).get("grounded_ratio") or 0.0)
+    grounded_facts = 0
+    refusal_sents = 0
+    for sent in sentences:
+        if _sentence_has_not_found_phrase(sent) or (
+            _SOFT_NEG_RE.search(sent) and not re.search(r"\d", sent)
+        ):
+            refusal_sents += 1
+            continue
+        if _sentence_is_grounded_fact(
+            sent,
+            sources,
+            citation_labels,
+            grounded_ratio,
+            polish_ran=polish_ran,
+        ):
+            grounded_facts += 1
+    if grounded_facts >= 1 and grounded_facts + refusal_sents >= 1:
+        # Neighboring grounded background does not answer an attribute ask
+        # when the kept sentences never state the asked value.
+        kept_sents = [
+            sent for sent in sentences if not _sentence_has_not_found_phrase(sent)
+        ]
+        kept = " ".join(kept_sents)
+        if question and question_attribute_cues(question) and attribute_evidence_missing(question, kept):
+            return True
+        quantity_ask = bool(
+            question
+            and re.search(r"(?i)скольк|какова\s+сумм|какая\s+сумм|каков\w*\s+размер|какой\s+срок", question)
+        )
+        if quantity_ask:
+            confirmed = False
+            src_blob = " ".join(_source_body(s) for s in sources)
+            for sent in kept_sents:
+                for raw in extract_sentence_numbers(sent):
+                    compact = re.sub(r"\D", "", str(raw).split(".")[0].split(",")[0])
+                    if compact and (
+                        claim_number_in_sources(compact, sources) or digit_in_text(compact, src_blob)
+                    ):
+                        confirmed = True
+                        break
+                if confirmed:
+                    break
+            if not confirmed:
+                return True
+        return False
+    return True
+
+
 def validate_answer(
     answer: str,
     *,
@@ -1543,29 +1732,13 @@ def validate_answer(
         flags=re.I,
     ):
         reasons.append("meta_banner")
-    low = (answer or "").lower()
-    if _soft_not_found_answer(answer or "", sources) or any(
-        x in low
-        for x in (
-            "не найдено",
-            "not found",
-            "нет в источниках",
-            "не упомина",
-            "не приводится информация",
-            "не приведены конкрет",
-            "не упомянут",
-            "не указан",
-            "не назван",
-            "не сообщается",
-            "нет информации",
-            "не содержится",
-            "отсутствует в выдержк",
-            "отсутствует в документ",
-            "отсутствует в источник",
-        )
-    ) or re.search(
-        r"в\s+(?:предоставленных|найденных)\s+(?:выдержках|фрагментах|документах).{0,48}не\s+",
-        low,
+    if answer_collapses_to_not_found(
+        answer or "",
+        sources,
+        citation_labels=citation_labels,
+        polish_meta=polish_meta,
+        polish_ran=bool(polish),
+        question=question,
     ):
         polish_meta = dict(polish_meta or {})
         polish_meta["refuse_reason"] = polish_meta.get("refuse_reason") or "model_not_found"
@@ -1995,6 +2168,26 @@ def calendar_digit_anchors(question: str) -> set[str]:
     return found
 
 
+def missing_digit_anchors(question: str, blob: str) -> list[str]:
+    """Digit anchors from the question that are absent from evidence.
+
+    Calendar date/time anchors are skipped when the blob already has dates,
+    periods, or the year of that date. Article numbers, codes, sums and
+    standalone years stay hard.
+    """
+
+    calendar_anchors = calendar_digit_anchors(question)
+    has_calendar = blob_has_calendar_context(blob, question)
+    missing: list[str] = []
+    for d in question_digit_anchors(question):
+        if digit_in_text(d, blob):
+            continue
+        if d in calendar_anchors and has_calendar:
+            continue
+        missing.append(d)
+    return missing
+
+
 def blob_has_calendar_context(blob: str, question: str = "") -> bool:
     """True when evidence already contains a calendar date, clock time, period, or the date's year."""
 
@@ -2134,6 +2327,9 @@ _MEASURE_STOP = {
     "максимальный", "максимальная", "максимальное", "минимальный", "минимальная",
     "минимальное", "средний", "средняя", "среднее", "общий", "общая", "общее",
     "установленный", "установленная", "государственный", "государственная",
+    "указана", "указано", "указан", "указаны", "приведена", "приведен",
+    "названа", "назван", "сообщена", "документе", "документов", "документам",
+    "файле", "файла", "источнике", "выдержке", "коллекции", "тексте",
 }
 
 _MEASURE_SYNONYMS: tuple[frozenset[str], ...] = (
@@ -2166,6 +2362,8 @@ def question_measure_subject_anchors(question: str) -> list[str]:
         if low in _MEASURE_STOP:
             continue
         st = stem_ru(low)
+        if st in _MEASURE_STOP or low in _MEASURE_STOP:
+            continue
         if len(st) < 4 or st in anchors:
             continue
         anchors.append(st)
@@ -2196,7 +2394,18 @@ def _stem_in_blob(stem: str, blob: str) -> bool:
     )
 
 
-def measure_subject_unsupported(question: str, answer: str, cited_blob: str) -> bool:
+_COMBINED_MEASURE_RE = re.compile(
+    r"(?i)(?:а\s+как|и\s+как|а\s+какая|и\s+какая).{0,40}(?:сумм|размер|срок|величин)|"
+    r"(?:сумм|размер|срок|величин)\w*.{0,48}(?:а\s+как|и\s+как)"
+)
+
+
+def measure_subject_unsupported(
+    question: str,
+    answer: str,
+    cited_blob: str,
+    sources_blob: str = "",
+) -> bool:
     """True when a numeric answer never names the asked measure subject in evidence."""
 
     anchors = question_measure_subject_anchors(question)
@@ -2204,9 +2413,19 @@ def measure_subject_unsupported(question: str, answer: str, cited_blob: str) -> 
         return False
     if not re.search(r"\d", answer or ""):
         return False
+    combined = bool(_COMBINED_MEASURE_RE.search(question or "")) or len(
+        _MEASURE_ASK_RE.findall(question or "")
+    ) >= 2
+    evidence = cited_blob or ""
+    if combined and sources_blob:
+        evidence = " ".join(part for part in (cited_blob or "", sources_blob) if part)
+    if combined:
+        # A two-document / two-measure ask is supported when the asked subjects
+        # are present in the cited evidence, not only the first leftover token.
+        return not any(_stem_in_blob(anchor, evidence) for anchor in anchors)
     # Primary subject is the first content noun after the measure cue.
     # A later noun may appear in the same document while the asked fee/term does not.
-    return not _stem_in_blob(anchors[0], cited_blob)
+    return not _stem_in_blob(anchors[0], evidence)
 
 
 def attribute_evidence_missing(question: str, blob: str) -> list[str]:
@@ -2298,17 +2517,7 @@ def evidence_sufficient(
         return {"ok": True, "cover": 1.0, "missing": [], "keys": [], "digits": []}
     hits, still_missing = _stem_hits_in_text(keys, blob) if keys else ([], [])
     cover = len(hits) / max(1, len(keys)) if keys else 1.0
-    calendar_anchors = calendar_digit_anchors(question)
-    blob_has_calendar = blob_has_calendar_context(blob, question)
-    digit_missing = []
-    for d in digits:
-        if digit_in_text(d, blob):
-            continue
-        # A state date/time need not be copied verbatim when sources already
-        # carry calendar dates or periods; the model can check the interval.
-        if d in calendar_anchors and blob_has_calendar:
-            continue
-        digit_missing.append(d)
+    digit_missing = missing_digit_anchors(question, blob)
     ok = cover >= float(min_key_cover) and not digit_missing and not attr_missing
     return {
         "ok": ok,
